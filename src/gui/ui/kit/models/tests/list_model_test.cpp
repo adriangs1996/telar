@@ -1,16 +1,10 @@
-#include <QAbstractItemModelTester>
-#include <QCoreApplication>
-#include <QPersistentModelIndex>
-#include <QSignalSpy>
-#include <algorithm>
 #include <cstdlib>
-#include <iostream>
-#include <numeric>
-#include <random>
-#include <vector>
 
 import telar.testing;
 import telar.gui.ui.kit.models;
+import std;
+import telar.gui.qt;
+import telar.gui.qt.testing;
 
 namespace {
   using Qt::StringLiterals::operator""_s;

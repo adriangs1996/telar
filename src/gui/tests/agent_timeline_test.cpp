@@ -2,43 +2,10 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QAbstractItemModel>
-#include <QCoreApplication>
-#include <QDebug>
-#include <QFont>
-#include <QGuiApplication>
-#include <QImage>
-#include <QList>
-#include <QObject>
-#include <QPointer>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QRect>
-#include <QRectF>
-#include <QRegularExpression>
-#include <QSGRendererInterface>
-#include <QSignalSpy>
-#include <QString>
-#include <QStringList>
-#include <QTimer>
-#include <QVariant>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qlogging.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qtestsupport_core.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <array>
-#include <chrono>
+#include "qtest_macros.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <memory>
-#include <optional>
-#include <thread>
 
 import telar.gui.tests.agent_fixture;
 import telar.gui.application;
@@ -56,6 +23,8 @@ import telar.gui.ui.kit.models;
 import telar.gui.tests.qml_fixture;
 import telar.gui.foundation.model;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 

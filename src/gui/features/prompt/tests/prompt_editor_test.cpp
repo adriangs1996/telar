@@ -131,7 +131,7 @@ namespace {
         return false;
       }
 
-      feature::hold(line(), command, column, now);
+      feature::hold(line(), column, command, now);
       return true;
     }
 

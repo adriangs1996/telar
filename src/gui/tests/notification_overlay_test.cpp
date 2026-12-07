@@ -3,38 +3,11 @@
 static_assert(true);
 #endif
 
+#include "qtest_macros.hpp"
 #include "platform/window_activation.hpp"
-#include <QAbstractItemModel>
-#include <QByteArray>
-#include <QColor>
-#include <QCoreApplication>
-#include <QFile>
-#include <QGuiApplication>
-#include <QImage>
-#include <QPointer>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QString>
-#include <QTemporaryDir>
-#include <QTimer>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qobject.h>
-#include <QtCore/qtestsupport_core.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <QtTest/qtestkeyboard.h>
-#include <QtTest/qtestmouse.h>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <string_view>
 
 import telar.gui.application;
 import telar.gui.features.notifications;
@@ -49,6 +22,8 @@ import telar.gui.tests.shots_fixture;
 import telar.gui.tests.qml_fixture;
 import telar.gui.qt;
 import telar.gui.ui.kit.input;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 
@@ -123,13 +98,13 @@ namespace {
       QCOMPARE(record.value(QStringLiteral("shadows")).toList().size(), 3);
       QVERIFY(!window.grabWindow().isNull());
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, {0, 0});
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, {0, 0});
       QCOMPARE(client.notifications()->center().items().size(), std::size_t{1});
       QCOMPARE(client.notifications()->center().items().front().phase, NotificationItem::Phase::visible);
       const auto close = visualItems(*overlay, QStringLiteral("notificationClose"));
 
       QCOMPARE(close.size(), 1);
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, close.front()->mapToScene({close.front()->width() / 2, close.front()->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, close.front()->mapToScene({close.front()->width() / 2, close.front()->height() / 2}).toPoint());
       QCOMPARE(client.notifications()->center().items().front().phase, NotificationItem::Phase::exiting);
       QTRY_VERIFY_WITH_TIMEOUT(client.notifications()->center().items().empty(), wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(visualItems(*overlay, QStringLiteral("notificationCard")).empty(), wait_ms);
@@ -255,7 +230,7 @@ namespace {
       const auto* body_focus = visualItems(*overlay, QStringLiteral("notificationBodyFocus")).front();
       const auto* close_focus = visualItems(*overlay, QStringLiteral("notificationCloseFocus")).front();
 
-      QTest::mouseMove(&window, body_point);
+      telar::qt::test::mouseMove(&window, body_point);
       QTRY_VERIFY_WITH_TIMEOUT(underline->isVisible(), wait_ms);
       const auto density = window.effectiveDevicePixelRatio();
       const auto underline_center = underline->mapToScene({underline->width() / 2, underline->height() / 2});
@@ -265,19 +240,19 @@ namespace {
 
       QTRY_COMPARE_WITH_TIMEOUT(window.grabWindow().pixelColor(column, row).rgba(), accent, wait_ms);
       QVERIFY(!body_focus->isVisible() && !close_focus->isVisible());
-      QTest::mouseMove(&window, close_point);
+      telar::qt::test::mouseMove(&window, close_point);
       QTRY_VERIFY_WITH_TIMEOUT(close->property("hovered").toBool(), wait_ms);
       QVERIFY(!underline->isVisible());
       body->forceActiveFocus(Qt::TabFocusReason);
       QTRY_VERIFY_WITH_TIMEOUT(body_focus->isVisible(), wait_ms);
       QVERIFY(!close_focus->isVisible());
-      QTest::keyClick(&window, Qt::Key_Tab);
+      telar::qt::test::keyClick(&window, Qt::Key_Tab);
       QTRY_VERIFY_WITH_TIMEOUT(close_focus->isVisible(), wait_ms);
       QVERIFY(!body_focus->isVisible());
-      QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, close_point);
+      telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, close_point);
       QCOMPARE(client.notifications()->center().items().front().phase, NotificationItem::Phase::exiting);
-      QTest::mouseMove(&window, {0, 0});
-      QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, {0, 0});
+      telar::qt::test::mouseMove(&window, {0, 0});
+      telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, {0, 0});
       QTRY_VERIFY_WITH_TIMEOUT(client.notifications()->center().items().empty(), wait_ms);
     }
 
@@ -309,9 +284,9 @@ namespace {
           auto* button = visualItems(*overlay, control).front();
 
           button->forceActiveFocus(Qt::TabFocusReason);
-          QTest::keyPress(&window, key);
+          telar::qt::test::keyPress(&window, key);
           QCOMPARE(client.notifications()->center().items().front().phase, NotificationItem::Phase::exiting);
-          QTest::keyRelease(&window, key);
+          telar::qt::test::keyRelease(&window, key);
           QTRY_VERIFY_WITH_TIMEOUT(client.notifications()->center().items().empty(), wait_ms);
         }
       }
@@ -354,11 +329,11 @@ namespace {
       QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), wait_ms);
       overlay->forceActiveFocus();
       QCOMPARE(window.activeFocusItem(), overlay.get());
-      QTest::keyClick(&window, Qt::Key_N, Qt::AltModifier);
+      telar::qt::test::keyClick(&window, Qt::Key_N, Qt::AltModifier);
       QTRY_COMPARE_WITH_TIMEOUT(client.notifications()->center().items().size(), std::size_t{1}, wait_ms);
       QCOMPARE(client.notifications()->center().items().front().title.view(), std::string_view{"Configured notice"});
       QCOMPARE(client.notifications()->center().items().front().level, NotificationLevel::warning);
-      QTest::keyClick(&window, Qt::Key_B, Qt::AltModifier);
+      telar::qt::test::keyClick(&window, Qt::Key_B, Qt::AltModifier);
       QTRY_COMPARE_WITH_TIMEOUT(client.notifications()->center().items().size(), std::size_t{2}, wait_ms);
       QCOMPARE(client.notifications()->center().items().front().title.view(), std::string_view{"Callback notice"});
       QCOMPARE(client.notifications()->center().items().front().level, NotificationLevel::success);

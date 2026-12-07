@@ -2,53 +2,10 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QColor>
-#include <QCoreApplication>
-#include <QElapsedTimer>
-#include <QFont>
-#include <QGuiApplication>
-#include <QInputDevice>
-#include <QList>
-#include <QObject>
-#include <QPointF>
-#include <QPointer>
-#include <QPointingDevice>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QRectF>
-#include <QRegularExpression>
-#include <QSignalSpy>
-#include <QString>
-#include <QStringList>
-#include <QTimer>
-#include <QVariantMap>
-#include <QWheelEvent>
-#include <QWindow>
-#include <QtCore/qchar.h>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qobject.h>
-#include <QtCore/qobjectdefs.h>
-#include <QtCore/qpoint.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtenvironmentvariables.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtGui/qtestsupport_gui.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <QtTest/qtestmouse.h>
-#include <algorithm>
-#include <array>
+#include "qtest_macros.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <limits>
-#include <memory>
-#include <optional>
-#include <span>
-#include <variant>
 
 import telar.gui.application;
 import telar.gui.features.workbench;
@@ -64,6 +21,8 @@ import telar.gui.ui.kit.models;
 import telar.gui.tests.frame_fixture;
 import telar.gui.tests.qml_fixture;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 
@@ -387,16 +346,16 @@ namespace {
       const QSignalSpy recovered{item.get(), SIGNAL(searchEverywhere())};
       const auto center = button->mapToScene({button->width() / 2, button->height() / 2}).toPoint();
 
-      QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
       state.insert(QStringLiteral("phase"), QStringLiteral("failed"));
       item->setProperty("state", state);
       QTRY_VERIFY_WITH_TIMEOUT(!button->isVisible(), wait_ms);
-      QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
       QCOMPARE(recovered.size(), 0);
       state.insert(QStringLiteral("phase"), QStringLiteral("ready"));
       item->setProperty("state", state);
       QTRY_VERIFY_WITH_TIMEOUT(button->isVisible(), wait_ms);
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
       QCOMPARE(recovered.size(), 1);
     }
 
@@ -661,10 +620,10 @@ namespace {
       const QSignalSpy scopes{filters.get(), SIGNAL(scopeSelected(QString))};
       const QSignalSpy authors{filters.get(), SIGNAL(authorSelected(QString))};
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, workspace->mapToScene(QPointF{workspace->width() / 2, workspace->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, workspace->mapToScene(QPointF{workspace->width() / 2, workspace->height() / 2}).toPoint());
       QCOMPARE(scopes.size(), 1);
       QCOMPARE(scopes.front().front().toString(), QStringLiteral("workspace"));
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, agent->mapToScene(QPointF{agent->width() / 2, agent->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, agent->mapToScene(QPointF{agent->width() / 2, agent->height() / 2}).toPoint());
       QCOMPARE(authors.size(), 1);
       QCOMPARE(authors.front().front().toString(), QStringLiteral("agent"));
       QVERIFY(all->property("selected").toBool());
@@ -785,17 +744,17 @@ namespace {
       const QSignalSpy toggled{filters.get(), SIGNAL(failedToggled())};
       const auto point = failed->mapToScene(QPointF{failed->width() / 2, failed->height() / 2}).toPoint();
 
-      QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, point);
+      telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, point);
       window.resize(narrow_width, header_height);
       QTRY_VERIFY_WITH_TIMEOUT(!layout().value(QStringLiteral("showRight")).toBool(), wait_ms);
-      QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint{narrow_width / 2, header_height / 2});
+      telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint{narrow_width / 2, header_height / 2});
       QCOMPARE(toggled.size(), 0);
       const auto* scope_group = filters->findChild<QQuickItem*>(QStringLiteral("historyScope"));
 
       QVERIFY(scope_group != nullptr && scope_group->isVisible());
       window.resize(wide_width, header_height);
       QTRY_VERIFY_WITH_TIMEOUT(layout().value(QStringLiteral("showKeys")).toBool(), wait_ms);
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, failed->mapToScene(QPointF{failed->width() / 2, failed->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, failed->mapToScene(QPointF{failed->width() / 2, failed->height() / 2}).toPoint());
       QCOMPARE(toggled.size(), 1);
     }
 
@@ -826,7 +785,7 @@ namespace {
       QCOMPARE(field->height(), static_cast<qreal>(search_height));
       const QSignalSpy cancelled{search.get(), SIGNAL(cancelled())};
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, close->mapToScene(QPointF{close->width() / 2, close->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, close->mapToScene(QPointF{close->width() / 2, close->height() / 2}).toPoint());
       QCOMPARE(cancelled.size(), 1);
       window.resize(narrow_width, search_height);
       QTRY_COMPARE_WITH_TIMEOUT(search->width(), qreal{narrow_width}, wait_ms);
@@ -880,7 +839,7 @@ namespace {
       const QSignalSpy activated{row.get(), SIGNAL(activated(QString))};
       const auto position = command->mapToScene(QPointF{command->width() / 2, command->height() / 2}).toPoint();
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, position);
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, position);
       QCOMPARE(activated.size(), 1);
       row->setProperty("grouped", false);
       QCOMPARE(timestamp->property("text").toString(), record.value(QStringLiteral("date")).toString());
@@ -970,18 +929,18 @@ namespace {
       const auto center = QPoint{wide_width / 2, row_height / 2};
       const QSignalSpy activated{row.get(), SIGNAL(activated(QString))};
 
-      QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
       record.insert(QStringLiteral("command"), QStringLiteral("replacement command"));
       row->setProperty("record", record);
       row->setProperty("revision", QStringLiteral("9007199254740994"));
-      QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
       QCOMPARE(activated.size(), 0);
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
       QCOMPARE(activated.size(), 1);
       QCOMPARE(activated.back().front().toString(), QStringLiteral("9007199254740994"));
-      QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
       row->setProperty("interactive", false);
-      QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
       QCOMPARE(activated.size(), 1);
     }
 
@@ -1286,7 +1245,7 @@ namespace {
         QCOMPARE(hint->property("label").toMap().value(QStringLiteral("key")).toString(), expected_keys[index]);
         const auto center = hint->mapToScene(QPointF{hint->width() / 2, hint->height() / 2}).toPoint();
 
-        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
+        telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
         QCOMPARE(activated.size(), index + 1);
         QCOMPARE(activated.back().front().toString(), expected_actions[index]);
       }
@@ -1294,7 +1253,7 @@ namespace {
       metadata->setProperty("interactive", false);
       const auto* first = hints.front();
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, first->mapToScene(QPointF{first->width() / 2, first->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, first->mapToScene(QPointF{first->width() / 2, first->height() / 2}).toPoint());
       QCOMPARE(activated.size(), all_actions);
       metadata->setProperty("paneOpen", false);
       QTRY_COMPARE_WITH_TIMEOUT(action_count(), pane_closed_actions, wait_ms);
@@ -1480,7 +1439,7 @@ namespace {
         const auto* hint = hintForAction(*footer, action);
 
         QVERIFY(hint != nullptr);
-        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, hint->mapToScene(QPointF{hint->width() / 2, hint->height() / 2}).toPoint());
+        telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, hint->mapToScene(QPointF{hint->width() / 2, hint->height() / 2}).toPoint());
         ++delivered;
         QCOMPARE(activated.size(), delivered);
         QCOMPARE(activated.back().front().toString(), action);
@@ -1495,18 +1454,18 @@ namespace {
       const auto* scroll = hintForAction(*footer, QStringLiteral("none"));
 
       QVERIFY(scroll != nullptr && !scroll->property("actionable").toBool());
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, scroll->mapToScene(QPointF{scroll->width() / 2, scroll->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, scroll->mapToScene(QPointF{scroll->width() / 2, scroll->height() / 2}).toPoint());
       QCOMPARE(activated.size(), browse_actions);
       const auto* visit = hintForAction(*footer, QStringLiteral("visit"));
 
       QVERIFY(visit != nullptr);
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, visit->mapToScene(QPointF{visit->width() / 2, visit->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, visit->mapToScene(QPointF{visit->width() / 2, visit->height() / 2}).toPoint());
       constexpr int inspect_actions = 4;
 
       QCOMPARE(activated.size(), inspect_actions);
       QCOMPARE(activated.back().front().toString(), QStringLiteral("visit"));
       footer->setProperty("interactive", false);
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, visit->mapToScene(QPointF{visit->width() / 2, visit->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, visit->mapToScene(QPointF{visit->width() / 2, visit->height() / 2}).toPoint());
       QCOMPARE(activated.size(), inspect_actions);
     }
 
@@ -1536,14 +1495,14 @@ namespace {
           const QSignalSpy activated{footer.get(), SIGNAL(actionTriggered(QString, QString))};
           const auto* hint = hintForAction(*footer, action);
 
-          QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, controlCenter(*hint));
+          telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, controlCenter(*hint));
           state.insert(QStringLiteral("enterRuns"), !enter_runs);
           footer->setProperty("state", state);
           QVERIFY(waitForSynchronizedFrame(window, wait_ms));
           const auto* updated = hintForAction(*footer, action);
 
           QCOMPARE(updated, hint);
-          QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, controlCenter(*updated));
+          telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, controlCenter(*updated));
           QCOMPARE(activated.size(), 1);
           QCOMPARE(activated.front().front().toString(), action);
           QCOMPARE(activated.front().back().toString(), state.value(QStringLiteral("revision")).toString());
@@ -1665,14 +1624,14 @@ namespace {
           const QSignalSpy activated{fixture.item.get(), SIGNAL(actionTriggered(QString, QString))};
           const auto* button = inspectionAction(*fixture.item, action);
 
-          QTest::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, controlCenter(*button));
+          telar::qt::test::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, controlCenter(*button));
           fixture.state.insert(QStringLiteral("enterRuns"), !enter_runs);
           fixture.item->setProperty("browserState", fixture.state);
           QVERIFY(waitForSynchronizedFrame(fixture.window, wait_ms));
           const auto* updated = inspectionAction(*fixture.item, action);
 
           QCOMPARE(updated, button);
-          QTest::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, controlCenter(*updated));
+          telar::qt::test::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, controlCenter(*updated));
           QCOMPARE(activated.size(), 1);
           QCOMPARE(activated.front().front().toString(), action);
           QCOMPARE(activated.front().back().toString(), fixture.state.value(QStringLiteral("revision")).toString());
@@ -1693,7 +1652,7 @@ namespace {
         const QSignalSpy activated{fixture.item.get(), SIGNAL(actionTriggered(QString, QString))};
         const auto* button = inspectionAction(*fixture.item, action);
 
-        QTest::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, controlCenter(*button));
+        telar::qt::test::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, controlCenter(*button));
         fixture.state.insert(QStringLiteral("revision"), QStringLiteral("78"));
         fixture.state.insert(QStringLiteral("selection"), 1);
         fixture.state.insert(QStringLiteral("enterRuns"), true);
@@ -1702,7 +1661,7 @@ namespace {
         const auto* updated = inspectionAction(*fixture.item, action);
 
         QCOMPARE(updated, button);
-        QTest::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, controlCenter(*updated));
+        telar::qt::test::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, controlCenter(*updated));
         QCOMPARE(activated.size(), 1);
         QCOMPARE(activated.front().front().toString(), action);
         QCOMPARE(activated.front().back().toString(), fixture.state.value(QStringLiteral("revision")).toString());
@@ -1732,20 +1691,20 @@ namespace {
       const auto center = hint->mapToScene(QPointF{hint->width() / 2, hint->height() / 2}).toPoint();
       const QSignalSpy activated{footer.get(), SIGNAL(actionTriggered(QString, QString))};
 
-      QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
       state.insert(QStringLiteral("revision"), QStringLiteral("18446744073709551611"));
       footer->setProperty("state", state);
-      QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
       QCOMPARE(activated.size(), 0);
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
       QCOMPARE(activated.size(), 1);
       QCOMPARE(activated.back().back().toString(), state.value(QStringLiteral("revision")).toString());
-      QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
       state.insert(QStringLiteral("enterRuns"), true);
       footer->setProperty("state", state);
       state.insert(QStringLiteral("enterRuns"), false);
       footer->setProperty("state", state);
-      QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
       QCOMPARE(activated.size(), 2);
     }
 
@@ -1772,10 +1731,10 @@ namespace {
       const auto center = hint->mapToScene(QPointF{hint->width() / 2, hint->height() / 2}).toPoint();
       const QSignalSpy activated{footer.get(), SIGNAL(actionTriggered(QString, QString))};
 
-      QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, center);
       state.insert(QStringLiteral("revision"), QStringLiteral("101"));
       footer->setProperty("state", state);
-      QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, center);
       QCOMPARE(activated.size(), 1);
       QCOMPARE(activated.back().front().toString(), QStringLiteral("inspect"));
     }
@@ -1883,18 +1842,18 @@ namespace {
 
       const QSignalSpy activated{fixture.item.get(), SIGNAL(actionTriggered(QString, QString))};
 
-      QTest::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
+      telar::qt::test::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
       fixture.state.insert(QStringLiteral("revision"), QStringLiteral("78"));
       fixture.state.insert(QStringLiteral("selection"), 1);
       fixture.item->setProperty("browserState", fixture.state);
-      QTest::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
+      telar::qt::test::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
       QCOMPARE(activated.size(), 0);
-      QTest::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
+      telar::qt::test::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
       fixture.state.insert(QStringLiteral("enterRuns"), true);
       fixture.item->setProperty("browserState", fixture.state);
-      QTest::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
+      telar::qt::test::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
       QCOMPARE(activated.size(), 1);
-      QTest::mouseClick(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
+      telar::qt::test::mouseClick(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
       QCOMPARE(activated.size(), 2);
       QCOMPARE(activated.front().front().toString(), QStringLiteral("submit"));
       QCOMPARE(activated.front().back().toString(), QStringLiteral("78"));
@@ -1905,15 +1864,15 @@ namespace {
       const auto* visit = inspectionAction(*fixture.item, QStringLiteral("visit"));
       const auto visit_center = visit->mapToScene(QPointF{visit->width() / 2, visit->height() / 2}).toPoint();
 
-      QTest::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, visit_center);
+      telar::qt::test::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, visit_center);
       fixture.state.insert(QStringLiteral("paneOpen"), false);
       fixture.item->setProperty("browserState", fixture.state);
-      QTest::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, visit_center);
+      telar::qt::test::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, visit_center);
       QTRY_VERIFY_WITH_TIMEOUT(inspectionAction(*fixture.item, QStringLiteral("visit")) == nullptr, wait_ms);
       QCOMPARE(activated.size(), 2);
       QTRY_VERIFY_WITH_TIMEOUT(inspectionAction(*fixture.item, QStringLiteral("submit")) != nullptr, wait_ms);
       submit = inspectionAction(*fixture.item, QStringLiteral("submit"));
-      QTest::mouseClick(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
+      telar::qt::test::mouseClick(&fixture.window, Qt::LeftButton, Qt::NoModifier, center());
       QCOMPARE(activated.size(), 3);
       QCOMPARE(activated.back().front().toString(), QStringLiteral("submit"));
     }

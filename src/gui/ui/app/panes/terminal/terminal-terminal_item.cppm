@@ -293,6 +293,8 @@ export namespace telar::gui::qt {
     static void requestRowFonts(ResidentFonts& fonts, WindowFontCatalog& catalog, std::span<const CellValue> cells);
     void refresh();
     void refreshBlocks();
+    [[nodiscard]] ds::Option<std::uint16_t> heldColumn() const;
+    void reconcileSeparators(const QVariantList& separators);
     void refreshBlockFilter();
 
     // Emits blockCopied for a copy of one of this pane's blocks since the last one it told of.

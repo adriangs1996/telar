@@ -475,7 +475,7 @@ export namespace telar::gui::features::prompt {
   // line shows it, and stands for the shell's prompt, until the shell reports it left the prompt
   // (follow), or from the first frame past `Held::limit`, for a shell that runs nothing for the
   // line. Without it the line blanks for the round trip and the shell's echo shows through.
-  void hold(PaneLine& line, std::string_view command, std::uint16_t column, std::int64_t now);
+  void hold(PaneLine& line, std::uint16_t column, std::string_view command, std::int64_t now);
 
   struct Held {
     static constexpr std::chrono::milliseconds limit{1000};

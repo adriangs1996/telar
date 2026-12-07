@@ -2,109 +2,11 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QByteArray>
-#include <QClipboard>
-#include <QColor>
-#include <QInputMethodEvent>
-#include <QInputMethodQueryEvent>
-#include <QWheelEvent>
-#include <algorithm>
-#include <array>
-#include <charconv>
+#include "qtest_macros.hpp"
 #include <climits>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <exception>
-#include <limits>
-#include <optional>
-#include <span>
-#include <stdexcept>
-#include <string_view>
-#include <system_error>
-#include <tuple>
-#include <utility>
-#ifdef __APPLE__
-#endif
-#ifdef __APPLE__
-#endif
-#ifdef __APPLE__
-#include <QBuffer>
-#endif
-#ifdef __APPLE__
-#include <QRectF>
-#endif
-#ifdef __APPLE__
-#include <QImage>
-#endif
-#ifdef __APPLE__
-#include <QDebug>
-#endif
-#ifdef __APPLE__
-#include <QtCore/qlogging.h>
-#endif
-#ifdef __APPLE__
-#include <QSGRendererInterface>
-#endif
-#ifdef __APPLE__
-#include <QFont>
-#endif
-#ifdef __APPLE__
-#include <QScopeGuard>
-#endif
-#ifdef __APPLE__
-#include <QtGui/qtestsupport_gui.h>
-#endif
-#include <QAbstractItemModel>
-#include <QCoreApplication>
-#include <QDir>
-#include <QEvent>
-#include <QFile>
-#include <QFileInfo>
-#include <QGuiApplication>
-#include <QIODevice>
-#include <QJsonDocument>
-#include <QKeyEvent>
-#include <QLocalServer>
-#include <QLocalSocket>
-#include <QObject>
-#include <QPoint>
-#include <QPointF>
-#include <QProcess>
-#include <QProcessEnvironment>
-#include <QQmlApplicationEngine>
-#include <QQmlComponent>
-#include <QQmlContext>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickStyle>
-#include <QQuickWindow>
-#include <QRegularExpression>
-#include <QSize>
-#include <QStandardPaths>
-#include <QString>
-#include <QStringList>
-#include <QStringLiteral>
-#include <QTemporaryDir>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qobjectdefs.h>
-#include <QtCore/qtenvironmentvariables.h>
-#include <QtCore/qtestsupport_core.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QSignalSpy>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <QtTest/qtestkeyboard.h>
-#include <QtTest/qtestmouse.h>
-#include <chrono>
-#include <memory>
-
-#ifdef __APPLE__
-#endif
 
 import telar.gui.application;
 import telar.wire.content;
@@ -128,6 +30,8 @@ import telar.gui.tests.qml_fixture;
 import telar.gui.tests.screen_fixture;
 import telar.gui.tests.wire_runtime;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 
@@ -371,7 +275,7 @@ namespace {
     // Output that changes nothing the line draws keeps its layout.
     const auto relayouts = relaid.count();
 
-    emit application.terminals()->terminalChanged(pane_id);
+    application.terminals()->terminalChanged(pane_id);
     QCOMPARE(relaid.count(), relayouts);
     QCoreApplication::sendEvent(&terminal, &clear);
     type(terminal, "git s");
@@ -792,9 +696,9 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
 
     QTRY_VERIFY_WITH_TIMEOUT(find_query(), runtime_wait_ms);
     QTRY_VERIFY_WITH_TIMEOUT(query->hasActiveFocus(), runtime_wait_ms);
-    QTest::keyClick(&window, Qt::Key_3);
+    telar::qt::test::keyClick(&window, Qt::Key_3);
     QTRY_VERIFY2_WITH_TIMEOUT(application.copy()->searchState().value(QStringLiteral("count")).toInt() > 0, qPrintable(QStringLiteral("search %1").arg(QString::fromUtf8(QJsonDocument::fromVariant(application.copy()->searchState()).toJson(QJsonDocument::Compact)))), runtime_wait_ms);
-    QTest::keyClick(&window, Qt::Key_Return);
+    telar::qt::test::keyClick(&window, Qt::Key_Return);
     QTRY_VERIFY_WITH_TIMEOUT((application.dialogs()->kind() == telar::gui::qt::ApplicationController::Dialog::none) && application.copy()->active() && application.copy()->searchState().value(QStringLiteral("count")).toInt() > 0, runtime_wait_ms);
     type(terminal, "q");
     QTRY_VERIFY_WITH_TIMEOUT(!application.copy()->active(), runtime_wait_ms);
@@ -907,10 +811,10 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
       return terminal.mapToScene(QPointF{(column + 0.5) * cell.width(), (row + 0.5) * cell.height()}).toPoint();
     };
 
-    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, at(first));
-    QTest::mouseMove(&window, at((first + last) / 2));
-    QTest::mouseMove(&window, at(last));
-    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, at(last));
+    telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, at(first));
+    telar::qt::test::mouseMove(&window, at((first + last) / 2));
+    telar::qt::test::mouseMove(&window, at(last));
+    telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, at(last));
   }
 
   // The platform's copy key over the terminal: Cmd+C, or Ctrl+Shift+C.
@@ -1902,7 +1806,7 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
         };
 
         // The pointer away from the separators, which show their actions under it.
-        QTest::mouseMove(&window, {screen_size.width() / 2, screen_size.height() / 2});
+        telar::qt::test::mouseMove(&window, {screen_size.width() / 2, screen_size.height() / 2});
         QTRY_VERIFY2_WITH_TIMEOUT(terminal.stickyBlock().value(QStringLiteral("command")).toString() == QStringLiteral("seq 1 30"), "the command whose output fills the view is pinned", runtime_wait_ms);
         const auto pinned = terminal.stickyBlock();
 
@@ -1931,7 +1835,7 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
 
         // The rail says it all under the pointer.
         wheel(window, terminal, 10);
-        QTest::mouseMove(&window, {704, 120});
+        telar::qt::test::mouseMove(&window, {704, 120});
         QTest::qWait(settle_ms);
         shoot(window, QStringLiteral("12-rail-tooltip"));
       });
@@ -2046,7 +1950,7 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
         QTest::qWait(view_settle_ms);
         // The editor lays its text out after a two-column indent: the fifth character is in its
         // seventh column.
-        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, editor->mapToScene(QPointF{cell * 6.5, editor->cellHeight() / 2}).toPoint());
+        telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, editor->mapToScene(QPointF{cell * 6.5, editor->cellHeight() / 2}).toPoint());
         QTRY_COMPARE_WITH_TIMEOUT(application.prompt()->line(pane)->cursor(), std::size_t{4}, runtime_wait_ms);
 #ifdef __APPLE__
         const auto command = [&](Qt::Key key, Qt::KeyboardModifiers more = Qt::NoModifier) {
@@ -2088,7 +1992,7 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
         // click on 本's second cell puts the caret before it.
         const auto cell = editor->cellWidth();
 
-        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, editor->mapToScene(QPointF{cell * 10.5, editor->cellHeight() / 2}).toPoint());
+        telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, editor->mapToScene(QPointF{cell * 10.5, editor->cellHeight() / 2}).toPoint());
         QTRY_COMPARE_WITH_TIMEOUT(application.prompt()->line(pane)->cursor(), std::size_t{8}, runtime_wait_ms);
 
         QInputMethodQueryEvent query{Qt::ImSurroundingText | Qt::ImCursorPosition | Qt::ImAnchorPosition | Qt::ImCurrentSelection};

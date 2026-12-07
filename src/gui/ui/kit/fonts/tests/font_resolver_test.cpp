@@ -3,33 +3,11 @@
 static_assert(true);
 #endif
 
+#include "qtest_macros.hpp"
 #include "platform/font.h"
-#include <QByteArray>
-#include <QFile>
-#include <QFont>
-#include <QFontDatabase>
-#include <QGuiApplication>
-#include <QObject>
-#include <QRawFont>
-#include <QString>
-#include <QtCore/qiodevicebase.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <limits>
-#include <memory>
-#include <new>
-#include <optional>
-#include <span>
-#include <stdexcept>
-#include <string_view>
-#include <vector>
 
 import telar.gui.foundation.core;
 import telar.wire.vocabulary;
@@ -39,6 +17,8 @@ import telar.gui.tests.qt_case;
 import telar.gui.foundation.fonts;
 import telar.gui.foundation.terminal;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
   using Qt::StringLiterals::operator""_s;

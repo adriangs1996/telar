@@ -3,40 +3,10 @@
 static_assert(true);
 #endif
 
-#include <algorithm>
-#include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdio>
-#include <cstring>
-#include <initializer_list>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <tuple>
-#include <utility>
-
-// pick_controller.hpp reads the definitions, so their module comes first.
-
-#include <QByteArray>
-#include <QCoreApplication>
-#include <QEventLoop>
-#include <QFile>
-#include <QIODevice>
-#include <QList>
-#include <QString>
-#include <QStringLiteral>
-#include <QTemporaryDir>
-#include <QTimer>
-#include <QVariantList>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qobject.h>
-#include <QtCore/qtypes.h>
 #include <climits>
-#include <exception>
-#include <functional>
-#include <iostream>
+#include <cstring>
 
 import telar.gui.features.components;
 import telar.gui.application;
@@ -46,8 +16,11 @@ import telar.base.ds;
 import telar.gui.ui.app.chrome.components;
 import telar.gui.ui.kit.config;
 import telar.gui.ui.kit.process.surface_command;
+import std;
+import telar.gui.qt;
 
 namespace {
+  using Qt::StringLiterals::operator""_s;
 
   using namespace telar::gui;
   using namespace telar::gui::qt;
@@ -169,16 +142,16 @@ namespace {
 
   template <typename Controller>
   QVariantList rows(const Controller& controller) {
-    return controller.state().value(QStringLiteral("rows")).toList();
+    return controller.state().value(u"rows"_s).toList();
   }
 
   template <typename Memory>
   void lifecycle(Memory& memory) {
-    const QTemporaryDir directory{QStringLiteral("/tmp/telar-pick-test-XXXXXX")};
+    const QTemporaryDir directory{u"/tmp/telar-pick-test-XXXXXX"_s};
 
     require(directory.isValid(), "pick state must be private and disposable");
-    const auto marker = directory.filePath(QStringLiteral("choice"));
-    const auto barrier = directory.filePath(QStringLiteral("complete"));
+    const auto marker = directory.filePath(u"choice"_s);
+    const auto barrier = directory.filePath(u"complete"_s);
     std::string script = R"(
     local t = require('telar')
     local save = {'/bin/sh','-c','sleep .1; printf %s "$1" > "$2"; printf done > "$3"','pick-test','{}','MARKER','BARRIER'}
@@ -203,16 +176,16 @@ namespace {
     PickController controller{host, memory, source};
 
     controller.open(0);
-    require(rows(controller).size() == 2 && controller.state().value(QStringLiteral("preferredRow")).toInt() == 1, "static choices must expose selected row and metadata");
-    controller.filter(QStringLiteral("detail"));
-    require(rows(controller).size() == 1 && rows(controller).first().toMap().value(QStringLiteral("swatch")).toList().size() == 3, "filtering must retain matching details and swatch metadata");
-    const auto first_identity = controller.state().value(QStringLiteral("identity")).toString();
+    require(rows(controller).size() == 2 && controller.state().value(u"preferredRow"_s).toInt() == 1, "static choices must expose selected row and metadata");
+    controller.filter(u"detail"_s);
+    require(rows(controller).size() == 1 && rows(controller).first().toMap().value(u"swatch"_s).toList().size() == 3, "filtering must retain matching details and swatch metadata");
+    const auto first_identity = controller.state().value(u"identity"_s).toString();
 
     controller.choose(0, first_identity);
     require(!controller.isOpen(), "an admitted choice must close its prompt");
     controller.open(0);
-    controller.choose(0, controller.state().value(QStringLiteral("identity")).toString());
-    require(controller.isOpen() && !controller.state().value(QStringLiteral("error")).toString().isEmpty(), "a second prompt must not run a concurrent choice");
+    controller.choose(0, controller.state().value(u"identity"_s).toString());
+    require(controller.isOpen() && !controller.state().value(u"error"_s).toString().isEmpty(), "a second prompt must not run a concurrent choice");
     waitFor([&] {
       return host.commits == 1;
     });
@@ -224,18 +197,18 @@ namespace {
     controller.open(1);
     controller.open(2);
     waitFor([&] {
-      return !controller.state().value(QStringLiteral("loading")).toBool();
+      return !controller.state().value(u"loading"_s).toBool();
     });
 
-    require(rows(controller).size() == 1 && rows(controller).first().toMap().value(QStringLiteral("label")).toString() == QStringLiteral("new"), "a cancelled source must not overwrite a replacement list");
+    require(rows(controller).size() == 1 && rows(controller).first().toMap().value(u"label"_s).toString() == u"new"_s, "a cancelled source must not overwrite a replacement list");
     controller.open(3);
     waitFor([&] {
-      return !controller.state().value(QStringLiteral("loading")).toBool();
+      return !controller.state().value(u"loading"_s).toBool();
     });
 
-    require(controller.isOpen() && rows(controller).isEmpty() && !controller.state().value(QStringLiteral("error")).toString().isEmpty(), "a failed list must leave a usable dismissible prompt");
+    require(controller.isOpen() && rows(controller).isEmpty() && !controller.state().value(u"error"_s).toString().isEmpty(), "a failed list must leave a usable dismissible prompt");
     controller.open(4);
-    controller.choose(0, controller.state().value(QStringLiteral("identity")).toString());
+    controller.choose(0, controller.state().value(u"identity"_s).toString());
     waitFor([&] {
       return !host.error.isEmpty();
     });
@@ -246,25 +219,25 @@ namespace {
     constexpr std::size_t quiet_pick = 5;
 
     controller.open(quiet_pick);
-    controller.choose(0, controller.state().value(QStringLiteral("identity")).toString());
+    controller.choose(0, controller.state().value(u"identity"_s).toString());
     waitFor([&] {
-      return !controller.state().value(QStringLiteral("selecting")).toBool();
+      return !controller.state().value(u"selecting"_s).toBool();
     });
 
     require(contents(barrier) == "done" && host.commits == 1, "refresh=false must execute its choice without refreshing surfaces");
     require(QFile::remove(barrier), "stale selection barrier must be reset");
     controller.open(0);
-    controller.choose(0, controller.state().value(QStringLiteral("identity")).toString());
+    controller.choose(0, controller.state().value(u"identity"_s).toString());
     ++host.owner.runtime;
     waitFor([&] {
-      return !controller.state().value(QStringLiteral("selecting")).toBool();
+      return !controller.state().value(u"selecting"_s).toBool();
     });
 
     require(contents(barrier) == "done" && host.commits == 1, "an old runtime's completed selection must not refresh its replacement");
     controller.open(quiet_pick);
     source.reload("return {api_version=2,client={picks={a=require('telar').pick({items={'only'},on_select={'/usr/bin/true','{}'}})}}}");
-    controller.choose(0, controller.state().value(QStringLiteral("identity")).toString());
-    require(controller.state().value(QStringLiteral("error")).toString() == QStringLiteral("Pick is no longer configured"), "a pick a reload dropped must fail rather than read past the definitions");
+    controller.choose(0, controller.state().value(u"identity"_s).toString());
+    require(controller.state().value(u"error"_s).toString() == u"Pick is no longer configured"_s, "a pick a reload dropped must fail rather than read past the definitions");
     controller.close();
   }
 

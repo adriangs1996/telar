@@ -229,6 +229,7 @@ export {
   using ::QInputDevice;
   using ::QInputMethod;
   using ::QInputMethodEvent;
+  using ::QInputMethodQueryEvent;
   using ::QIODevice;
   using ::QIODeviceBase;
   using ::QJsonArray;
@@ -330,6 +331,7 @@ export {
   using ::QTextOption;
   using ::QThread;
   using ::QThreadPool;
+  using ::QTime;
   using ::QTimer;
   using ::QTransform;
   using ::QTypeInfo;
@@ -346,6 +348,7 @@ export {
   using ::qAlpha;
   using ::qBlue;
   using ::qBound;
+  using ::qCeil;
   using ::qEnvironmentVariable;
   using ::qEnvironmentVariableIntValue;
   using ::qEnvironmentVariableIsEmpty;
@@ -366,6 +369,7 @@ export {
   using ::qMax;
   using ::qMin;
   using ::qmlContext;
+  using ::qMetaTypeId;
   using ::qmlEngine;
   using ::qmlRegisterAnonymousType;
   using ::qmlRegisterEnum;
@@ -377,6 +381,7 @@ export {
   using ::qmlRegisterUncreatableType;
   using ::qobject_cast;
   using ::qPremultiply;
+  using ::qQNaN;
   using ::qputenv;
   using ::qreal;
   using ::qRed;
@@ -650,6 +655,10 @@ export {
 
   namespace QtPrivate {
     using ::QtPrivate::QMetaTypeInterface;
+
+    namespace Invoke {
+      using ::QtPrivate::Invoke::argument;
+    }
   }
 }
 

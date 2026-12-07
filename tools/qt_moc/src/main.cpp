@@ -2,8 +2,12 @@
 #include "attributes.hpp"
 #include "meta_model.hpp"
 
+#include <clang/Basic/SourceManager.h>
 #include <clang/Basic/Stack.h>
+#include <clang/Frontend/CompilerInstance.h>
 #include <clang/Frontend/FrontendAction.h>
+#include <clang/Serialization/ASTReader.h>
+#include <clang/Serialization/ModuleManager.h>
 #include <clang/Tooling/ArgumentsAdjusters.h>
 #include <clang/Tooling/CommonOptionsParser.h>
 #include <clang/Tooling/Tooling.h>
@@ -23,6 +27,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -31,8 +36,9 @@ namespace {
 
   class ExtractAction final : public clang::ASTFrontendAction {
   public:
-    explicit ExtractAction(UnitMeta& output)
-        : output_(output) {}
+    ExtractAction(UnitMeta& output, std::set<std::string>& inputs)
+        : output_(output),
+          inputs_(inputs) {}
 
   protected:
     std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(clang::CompilerInstance& /*compiler*/, llvm::StringRef file) override {
@@ -40,21 +46,41 @@ namespace {
       return createExtractorConsumer(output_);
     }
 
-  private:
-    UnitMeta& output_;
-  };
+    // What the parse read: the files the preprocessor entered and the BMIs the reader loaded,
+    // which -MD leaves out.
+    void EndSourceFileAction() override {
+      auto& compiler = getCompilerInstance();
+      const auto& sources = compiler.getSourceManager();
 
-  class ExtractActionFactory final : public clang::tooling::FrontendActionFactory {
-  public:
-    explicit ExtractActionFactory(UnitMeta& output)
-        : output_(output) {}
+      for (auto entry = sources.fileinfo_begin(); entry != sources.fileinfo_end(); ++entry) {
+        inputs_.insert(entry->first.getName().str());
+      }
 
-    std::unique_ptr<clang::FrontendAction> create() override {
-      return std::make_unique<ExtractAction>(output_);
+      if (const auto reader = compiler.getASTReader()) {
+        for (const auto& module : reader->getModuleManager()) {
+          inputs_.insert(module.FileName.str().str());
+        }
+      }
     }
 
   private:
     UnitMeta& output_;
+    std::set<std::string>& inputs_;
+  };
+
+  class ExtractActionFactory final : public clang::tooling::FrontendActionFactory {
+  public:
+    ExtractActionFactory(UnitMeta& output, std::set<std::string>& inputs)
+        : output_(output),
+          inputs_(inputs) {}
+
+    std::unique_ptr<clang::FrontendAction> create() override {
+      return std::make_unique<ExtractAction>(output_, inputs_);
+    }
+
+  private:
+    UnitMeta& output_;
+    std::set<std::string>& inputs_;
   };
 
   std::string readText(const std::string& path) {
@@ -65,8 +91,14 @@ namespace {
     return buf.str();
   }
 
+  // Leaves a file that already holds the content untouched: its mtime stays, and Ninja's restat
+  // keeps what includes it from compiling again.
   bool writeText(const std::string& path, const std::string& content) {
     std::filesystem::path target(path);
+
+    if (std::filesystem::exists(target) && readText(path) == content) {
+      return true;
+    }
 
     if (target.has_parent_path()) {
       std::filesystem::create_directories(target.parent_path());
@@ -80,6 +112,34 @@ namespace {
 
     stream << content;
     return static_cast<bool>(stream);
+  }
+
+  // A Makefile rule `target: input...`, as clang writes one: a space or # is escaped with a
+  // backslash and $ doubled.
+  std::string makeDepfile(const std::string& target, const std::set<std::string>& inputs) {
+    const auto escape = [](std::string_view path) {
+      std::string escaped;
+
+      for (const char character : path) {
+        if (character == ' ' || character == '#') {
+          escaped += '\\';
+        } else if (character == '$') {
+          escaped += '$';
+        }
+
+        escaped += character;
+      }
+
+      return escaped;
+    };
+
+    std::string rule = escape(target) + ":";
+
+    for (const auto& input : inputs) {
+      rule += " \\\n  " + escape(input);
+    }
+
+    return rule + "\n";
   }
 
   // Loads module-name -> BMI path mappings from CMake CXXModules.json files (following
@@ -234,6 +294,7 @@ namespace {
     const llvm::cl::opt<std::string> merge_batch("merge-batch", llvm::cl::desc("Manifest file listing merged moc outputs and optional QML collect outputs"), llvm::cl::cat(category));
     const llvm::cl::list<std::string> cxx_modules_json("cxx-modules-json", llvm::cl::desc("CMake CXXModules.json paths providing BMI mappings when .modmap does not exist yet"), llvm::cl::cat(category));
     const llvm::cl::opt<std::string> build_root("build-root", llvm::cl::desc("Build root directory for resolving relative paths in CXXModules.json"), llvm::cl::cat(category));
+    const llvm::cl::opt<std::string> depfile("depfile", llvm::cl::desc("Write a Makefile depfile for --moc-out naming the source, headers and BMIs the parse read"), llvm::cl::cat(category));
 
     auto options = clang::tooling::CommonOptionsParser::create(argc, argv, category, llvm::cl::ZeroOrMore);
     if (!options) {
@@ -323,6 +384,7 @@ namespace {
 
     SingleCommandDatabase single_db(options->getCompilations());
     std::vector<UnitMeta> units;
+    std::set<std::string> inputs;
 
     units.reserve(sources.size());
     for (const auto& source : sources) {
@@ -335,10 +397,13 @@ namespace {
       if (fragment) {
         tool.appendArgumentsAdjuster(clang::tooling::getInsertArgumentAdjuster("-Wno-undefined-internal", clang::tooling::ArgumentInsertPosition::END));
         tool.appendArgumentsAdjuster(clang::tooling::getInsertArgumentAdjuster("-Wno-unused-const-variable", clang::tooling::ArgumentInsertPosition::END));
+        // A fragment reads only the declarations of the unit's classes: the bodies of its tests are
+        // most of what a parse would spend.
+        tool.appendArgumentsAdjuster(clang::tooling::getInsertArgumentAdjuster({"-Xclang", "-skip-function-bodies"}, clang::tooling::ArgumentInsertPosition::END));
       }
 
       tool.appendArgumentsAdjuster(clang::tooling::getInsertArgumentAdjuster("-resource-dir=" TELAR_QT_MOC_RESOURCE_DIR, clang::tooling::ArgumentInsertPosition::END));
-      ExtractActionFactory factory(unit);
+      ExtractActionFactory factory(unit, inputs);
 
       if (tool.run(&factory) != 0) {
         return 1;
@@ -365,6 +430,10 @@ namespace {
       if (!writeText(reg_out, emitQmlRegistrations(units, qt_module, qml_uri, qml_major, qml_minor))) {
         return 1;
       }
+    }
+
+    if (!depfile.empty() && !moc_out.empty() && !writeText(depfile, makeDepfile(moc_out, inputs))) {
+      return 1;
     }
 
     return 0;

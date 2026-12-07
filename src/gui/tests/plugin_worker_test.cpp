@@ -3,40 +3,16 @@
 static_assert(true);
 #endif
 
-#include <QCoreApplication>
-#include <QFile>
-#include <QIODevice>
+#include "qtest_macros.hpp"
 #include <QLatin1StringView>
-#include <QString>
-#include <QStringLiteral>
-#include <QTemporaryDir>
-#include <QtCore/qobject.h>
-#include <QtCore/qscopeguard.h>
-#include <QtCore/qtenvironmentvariables.h>
-#include <QtCore/qtestsupport_core.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/qtestcase.h>
-#include <array>
 #include <cerrno>
-#include <charconv>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <exception>
 #include <fcntl.h>
-#include <filesystem>
-#include <optional>
-#include <span>
-#include <stdexcept>
-#include <string>
-#include <string_view>
 #include <sys/stat.h>
-#include <system_error>
 #include <unistd.h>
-#include <variant>
-#include <vector>
 
 import telar.gui.features.plugins;
 import telar.platform.fs;
@@ -49,6 +25,8 @@ import telar.gui.ui.kit.config;
 import telar.gui.ui.kit.plugins;
 import telar.gui.foundation.actions;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 
