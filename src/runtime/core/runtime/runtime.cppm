@@ -691,7 +691,7 @@ export {
       // client, its own included, without touching the bytes it was decoded from.
       void receive(std::uint64_t identity);
 
-      template <typename Message>
+      template <typename Entry, typename Message>
       void request(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage);
 
       // A failed request answers its client unless the request dropped it.
@@ -893,25 +893,14 @@ export {
 
       void handle(std::uint64_t identity, const UpdateClientLayout& message);
 
-      void handle(std::uint64_t identity, const QueryHistory& message);
 
-      void handle(std::uint64_t identity, const ImportHistory& message);
 
-      void handle(std::uint64_t identity, const DeleteHistory& message);
-      void handle(std::uint64_t identity, const DeleteHistoryCommand& message);
-      void handle(std::uint64_t identity, const RewriteHistory& message);
 
-      void handle(std::uint64_t identity, const PruneHistory& message);
 
-      void handle(std::uint64_t identity, const ReadHistoryOutput& message);
 
-      void handle(std::uint64_t identity, const HistoryStatsQuery& message);
 
-      void handle(std::uint64_t identity, const QueryHistoryCommandStats& message);
 
-      void handle(std::uint64_t identity, const QueryHistoryWorkspaces& message);
 
-      void handle(std::uint64_t identity, const ChooseHistoryEntry& message);
 
       void handle(std::uint64_t identity, const WatchHistory& message);
 

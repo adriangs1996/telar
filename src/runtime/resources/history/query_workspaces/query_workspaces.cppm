@@ -13,6 +13,8 @@ export namespace telar::runtime::resources::history {
   struct QueryWorkspaces {
     using Triggers = dispatch::Triggers<dispatch::OnRequest<dispatch::Control<telar::QueryHistoryWorkspaces>>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::history;
+    // Writes, though it answers a read: the query changes the reader lane's caches (its
+    // connection, index and rows), which a const Database, Sync for tbc, may not change.
     using Access = dispatch::Access<dispatch::Writes<Database>>;
 
     static void run(Access access, const telar::QueryHistoryWorkspaces& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);

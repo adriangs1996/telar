@@ -88,12 +88,27 @@ Pendiente de history, con motivo:
   `BackgroundPool::recordHistory` sigue entregando el evento.
 - `ReportAgentCommand` lo atiende `History::recordAgentCommand` desde el adaptador; su entrada
   es de agents (fase 5).
-- Regla 6 del brief (disco detrás de un concept, errores en `Result<>`): sin hacer. Los métodos de
-  `Database` lanzan `RequestError`/`SystemError` desde el envoltorio SQLite; `History::execute` los
-  convierte en la respuesta de fallo en un solo sitio. Pasarlo a `Result<>` toca cada sentencia
-  de `database.cpp`/`writers.cpp`/`schema.cpp`; lo dejo para el final si queda margen.
+- Regla 6 del brief (disco detrás de un concept, errores en `Result<>`): **obligatoria en la fase 6**
+  (ver allí). Hoy los métodos de `Database` lanzan `RequestError`/`SystemError` desde el envoltorio
+  SQLite y `History::execute` los convierte en la respuesta de fallo en un solo sitio.
+- `Reads<Database>` en las consultas: query, query_workspaces y query_stats declaran
+  `Writes<Database>`. Sus métodos cambian el estado del carril lector (conexión lectora, índice,
+  filas, claves); hacerlos `const` exige `mutable`, y tbc lo rechaza (`tbc-mutable-member`:
+  `Database` es `[[tbc::sync]]` y una `const&` promete inmutabilidad compartida entre hilos). Lo
+  honesto es separar el estado del lector en `history::Reader` (`Writes<Reader>` +
+  `Reads<Database>`); pendiente. read_output y choose_entry escriben de verdad: `readOutput` llama
+  a `upgrade()` (migra el esquema y limpia la primera vez) y `choose` anota la elección.
+- Requests de hilos de fondo: `Runtime::request<Entry, Message>` envía al worker toda entrada de
+  `Thread::history`/`Thread::workers` para la que `Runtime` ya no tiene `handle`, con el
+  `RequestContext` común (`persistent_client` por rol). Borrados los 11 `handle` de history que
+  solo hacían `submitBackground`. Cada recurso que migre borra los suyos.
 - La regla 12 pasa a modo `warn` con `ancestor_rule.mode` mientras el código se mueve (si no, el
   commit "mover" no puede pasar el checker, porque los namespaces cambian en "renombrar").
+
+## Fase 6, obligatorio además de borrar core/
+
+- Regla 6 del brief: cada estado de disco detrás de un concept (`HistoryDatabase`, la base de
+  review…) con los errores de I/O en la firma (`Result<…>`), no como excepciones.
 
 ## Siguiente
 
@@ -106,3 +121,5 @@ Pendiente de history, con motivo:
 - `-L '^(runtime|cli)\.' -j8`: 1048/1052. Fallan las 2 preexistentes de `machines`, y
   `runtime.core.shell_blocks.bash_lines_without_bracketed_paste_run_as_one` y `server-cli-tests`,
   que pasan 3/3 aisladas (intermitentes bajo carga).
+- Visto en la fase 2: `runtime.review.diff.patchesApply` dio SegFault una vez bajo `-j8`; pasa 5/5
+  aislado y su dominio no depende de lo cambiado. Investigar si se repite.

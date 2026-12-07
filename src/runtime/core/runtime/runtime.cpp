@@ -2331,7 +2331,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  template <typename Message>
+  template <typename Entry, typename Message>
   void Runtime<Poller, Background>::request(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage) {
     const auto message = [&] {
       TELAR_DIAGNOSTIC(diagnostics::TimedScope timing{model_.metrics.decode});
@@ -2367,7 +2367,13 @@ namespace telar::runtime {
         }
       }
 
-      handle(identity, message);
+      // An entry of a background thread goes to its worker, unless the runtime still handles it
+      // itself while its resource moves.
+      if constexpr (Entry::thread != dispatch::Thread::loop && !requires { handle(identity, message); }) {
+        submitBackground(background_, client, message, RequestContext{.persistent_client = client.role == ClientRole::interactive});
+      } else {
+        handle(identity, message);
+      }
     } catch (const RequestError& error) {
       if (error.code() == FailureCode::resource_limit) {
         limits_.report(LimitReach{.name = "runtime.request_capacity", .route = "request"});
@@ -2412,7 +2418,7 @@ namespace telar::runtime {
     TELAR_TRACE("runtime.dispatch");
     TELAR_DIAGNOSTIC(diagnostics::accumulate(model_.metrics.client_messages));
     const bool recognized = dispatch::Entries::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
-      request<Message>(identity, payload, storage);
+      request<Entry, Message>(identity, payload, storage);
     });
 
     if (!recognized) {
@@ -4214,75 +4220,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const UpdateClientLayout& message) {
     client_layouts_.retain(model_, requireClient(clients_, identity).identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryHistory& message) {
-    auto& client = requireClient(clients_, identity);
-
-    submitBackground(background_, client, message, RequestContext{.persistent_client = client.role == ClientRole::interactive});
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ImportHistory& message) {
-    // The store answers once the batch is written, so the importer sends the next one only then.
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const DeleteHistory& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const DeleteHistoryCommand& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RewriteHistory& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const PruneHistory& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReadHistoryOutput& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const HistoryStatsQuery& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryHistoryCommandStats& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryHistoryWorkspaces& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ChooseHistoryEntry& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
   }
 
   template <EventLoop Poller, typename Background>
