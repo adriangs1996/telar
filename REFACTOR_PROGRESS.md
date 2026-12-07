@@ -3,9 +3,49 @@
 Brief: `/Users/adriangonzalez/sandbox/telar-briefs/runtime-resources.md`. Léelo y lee este archivo
 antes de seguir.
 
+## Deuda: entradas que esperan a Panes
+
+Se salda justo después de panes en la fase 5, antes de agents y workspaces, un commit por recurso
+(tachando casillas). Nada se difiere sin entrar aquí.
+
+- [ ] clipboard copy (CopySelection)
+- [ ] clipboard paste (PastePaneClipboard)
+- [ ] clipboard CompleteClipboardDesktop
+- [ ] clipboard expire_pending (OnInterval, hoy en `Runtime::publish`)
+- [ ] files ChangeFiles: el paso del loop (avisar a los editores de los movimientos, `held_changes_`)
+- [ ] files open_explorer (CreateExplorerPane, KeepExplorer)
+- [ ] files release_held_changes (OnInterval)
+- [ ] worktrees launch (LaunchWorktree)
+- [ ] worktrees forget (ForgetWorktree)
+- [ ] worktrees: sondeo, refresco y detección por intervalo (hoy los llama `Runtime::publish`)
+- [ ] editor send_input (NvimInput, NvimPaste, NvimMouse, NvimFocus)
+- [ ] editor navigate (NvimNavigate)
+- [ ] editor answer_prompts (NvimMenuSelect, NvimPromptReply)
+- [ ] editor list_buffers (NvimBuffers, NvimList, NvimPreview)
+- [ ] editor open (CreateNvimPane, NvimOpen)
+- [ ] editor open_from_pane: el paso del loop de OpenEditor (editores candidatos en la pestaña)
+- [ ] editor read_nvim_output (OnReadable)
+- [ ] completion CompleteWords y el reparto de lo encontrado (OnFinished<WordResult>)
+- [ ] completion suggest_command: el paso del loop (leer la pantalla y montar el prompt)
+- [ ] history watch (WatchHistory) y la publicación de cambios (`deliverHistoryChanges`)
+- [ ] history record_command (OnEvent<CommandFinished>)
+- [ ] history: separar `history::Reader` para que las consultas declaren `Reads<Database>`
+- [ ] review open (NvimReview)
+- [ ] review query (QueryReview)
+- [ ] review comment (ReviewComment)
+- [ ] review act_on_cards (NvimCardAction, NvimSlotMeasured)
+- [ ] review: la orquestación (`askReview`, `reviewed`, `askReviewNext`, `deliverReview`, avisos al
+      editor) sale del Runtime a `resources/review` y llama a editor, agents y panes por sus interfaces
+- [ ] agents ReportAgentCommand (hoy `History::recordAgentCommand` desde el adaptador)
+- [ ] **Bloqueada (decide el usuario)**: editor configure (NvimConfiguration) escribe disco en el
+      loop; la regla 3 lo prohíbe y pasarlo a un worker puede arrancar Neovim antes de que la
+      configuración esté escrita. Sin decidir aquí.
+
 ## Fase actual
 
-Fase 4 en curso (files, worktrees, completion, search, editor, review). Fase 3 cerrada.
+Fase 4 cerrada (files, worktrees, completion, search, editor, review). Sigue la fase 5: primero
+panes (`resources::Panes`, eventos InputSent/OutputArrived/PaneExited), luego la deuda de arriba,
+luego agents y workspaces.
 
 ## Hecho
 
@@ -192,6 +232,21 @@ Pendiente de history, con motivo:
 - Fuera de alcance, preexistente: `ninja all` falla en el moc de `src/gui/tests/quick_test.cpp`
   (sin tocar en esta rama). La verificación construye `src/runtime/tools/all src/runtime/tests/all`.
 
+## Fase 4: review
+
+- `src/runtime/review` → `resources/review` (con tests, fixtures y la herramienta de fixtures; las
+  rutas del flags generado, el reviewer de Pi, la CLI, la GUI, el spec del editor y las
+  integraciones siguen). Carpetas: `service`→`sessions`, `store`→`database` (el brief: review.db
+  privada en `review/database/`), `diff`→`change_set`. Renombres: `ReviewService`→`review::Sessions`,
+  `ReviewWorker`→`review::Worker`, `ReviewStore`→`review::Database`, `FlagsConfiguration`→
+  `review::Flags` (el `Flags` privado de las sesiones pasa a `KnownFlags`); el resto a
+  `resources::review` con su nombre.
+- Refactor pendiente (en la lista de deuda): todas sus entradas pasan por la orquestación del
+  Runtime (`askReview` reúne worktrees, agents y evidencia de los panes; `reviewed` entrega a
+  editores, ventanas y al pane del agente), que necesita las interfaces de agents y panes.
+- Regla 11 avisa de que `database` y `flags` solo los importa `sessions`: se queda como pide el
+  brief (`review/database/`) y se revisa cuando las entradas usen la base directamente.
+
 ## Fase 4: editor
 
 - `workspaces/editors` → `resources/editor/remote_editor`, `nvim/provision` → `resources/editor/provision`
@@ -208,8 +263,7 @@ Pendiente de history, con motivo:
 - **Pregunta abierta (configure)**: la regla 3 prohíbe estado de disco en una entrada del loop, y
   NvimConfiguration escribe la configuración en disco en el loop a propósito: la GUI la manda al
   conectar y puede abrir un editor justo después; en un worker, Neovim podría arrancar antes de que
-  esté escrita. Sigue en el Runtime; decidir en la fase 6 (worker + orden con CreateNvimPane, o
-  excepción documentada).
+  esté escrita. Sigue en el Runtime; **bloqueada**: la decide el usuario (en la lista de deuda).
 
 ## Fase 4: worktrees
 
@@ -250,6 +304,16 @@ Pendiente de history, con motivo:
   `Generator` no declara place: es el proceso del agente, ni memoria del loop ni disco. El paso
   del loop (leer la pantalla y montar el prompt) sigue en el Runtime hasta Panes.
 
+## Verificación de la fase 4
+
+- `tools/cpp build dev -- --target src/runtime/all src/cli/all src/runtime/tools/all src/runtime/tests/all`: limpio.
+- `ctest -L '^(runtime|cli)\.' -j8`: 1051/1052 (pasan ya `machines-launch-cli-tests` y
+  `machine-setup-cli-tests`). Falla a ratos `server-cli-tests`: el `RuntimeStop` final de
+  checkpoint-probe ve cerrarse la conexión antes de `RuntimeStopping`. **Preexistente**: con los
+  binarios de la base (handshake + seed + stop, 30 veces) falla 2/30; en la rama 1/30.
+- Flaky bajo `-j8` que pasan solos: `runtime_wire.deferred_report_answered`,
+  `runtime_wire.blocked_agent_refuses_prompt`, `runtime.nvim.review.review`, `nvim_pane_wire.*`.
+
 ## Verificación de la fase 3
 
 - `tools/cpp build dev src/runtime/all src/cli/all`: limpio.
@@ -263,7 +327,9 @@ Pendiente de history, con motivo:
 
 ## Siguiente
 
-1. Fase 4: files, worktrees, completion, search, editor, review.
+1. Fase 5: panes con `resources::Panes` y los eventos InputSent/OutputArrived/PaneExited.
+2. La deuda de la lista del principio, un commit por recurso.
+3. agents y workspaces (CommandFinished).
 
 ## Verificación de la fase 1
 
