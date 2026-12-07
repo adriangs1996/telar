@@ -78,8 +78,18 @@ Fase 5 cerrada (ver "Hecho"); la lista de deuda está vacía. Fase 6 en curso.
   fuentes declaradas por cada recurso, `dispatch::Finished` reservado para las respuestas del pool;
   `route` usa `Entries::readable`. `clients/accept|admit|serve` declaradas sin `run` (el Runtime
   las corre con `read(Source, …)`), igual que `panes::Pty`, `Nvim` y las tres de ejecución.
-- Siguiente: el código de `read(…)` y de `collectBackground` a sus entradas (una por worker),
-  luego `publish` a `OnInterval`, luego disolver la clase en `server/` + `dispatch` loop.
+- `route` a entradas (`fc5bd0748`, `9c0cd6d42`, `52bb710c4`): pty, nvim, ejecuciones, clientes
+  (accept/admit/serve), y el resultado de cada worker por su fuente (`OnFinished` es un evento).
+- `publish` a fases (`375013840`): `OnInterval<ms, Phase>` con `gather, refresh, settle, deliver,
+  serve, start`; señales por `OnSignal` (`panes/note_exits`, `shutdown/stop`).
+- Clase `Runtime` disuelta (`edbad2ffa`): `dispatch::Loop<Table, World>` corre todas las entradas
+  y pide a la composición sus ganchos (`lender`, `admit`, `submit`, `fail`, `reach`, `finished`,
+  `stopping`, `counters`); `server/composition` (`Composition`, `[[tbc::shared]]`) posee el estado
+  y presta. `clients/deliver_replies` (fuente `Replied`) reparte lo que contestan los workers.
+- Regla 12 a cero (`60ad5bd43`): `*Service` renombrados por su carpeta, cada módulo de
+  `resources/` y `state/` en el namespace de su carpeta, `checkpoint` → `state::disk`.
+- Siguiente: regla 11 a cero (moves del checker e imports laterales), modo error en 11 y 12,
+  regla 6 (disco tras concept con `Result<>`), prueba de añadir/quitar request.
 
 ### Hallazgo ajeno al refactor
 
@@ -239,6 +249,21 @@ workspaces.
   no construye).
 
 ## Decisiones que se desvían del brief
+
+### Fase 6
+
+- La sesión guardada se queda en la composición (tick, collect, finish): `state/disk` está por
+  encima de los recursos y la composición es quien ve a todos los dueños.
+- clients entrega lo que leen otros (clipboard, procesos del monitor, límites):
+  `clients/deliver_clipboard|deliver_processes|deliver_limits`. clipboard, monitor y limits están
+  por debajo de clients y no pueden escribir clientes.
+- `agents/sample_processes` (muestras de procesos del monitor) vive en agents: necesita saber si
+  un agente trabaja en el pane, y monitor está por debajo de agents.
+- Las ejecuciones (`ExecuteCommand`) viven en `workspaces/executions`, no en panes.
+- El gate de los informes diferidos (`DeferredReports::evaluate`) y el rol del cliente corren en
+  `Composition::admit`, el gancho que `dispatch::Loop` llama antes de cada request.
+- `Composition::stop` despide a los clientes, guarda la sesión y manda SIGTERM a los panes: es el
+  final del bucle, no una entrada.
 
 ### Mensajes que cambian de recurso respecto al brief
 
