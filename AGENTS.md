@@ -39,6 +39,7 @@ that work for you before you make one more module public: the list is meant to s
 - Run one `ctest` at a time in a build tree: two at once corrupt the lists of cases it
   discovers.
 - Toolchain, configure, build and test commands: `docs/build/cpp-modules.md`.
+- The runtime's resources, their entries and the rules of `dispatch`: `docs/build/runtime-architecture.md`.
 - The GUI's layers and what a feature exports: `docs/build/gui-architecture.md`.
 
 ## Performance, no matter what
