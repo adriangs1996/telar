@@ -11,7 +11,7 @@ import telar.runtime.history.event;
 import telar.runtime.workers.request_worker;
 import telar.runtime.workspaces.worktrees.git_probe;
 
-import telar.runtime.resources.history.database;
+import telar.runtime.resources.history;
 import telar.runtime.workers.background_executor;
 import telar.wire.vocabulary;
 import telar.wire.editor;
@@ -21,7 +21,6 @@ import telar.platform.primitives;
 import telar.runtime.terminal.kitty;
 import telar.runtime.terminal.control;
 #if (TELAR_DIAGNOSTICS)
-import telar.runtime.diagnostics.operation;
 #endif
 
 import telar.runtime.agents.snapshot;
@@ -60,13 +59,8 @@ export {
 
   namespace telar::runtime {
 
-    // The history's service, which three threads share. The writer's worker calls process,
-    // processInternal, drained and idle, and alone uses decode_ and the diagnostics' sampled
-    // storage; the reader's calls read and warm, through HistoryReadLane, and alone uses
-    // read_decode_; the store splits its members between the two (resources::history::Database). The runtime's
-    // thread calls separateLanes before either worker starts, and then only acceptsInternal, which
-    // reads the filters, changesDescriptor and takeChanges, which reach the pipe and the store's
-    // notices, and historyMetrics, which reads atomics.
+    // The history's workers' face: it decodes each request and runs its entry on the history
+    // (resources::History), on the writer's thread or, through HistoryReadLane, the reader's.
     class BackgroundService {
     public:
       using InternalRequest = HistoryEvent;
@@ -102,23 +96,10 @@ export {
 #endif
 
     private:
-      template <typename Message>
-      void execute(const Message& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-      void signalChanges() noexcept;
-
       static constexpr std::size_t decode_capacity = std::size_t{128} * 1024;
-      // The caller's, which it keeps unchanged while the service lives, as the store does.
-      const HistoryFilters& filters_;
-      // None when the history cannot open: the filters stand in for it.
-      ds::Option<resources::history::Database> store_;
-      CompletionSignal changed_;
-      bool lanes_ = false;
+      resources::History history_;
       ds::Vec<Byte, ConcurrentMemory> read_decode_;
-#if TELAR_DIAGNOSTICS
-      diagnostics::FileStorage<ConcurrentMemory> storage_;
-#endif
       ds::Vec<Byte, ConcurrentMemory> decode_;
-      [[no_unique_address]] HistoryCounters counters_;
     };
 
   }

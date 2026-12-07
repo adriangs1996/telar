@@ -1,6 +1,10 @@
 export module telar.runtime.resources.history.delete_entries;
 
+import telar.base.memory.allocators;
 import telar.runtime.dispatch;
+import telar.runtime.resources.history.database;
+import telar.runtime.transport.connection;
+import telar.runtime.workers.background_executor;
 import telar.wire.history;
 
 export namespace telar::runtime::resources::history {
@@ -9,6 +13,11 @@ export namespace telar::runtime::resources::history {
   struct DeleteEntries {
     using Triggers = dispatch::Triggers<dispatch::OnRequest<dispatch::Control<telar::DeleteHistory>, dispatch::Control<telar::DeleteHistoryCommand>, dispatch::Control<telar::PruneHistory>>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::history;
+    using Access = dispatch::Access<dispatch::Writes<Database>>;
+
+    static void run(Access access, const telar::DeleteHistory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Access access, const telar::DeleteHistoryCommand& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Access access, const telar::PruneHistory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
   };
 
 }

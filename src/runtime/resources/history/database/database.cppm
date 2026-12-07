@@ -4,6 +4,7 @@ import std;
 import telar.sys.posix;
 import telar.tbc;
 
+import telar.runtime.dispatch;
 import telar.runtime.sqlite;
 import telar.runtime.workers.background_executor;
 
@@ -619,6 +620,10 @@ export {
     //   notices, the reader drains the feed, and takeChanges, from any thread, the notices.
     class [[tbc::send]] [[tbc::sync]] Database {
     public:
+      // The history's file, which only the history's entries write, on its own threads.
+      static constexpr std::string_view owner = "history";
+      static constexpr dispatch::Place place = dispatch::Place::disk;
+
       explicit Database(ConcurrentMemory& memory, std::string_view path, const HistoryFilters& filters = defaultHistoryFilters());
       ~Database();
 

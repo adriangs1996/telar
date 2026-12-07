@@ -39,6 +39,11 @@ namespace {
     using Triggers = dispatch::Triggers<dispatch::OnRequest<dispatch::Control<QueryHistory>, WatchHistory>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::history;
     using Access = dispatch::Access<dispatch::Writes<Store>>;
+
+    static int run(Access access, int entries) {
+      access.write<Store>().entries += entries;
+      return access.read<Store>().entries;
+    }
   };
 
   struct Read {
@@ -143,11 +148,11 @@ namespace {
     Store store{};
 
     template <typename Grant>
-    auto lend() noexcept {
+    auto& lend() noexcept {
       if constexpr (std::same_as<Grant, dispatch::Writes<Table>> || std::same_as<Grant, dispatch::Reads<Table>>) {
-        return &table;
+        return table;
       } else {
-        return &store;
+        return store;
       }
     }
   };
@@ -160,11 +165,19 @@ namespace {
     check(world.table.rows == 3 && access.read<Table>().rows == 3 && &access.read<Store>() == &world.store);
   }
 
+  // An entry runs with the access it declared, lent by the world that owns the state.
+  void testRun() {
+    World world;
+
+    check(SearchEntry::run(world, 2) == 2 && SearchEntry::run(world, 3) == 5 && world.store.entries == 5);
+  }
+
   const telar::testing::Case case_declarations{"dispatch.declarations", testDeclarationsRead};
   const telar::testing::Case case_checks{"dispatch.checks", testChecks};
   const telar::testing::Case case_requests{"dispatch.requests", testRequests};
   const telar::testing::Case case_sources{"dispatch.sources", testSources};
   const telar::testing::Case case_events{"dispatch.events", testEvents};
   const telar::testing::Case case_access{"dispatch.access", testAccess};
+  const telar::testing::Case case_run{"dispatch.run", testRun};
 
 }

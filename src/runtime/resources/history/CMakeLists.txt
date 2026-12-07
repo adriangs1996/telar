@@ -9,7 +9,8 @@ telar_add_domain(runtime resources/history
     database/schema.cpp
     database/database.cpp
     database/writers.cpp
-  DEPS transport dispatch sqlite workers history)
+    history.cpp
+  DEPS diagnostics transport dispatch host sqlite workers history)
 telar_add_entry(history query)
 telar_add_entry(history query_workspaces)
 telar_add_entry(history query_stats)

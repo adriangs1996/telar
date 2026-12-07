@@ -7,17 +7,12 @@ module telar.runtime.core.media_service;
 import telar.runtime.dispatch;
 import telar.runtime.dispatch.entry_table;
 import telar.runtime.host.stream_read_buffer;
-import telar.platform.error;
 import telar.wire.agents;
 import telar.base.ds;
 
 namespace telar::runtime {
 
   namespace {
-
-    // What the service runs: the history's requests, and the agents' commands it records.
-    template <typename Entry, typename Message>
-    concept ServiceRequest = Entry::thread == dispatch::Thread::history || std::same_as<Message, ReportAgentCommand>;
 
     // Each client attached to the pane is sent the pane's images whole again.
     void requestGraphicsSnapshots(std::span<ClientSession* const> clients, std::uint64_t pane) {
@@ -128,36 +123,23 @@ namespace telar::runtime {
 #endif
 
   BackgroundService::BackgroundService(ConcurrentMemory& memory, const char* history_path, const HistoryFilters& filters)
-      : filters_(filters),
+      : history_(memory, history_path, filters),
         read_decode_(memory),
-#if TELAR_DIAGNOSTICS
-        storage_(memory, history_path),
-#endif
         decode_(memory) {
     decode_.resize(decode_capacity);
     read_decode_.resize(decode_capacity);
-    try {
-      store_.emplace(memory, history_path, filters);
-    } catch (const SystemError&) {
-      throw;
-    } catch (const RequestError& error) {
-      if (error.code() != FailureCode::internal) {
-        throw;
-      }
-    } catch (...) { // NOLINT(bugprone-empty-catch): a history that cannot open leaves no store; its filters stand in for it
-    }
-
-    TELAR_DIAGNOSTIC(storage_.sample(diagnostics::FileStorage<ConcurrentMemory>::Clock::now()));
   }
 
   void BackgroundService::process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
     TELAR_TRACE("background_service.process");
-    TELAR_DIAGNOSTIC(storage_.sample(diagnostics::FileStorage<ConcurrentMemory>::Clock::now()));
+    history_.sample();
     const bool known = dispatch::Entries::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
-      if constexpr (ServiceRequest<Entry, Message>) {
-        DecodeStorage storage{decode_.viewMut()};
+      DecodeStorage storage{decode_.viewMut()};
 
-        execute(Codec::decode<Message>(payload, storage), reply, context);
+      if constexpr (Entry::thread == dispatch::Thread::history) {
+        history_.execute<Entry>(Codec::decode<Message>(payload, storage), reply, context);
+      } else if constexpr (std::same_as<Message, ReportAgentCommand>) {
+        history_.recordAgentCommand(Codec::decode<Message>(payload, storage), reply, context);
       } else {
         throw RequestError{FailureCode::invalid_request, "Unknown background request"};
       }
@@ -168,70 +150,36 @@ namespace telar::runtime {
   }
 
   void BackgroundService::processInternal(const InternalRequest& request) {
-    TELAR_DIAGNOSTIC(storage_.sample(diagnostics::FileStorage<ConcurrentMemory>::Clock::now()));
-    TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{&counters_.writes});
-    if (store_) {
-      try {
-        store_.getMut().record(request.view());
-        return;
-      } catch (...) { // NOLINT(bugprone-empty-catch): a record the store cannot write is counted below as a failed write
-      }
-    }
-
-    TELAR_DIAGNOSTIC(timing.fail());
+    history_.record(request);
   }
 
   bool BackgroundService::acceptsInternal(const HistoryEventView& event) const noexcept {
-    if (store_) {
-      return store_->accepts(event);
-    }
-
-    return event.kind != HistoryEventKind::command_finished || filters_.recordsPane(event.command.command, event.command.directory);
+    return history_.accepts(event);
   }
 
   void BackgroundService::drained() noexcept {
-    if (store_) {
-      try {
-        store_.getMut().flush();
-      } catch (...) { // NOLINT(bugprone-empty-catch): a batch that cannot commit is lost as a crash would lose it; the next one starts afresh
-      }
-    }
-
-    signalChanges();
+    history_.commit();
   }
 
   void BackgroundService::separateLanes() noexcept {
-    lanes_ = true;
-    if (store_) {
-      store_.getMut().separateLanes();
-    }
+    history_.separateLanes();
   }
 
   int BackgroundService::changesDescriptor() const noexcept {
-    return changed_.descriptor();
-  }
-
-  void BackgroundService::signalChanges() noexcept {
-    changed_.notify();
+    return history_.changesDescriptor();
   }
 
   void BackgroundService::takeChanges(ds::Vec<HistoryChanged, ConcurrentMemory>& out) {
-    changed_.drain();
-    if (store_) {
-      store_.getMut().takeChanges(out);
-      return;
-    }
-
-    out.clear();
+    history_.takeChanges(out);
   }
 
   void BackgroundService::read(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
     TELAR_TRACE("background_service.read");
     const bool known = dispatch::Entries::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
-      if constexpr (ServiceRequest<Entry, Message> && HistoryRead<Message>) {
+      if constexpr (Entry::thread == dispatch::Thread::history && HistoryRead<Message>) {
         DecodeStorage storage{read_decode_.viewMut()};
 
-        execute(Codec::decode<Message>(payload, storage), reply, context);
+        history_.execute<Entry>(Codec::decode<Message>(payload, storage), reply, context);
       } else {
         throw RequestError{FailureCode::invalid_request, "Not a history read"};
       }
@@ -242,29 +190,11 @@ namespace telar::runtime {
   }
 
   void BackgroundService::warm() noexcept {
-    if (store_) {
-      try {
-        store_.getMut().warm();
-      } catch (...) { // NOLINT(bugprone-empty-catch): an index that cannot load leaves the queries to SQL
-      }
-    }
+    history_.warm();
   }
 
   void BackgroundService::idle() noexcept {
-    TELAR_DIAGNOSTIC(storage_.sample(diagnostics::FileStorage<ConcurrentMemory>::Clock::now()));
-    if (store_) {
-      try {
-        store_.getMut().maintain(wallMilliseconds());
-      } catch (...) { // NOLINT(bugprone-empty-catch): maintenance that fails is tried again on the next idle
-      }
-
-      // Without lanes the one worker also keeps the index warm.
-      if (!lanes_) {
-        warm();
-      }
-    }
-
-    signalChanges();
+    history_.maintain();
   }
 
   HistoryReadLane::HistoryReadLane(BackgroundService& service) noexcept
@@ -280,60 +210,9 @@ namespace telar::runtime {
 
 #if TELAR_DIAGNOSTICS
   HistoryMetrics BackgroundService::historyMetrics() const noexcept {
-    auto snapshot = counters_.snapshot(store_.hasValue());
-
-    snapshot.sqlite_bytes = storage_.bytes();
-    return snapshot;
+    return history_.historyMetrics();
   }
 #endif
-
-  template <typename Message>
-  void BackgroundService::execute(const Message& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
-    TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{counters_.template operation<Message>()});
-    if (store_) {
-      auto& store = store_.getMut(); // NOLINT(misc-const-correctness): most requests write the store's database, which only some instantiations of this template show
-
-      try {
-        if constexpr (std::same_as<Message, QueryHistory>) {
-          store.query(request, reply, context.cancelled);
-        } else if constexpr (std::same_as<Message, ImportHistory>) {
-          store.importEntries(request, reply);
-        } else if constexpr (std::same_as<Message, DeleteHistory>) {
-          store.remove(request, reply);
-        } else if constexpr (std::same_as<Message, RewriteHistory>) {
-          store.rewrite(request, reply);
-        } else if constexpr (std::same_as<Message, DeleteHistoryCommand>) {
-          store.removeCommand(request, reply);
-        } else if constexpr (std::same_as<Message, PruneHistory>) {
-          store.prune(request, reply);
-        } else if constexpr (std::same_as<Message, ReadHistoryOutput>) {
-          store.readOutput(request, reply);
-        } else if constexpr (std::same_as<Message, HistoryStatsQuery>) {
-          store.stats(request, reply);
-        } else if constexpr (std::same_as<Message, QueryHistoryCommandStats>) {
-          store.commandStats(request, reply);
-        } else if constexpr (std::same_as<Message, QueryHistoryWorkspaces>) {
-          store.workspaces(request, reply);
-        } else if constexpr (std::same_as<Message, ReportAgentCommand>) {
-          store.reportAgentCommand(request, context, reply);
-        } else if constexpr (std::same_as<Message, ChooseHistoryEntry>) {
-          store.choose(request, reply);
-        } else {
-          static_assert(false, "BackgroundService::execute has no branch for this history request");
-        }
-
-        return;
-      } catch (const RequestError& error) {
-        if (error.code() != FailureCode::internal) {
-          throw;
-        }
-      } catch (...) { // NOLINT(bugprone-empty-catch): any other failure is answered below as the history being unavailable
-      }
-    }
-
-    TELAR_DIAGNOSTIC(timing.fail());
-    replyHistoryFailure(request, reply, store_.hasValue());
-  }
 
   void DescriptionQueue::enable(bool enabled) noexcept {
     descriptions_enabled_ = enabled;

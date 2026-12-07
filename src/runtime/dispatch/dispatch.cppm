@@ -96,25 +96,25 @@ export namespace telar::runtime::dispatch {
     template <typename State>
     struct Lent<Writes<State>> {
       using Type = State;
-      using Pointer = State*;
+      using Reference = State&;
     };
 
     template <typename State>
     struct Lent<Reads<State>> {
       using Type = State;
-      using Pointer = const State*;
+      using Reference = const State&;
     };
 
     template <typename Resource>
     struct Lent<Calls<Resource>> {
       using Type = Resource;
-      using Pointer = Resource*;
+      using Reference = Resource&;
     };
 
     template <typename Session>
     struct Lent<RequestingClient<Session>> {
       using Type = Session;
-      using Pointer = Session*;
+      using Reference = Session&;
     };
 
     // The index of `Wanted` among the grants, or their count when it is not one.
@@ -132,9 +132,9 @@ export namespace telar::runtime::dispatch {
 
   }
 
-  // The borrows of one run: one pointer per grant, taken from the composition that owns every
+  // The borrows of one run: one reference per grant, taken from the composition that owns every
   // state (`world.template lend<Grant>()`). Built and dropped in the caller's frame, so the
-  // optimizer sees through it to the fields the pointers name.
+  // optimizer sees through it to the fields the references name.
   template <typename... Grants>
   class [[tbc::hot_path]] Access {
   public:
@@ -144,7 +144,7 @@ export namespace telar::runtime::dispatch {
 
     template <typename State>
     [[nodiscard, gnu::always_inline]] constexpr State& write() const noexcept {
-      return *std::get<detail::position<Writes<State>, Grants...>>(borrows_);
+      return std::get<detail::position<Writes<State>, Grants...>>(borrows_);
     }
 
     template <typename State>
@@ -152,24 +152,24 @@ export namespace telar::runtime::dispatch {
       constexpr auto reads = detail::position<Reads<State>, Grants...>;
 
       if constexpr (reads < sizeof...(Grants)) {
-        return *std::get<reads>(borrows_);
+        return std::get<reads>(borrows_);
       } else {
-        return *std::get<detail::position<Writes<State>, Grants...>>(borrows_);
+        return std::get<detail::position<Writes<State>, Grants...>>(borrows_);
       }
     }
 
     template <typename Resource>
     [[nodiscard, gnu::always_inline]] constexpr Resource& call() const noexcept {
-      return *std::get<detail::position<Calls<Resource>, Grants...>>(borrows_);
+      return std::get<detail::position<Calls<Resource>, Grants...>>(borrows_);
     }
 
     template <typename Session>
     [[nodiscard, gnu::always_inline]] constexpr Session& client() const noexcept {
-      return *std::get<detail::position<RequestingClient<Session>, Grants...>>(borrows_);
+      return std::get<detail::position<RequestingClient<Session>, Grants...>>(borrows_);
     }
 
   private:
-    std::tuple<typename detail::Lent<Grants>::Pointer...> borrows_;
+    std::tuple<typename detail::Lent<Grants>::Reference...> borrows_;
   };
 
   // ---- Reading a declaration.
@@ -267,6 +267,12 @@ export namespace telar::runtime::dispatch {
     using Events = typename detail::Lists<typename Declaration::Triggers>::Events;
     using Grants = typename detail::GrantsOf<Declaration>::List;
     static constexpr std::int64_t interval = detail::Lists<typename Declaration::Triggers>::interval;
+
+    // Runs the entry with the access it declared, lent by `world`, the state's owner.
+    template <typename World, typename... Arguments>
+    [[tbc::hot_path]] [[gnu::always_inline]] static constexpr decltype(auto) run(World& world, Arguments&&... arguments) {
+      return Declaration::run(typename Declaration::Access{world}, std::forward<Arguments>(arguments)...);
+    }
   };
 
   namespace detail {

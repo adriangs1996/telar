@@ -5,7 +5,8 @@ antes de seguir.
 
 ## Fase actual
 
-Fase 1 (`dispatch/` sin mover nada): commiteada. Siguiente: fase 2 (history).
+Fase 2 (history): mover, renombrar y refactorizar commiteados. Siguiente: fase 3 (monitor, limits,
+shutdown, clipboard, clients).
 
 ## Hecho
 
@@ -63,12 +64,40 @@ Fase 1 (`dispatch/` sin mover nada): commiteada. Siguiente: fase 2 (history).
   `ReportAgentCommand`), equivalente al antiguo carril `service`; desaparece cuando history se
   quede con su parte en la fase 2.
 
+## Fase 2: history
+
+- `src/runtime/sqlite/` (commit previo): `SqliteConnection` (antes `Database`), `Statement`,
+  `Transaction`, `WriteScope`; lo usan history, review y agents.
+- `resources/history/database/` (antes `history/store`) con `index/`, `matcher/`, `match_pool/`,
+  `redaction/`, `directory_keys/` debajo, privados (fuera de `public_modules`).
+- `resources::History` (`resources/history/history.cppm`, interfaz pública): lo que era
+  `BackgroundService` (base de datos opcional, señal de cambios, contadores). `execute<Entry>`
+  corre la entrada con `dispatch::Entry::run(world, …)`, que construye su `Access`.
+- Las 8 entradas de `Thread::history` declaran `Access<Writes<history::Database>>` y un `run` por
+  mensaje en `<e>.cpp`. `Database` declara `owner = "history"`, `place = Place::disk`.
+- `Access` guarda referencias (`lend<Grant>()` devuelve `T&`): tbc rechaza desreferenciar un
+  puntero sin probar no nulo, y una referencia no puede serlo.
+- `BackgroundService` queda en core como adaptador de los workers: decodifica y despacha con
+  `dispatch::Entries` (un módulo de `resources/history` no puede importar la tabla generada, que
+  depende de él). Se va con core en la fase 6.
+
+Pendiente de history, con motivo:
+- `watch` (`WatchHistory`) y la publicación de cambios (`deliverHistoryChanges`) escriben la sesión
+  del cliente, que vive en core hasta la fase 3 (clients): siguen en `Runtime`.
+- `record_command` (`OnEvent<CommandFinished>`) nace con los eventos en la fase 5; hoy
+  `BackgroundPool::recordHistory` sigue entregando el evento.
+- `ReportAgentCommand` lo atiende `History::recordAgentCommand` desde el adaptador; su entrada
+  es de agents (fase 5).
+- Regla 6 del brief (disco detrás de un concept, errores en `Result<>`): sin hacer. Los métodos de
+  `Database` lanzan `RequestError`/`SystemError` desde el envoltorio SQLite; `History::execute` los
+  convierte en la respuesta de fallo en un solo sitio. Pasarlo a `Result<>` toca cada sentencia
+  de `database.cpp`/`writers.cpp`/`schema.cpp`; lo dejo para el final si queda margen.
+- La regla 12 pasa a modo `warn` con `ancestor_rule.mode` mientras el código se mueve (si no, el
+  commit "mover" no puede pasar el checker, porque los namespaces cambian en "renombrar").
+
 ## Siguiente
 
-1. Fase 2: history (mover, renombrar, refactorizar en tres commits). Punto de partida:
-   `src/runtime/history/` (store, index, event…), la parte de historial de `BackgroundService`
-   (`core/media_service`), `Runtime::handle` de las requests de history y
-   `deliverHistoryChanges`; `core/tests/history_test.cpp`.
+1. Fase 3: monitor, limits, shutdown, clipboard, clients.
 
 ## Verificación de la fase 1
 

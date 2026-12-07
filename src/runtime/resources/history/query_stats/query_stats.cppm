@@ -1,6 +1,10 @@
 export module telar.runtime.resources.history.query_stats;
 
+import telar.base.memory.allocators;
 import telar.runtime.dispatch;
+import telar.runtime.resources.history.database;
+import telar.runtime.transport.connection;
+import telar.runtime.workers.background_executor;
 import telar.wire.history;
 
 export namespace telar::runtime::resources::history {
@@ -9,6 +13,10 @@ export namespace telar::runtime::resources::history {
   struct QueryStats {
     using Triggers = dispatch::Triggers<dispatch::OnRequest<dispatch::Control<telar::HistoryStatsQuery>, dispatch::Control<telar::QueryHistoryCommandStats>>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::history;
+    using Access = dispatch::Access<dispatch::Writes<Database>>;
+
+    static void run(Access access, const telar::HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Access access, const telar::QueryHistoryCommandStats& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
   };
 
 }

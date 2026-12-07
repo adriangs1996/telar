@@ -1,6 +1,10 @@
 export module telar.runtime.resources.history.import_entries;
 
+import telar.base.memory.allocators;
 import telar.runtime.dispatch;
+import telar.runtime.resources.history.database;
+import telar.runtime.transport.connection;
+import telar.runtime.workers.background_executor;
 import telar.wire.history;
 
 export namespace telar::runtime::resources::history {
@@ -9,6 +13,9 @@ export namespace telar::runtime::resources::history {
   struct ImportEntries {
     using Triggers = dispatch::Triggers<dispatch::OnRequest<dispatch::Control<telar::ImportHistory>>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::history;
+    using Access = dispatch::Access<dispatch::Writes<Database>>;
+
+    static void run(Access access, const telar::ImportHistory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
   };
 
 }
