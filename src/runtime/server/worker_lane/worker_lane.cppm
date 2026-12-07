@@ -2,7 +2,7 @@ module;
 #include "telar_base/diagnostics/config.hpp"
 #include "telar_platform/trace_macro.hpp"
 
-export module telar.runtime.core.worker_lane;
+export module telar.runtime.server.worker_lane;
 
 import std;
 import telar.runtime.dispatch;

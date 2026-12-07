@@ -26,7 +26,7 @@ import telar.runtime.terminal.control;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.server.tests.client_peer;
-import telar.runtime.core.media_service;
+import telar.runtime.resources.workspaces.git;
 import telar.wire.runtime;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;

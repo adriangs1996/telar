@@ -434,7 +434,7 @@ Pendiente de history, con motivo:
 - find_text corre en el worker del editor, que presta `Writes<search::TextSearch>`;
   `EditorService::process` corre la entrada con `runWorkerEntry` y si no, abre el editor (hasta
   que editor/open_from_pane tenga su `run`).
-- `WorkerLane` y `runWorkerEntry` pasan a un módulo de core propio, `telar.runtime.core.worker_lane`.
+- `WorkerLane` y `runWorkerEntry` pasan a un módulo de core propio, `telar.runtime.server.worker_lane`.
 - Fuera de alcance, preexistente: `ninja all` falla en el moc de `src/gui/tests/quick_test.cpp`
   (sin tocar en esta rama). La verificación construye `src/runtime/tools/all src/runtime/tests/all`.
 

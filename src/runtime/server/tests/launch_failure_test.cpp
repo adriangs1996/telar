@@ -50,7 +50,7 @@ import telar.base.memory.allocators;
 import telar.runtime.terminal.control;
 import telar.testing;
 import telar.runtime.workers.request_worker;
-import telar.runtime.core.media_service;
+import telar.runtime.server.workers;
 import telar.runtime.resources.panes;
 import telar.platform.error;
 import telar.platform.fs;

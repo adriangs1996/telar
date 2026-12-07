@@ -20,7 +20,7 @@ import telar.config.runtime;
 import telar.platform.process;
 import telar.runtime.host.event_loop;
 import telar.runtime.core.delivery.client_delivery;
-import telar.runtime.core.media_service;
+import telar.runtime.server.workers;
 import telar.runtime.server.runtime;
 import telar.runtime.resources.completion.suggestions.generator;
 import telar.runtime.terminal.shell_integration;

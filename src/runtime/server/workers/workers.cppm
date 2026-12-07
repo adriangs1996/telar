@@ -2,7 +2,7 @@ module;
 #include "telar_base/diagnostics/config.hpp"
 #include "telar_platform/trace_macro.hpp"
 
-export module telar.runtime.core.media_service;
+export module telar.runtime.server.workers;
 
 import std;
 import telar.runtime.dispatch;
@@ -20,41 +20,22 @@ import telar.wire.editor;
 import telar.wire.nvim;
 import telar.wire.files;
 import telar.wire.history;
-import telar.platform.primitives;
-import telar.runtime.terminal.kitty;
 import telar.runtime.terminal.control;
 #if (TELAR_DIAGNOSTICS)
 #endif
 
-
-import telar.runtime.agents.description_generator;
-
-import telar.runtime.terminal.graphics.synchronizer;
-import telar.runtime.resources.panes;
-
-
 import telar.runtime.resources.files;
 import telar.runtime.resources.files.touches;
 
-import telar.runtime.workspaces.git_probe;
-
-import telar.runtime.core.delivery.client_delivery;
-import telar.config.core;
 import telar.base.memory.allocators;
 import telar.config.runtime;
-import telar.runtime.diagnostics.runtime_counters;
-import telar.runtime.terminal.graphics.pane_media;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
-import telar.runtime.host.event_loop;
-import telar.runtime.terminal.graphics_storage;
 import telar.runtime.transport.connection;
-import telar.base.diagnostics;
-import telar.runtime.workspaces.git_status;
 import telar.base.ds;
-import telar.runtime.resources.limits;
 import telar.runtime.resources.search.paths;
-import telar.runtime.core.worker_lane;
+import telar.runtime.server.worker_lane;
+import telar.runtime.core.delivery.client_delivery;
 import telar.runtime.resources.completion.suggestions;
 
 namespace telar::runtime {
@@ -282,232 +263,11 @@ export {
   }
 }
 
-// Interface: runtime/description_service.cppm
+// The runtime's pool, which names the services above.
 export {
   namespace telar::runtime {
 
-    template <typename Agents>
-    concept DescriptionObserver = requires(Agents& agents, const DescriptionResult& result) {
-      { agents.enableDescriptions(true) } noexcept -> std::same_as<void>;
-      { agents.nextDescription() } -> std::same_as<ds::Option<DescriptionRequest>>;
-      { agents.completeDescription(result) } -> std::same_as<ds::Option<HistorySessionTitle>>;
-    };
-
-    // Generates session descriptions on a worker; the agents it describes are lent to each call.
-    // Kept whole: Agents is resources::Agents, from a module that imports this one.
-    template <ConcurrentAllocator Memory, DescriptionObserver Agents, HistoryEventSink History>
-    class [[tbc::generic]] DescriptionService {
-    public:
-      inline explicit DescriptionService(Memory& memory, History& history, const DescriptionOptions& options)
-          : history_(history) {
-        if (!options.arguments.empty()) {
-          worker_.emplace(std::in_place, memory, options);
-        }
-      }
-
-      [[nodiscard]] inline bool enabled() const noexcept {
-        return worker_.hasValue();
-      }
-
-      // Not inlined: publish() calls it on every wake, and its locals in publish()'s frame would span stack
-      // pages that each cost a page fault after a pane's fork() (see SqliteConnection::read).
-      [[gnu::noinline]] inline void tick(Agents& agents) {
-        if (!worker_) {
-          return;
-        }
-
-        collect(agents);
-        if (!pending_) {
-          if (auto request = agents.nextDescription()) {
-            pending_ = worker_.getMut().submit(*request);
-          }
-        }
-      }
-
-      inline void collect(Agents& agents) {
-        if (!pending_) {
-          return;
-        }
-
-        worker_.getMut().collect([&](const DescriptionResult& result) {
-          pending_ = false;
-          if (const auto title = agents.completeDescription(result)) {
-            history_.recordHistory(HistoryEventView{.kind = HistoryEventKind::session_title, .session = {}, .title = *title});
-          }
-        });
-      }
-
-      [[nodiscard]] inline int descriptor() const noexcept {
-        return worker_ ? worker_->descriptor() : -1;
-      }
-
-    private:
-      History& history_;
-      ds::Option<ObservationWorker<DescriptionGenerator<Memory>>> worker_;
-      bool pending_ = false;
-    };
-
-  }
-}
-
-// Interface: runtime/media_service.cppm
-export {
-  namespace telar::runtime {
-
-    // Decodes pane media on a worker. The model, the clients and the pane service are lent to each call.
-    template <EventLoop Poller, typename Limits, HistoryEventSink History = DiscardedHistory>
-    class MediaService {
-      using Processor = MediaProcessor;
-      using Panes = resources::Panes<Poller, History>;
-
-    public:
-      explicit MediaService(Poller& poller, Limits& limits);
-
-      void start(RuntimeModel& model, const Clients& clients, Panes& service);
-
-      void collect(RuntimeModel& model, Clients& clients, Panes& service);
-
-      void updateReadInterest(PaneRef<TerminalBody> pane);
-
-      void finish(RuntimeModel& model) noexcept;
-
-      int descriptor() const noexcept;
-
-    private:
-      static bool wanted(const Clients& clients, std::uint64_t pane, ImageKey key, bool shared) noexcept;
-
-      // The request shares the model's retired media, and so what that media keeps: region `a`.
-      static void enqueueRetired(tbc::mut_a<RuntimeModel> model, tbc::mut_a<typename Processor::Request> request) noexcept;
-
-      void apply(RuntimeModel& model, Clients& clients, Panes& service, const Processor::Result& result);
-
-      static void stageTransfers(Clients& clients, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, std::uint64_t pane, const GraphicsStorage<MediaAllocator<ConcurrentMemory>>& storage);
-
-      void reportLimits(const GraphicsLimits& graphics, MediaTerminal& terminal);
-
-      Poller& poller_;
-      Limits& limits_;
-      ObservationWorker<Processor> worker_;
-      std::size_t next_slot_ = 0;
-      bool pending_ = false;
-    };
-
-  }
-}
-
-// The runtime's pool and media service, which name the services above.
-export {
-  namespace telar::runtime {
-
-    // The runtime's pool and media service, which name the services above.
     extern template class BackgroundPool<BackgroundService, resources::search::Paths<ConcurrentMemory>, EditorService, resources::completion::Suggestions>;
-
-    extern template class MediaService<NativeEventLoop<ConcurrentMemory>, resources::Limits, BackgroundPool<BackgroundService, resources::search::Paths<ConcurrentMemory>, EditorService, resources::completion::Suggestions>>;
-    extern template class MediaService<NativeEventLoop<ConcurrentMemory>, resources::Limits>;
-
-  }
-}
-
-// Interface: runtime/workspace_git_service.cppm
-export {
-  namespace telar::runtime {
-
-    // Kept whole: tests instantiate it with their own fake Probe (workspace_git_test's ControlledGitProbe).
-    template <WorkspaceGitObserver Probe>
-    class [[tbc::generic]] WorkspaceGitService {
-    public:
-      using Clock = std::chrono::steady_clock;
-      static constexpr auto probe_interval = std::chrono::seconds{5};
-
-      // The probe is built in place on its worker from the arguments.
-      template <typename... Arguments>
-      inline explicit WorkspaceGitService(resources::Limits& limits, Arguments&&... probe)
-          : limits_(limits),
-            worker_(std::in_place, std::forward<Arguments>(probe)...) {}
-
-      // Not inlined: publish() calls it on every wake, and its locals in publish()'s frame would span stack
-      // pages that each cost a page fault after a pane's fork() (see SqliteConnection::read).
-      [[gnu::noinline]] inline std::chrono::nanoseconds tick(RuntimeModel& model, Clock::time_point now) {
-        collect(model, now);
-        if (pending_) {
-          return probe_interval;
-        }
-
-        if (now < next_check_ && checked_revision_ == model.workspaceRevision()) {
-          return next_check_ - now;
-        }
-
-        const Workspace* oldest = nullptr;
-
-        next_check_ = now + probe_interval;
-        checked_revision_ = model.workspaceRevision();
-        for (const auto* workspace : model.workspaces.items()) {
-          if (workspace == nullptr) {
-            continue;
-          }
-
-          const auto due = workspace->git_checked_at + probe_interval;
-
-          next_check_ = std::min(next_check_, due);
-          if (due <= now && (oldest == nullptr || workspace->git_checked_at < oldest->git_checked_at)) {
-            oldest = workspace;
-          }
-        }
-
-        if (oldest != nullptr) {
-          WorkspaceGitRequest request{.identity = oldest->id};
-
-          request.path.assign(oldest->path);
-          if (worker_.submit(request)) {
-            pending_ = oldest->id;
-          }
-
-          return probe_interval;
-        }
-
-        return next_check_ - now;
-      }
-
-      inline void collect(RuntimeModel& model, Clock::time_point now) {
-        worker_.collect([&](const WorkspaceGitResult& result) {
-          if (pending_ != result.identity) {
-            return;
-          }
-
-          pending_.reset();
-          next_check_ = now;
-          auto* workspace = model.workspaces.find(result.identity);
-          if (workspace == nullptr) {
-            return;
-          }
-
-          if (result.timed_out && !workspace->git_timed_out) {
-            limits_.report(LimitReach{.name = "gitstatus.status_timeout", .noun = "milliseconds", .value = std::chrono::duration_cast<std::chrono::milliseconds>(git_status_timeout).count()});
-          }
-
-          workspace->git_timed_out = result.timed_out;
-          workspace->git_checked_at = now;
-          const auto branch = result.present ? result.branch.view() : std::string_view{};
-          const bool dirty = result.present && result.dirty.valueOr(workspace->git_dirty);
-          if (workspace->git_branch.view() != branch || workspace->git_dirty != dirty) {
-            workspace->git_branch.assign(branch);
-            workspace->git_dirty = dirty;
-            ++model.workspace_revision;
-          }
-        });
-      }
-
-      [[nodiscard]] inline int descriptor() const noexcept {
-        return worker_.descriptor();
-      }
-
-    private:
-      resources::Limits& limits_;
-      ObservationWorker<Probe> worker_;
-      ds::Option<std::uint64_t> pending_;
-      Clock::time_point next_check_;
-      std::uint64_t checked_revision_ = 0;
-    };
 
   }
 }
