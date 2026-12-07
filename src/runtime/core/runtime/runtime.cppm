@@ -450,7 +450,7 @@ export {
     template <EventLoop Poller, typename Background>
       requires BackgroundExecutor<Background, ConcurrentMemory>
     class Runtime {
-      using Agents = AgentService;
+      using Agents = resources::Agents;
       using Panes = resources::Panes<Poller, Background>;
       using Workspaces = WorkspaceService<Poller, Background>;
       using Worktrees = WorktreeService<Poller, Background>;

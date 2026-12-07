@@ -294,7 +294,7 @@ export {
     };
 
     // Generates session descriptions on a worker; the agents it describes are lent to each call.
-    // Kept whole: Agents is the runtime's AgentService, from a module that imports this one.
+    // Kept whole: Agents is resources::Agents, from a module that imports this one.
     template <ConcurrentAllocator Memory, DescriptionObserver Agents, HistoryEventSink History>
     class [[tbc::generic]] DescriptionService {
     public:

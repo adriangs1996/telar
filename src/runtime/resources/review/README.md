@@ -141,7 +141,7 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
 
   Why a busy row cannot be picked (issue #30, §11.1, checked in the code): `telar agent prompt`
   and the review's `send` are both a `SendPaneText` with `mode = prompt`, which the runtime
-  (`AgentService::sendText`) refuses only for a `blocked` agent (`agent_blocked`), a pane a
+  (`resources::Agents::sendText`) refuses only for a `blocked` agent (`agent_blocked`), a pane a
   window focuses and a spent prompt budget. A `working` agent is neither refused nor queued by
   telar: the text is typed into its pane at once, a paste and Enter while its turn runs, so it
   lands mid-turn, and what the agent makes of it is the provider's own. `--interrupt` stops the

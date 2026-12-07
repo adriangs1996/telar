@@ -712,7 +712,7 @@ export {
 
     // Encodes the session the model, the layouts and the agents describe, which each call lends. It keeps
     // only the stamps that tell whether the session changed.
-    // Kept whole: generic over the agents, AgentService in telar.runtime.core and persistence_test's SnapshotAgents.
+    // Kept whole: generic over the agents, resources::Agents and persistence_test's SnapshotAgents.
     template <AgentSource Agents>
     class [[tbc::generic]] Snapshot {
     public:
@@ -866,7 +866,7 @@ export {
 export {
   namespace telar::runtime::checkpoint {
 
-    // Kept whole: generic over the agents, AgentService in telar.runtime.core, which imports this module.
+    // Kept whole: generic over the agents, resources::Agents, which imports this module.
     template <AgentSource Agents>
     class [[tbc::generic]] SessionStore {
       using Clock = std::chrono::steady_clock;

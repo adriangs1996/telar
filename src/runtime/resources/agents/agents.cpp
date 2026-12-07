@@ -8,7 +8,7 @@ import telar.runtime.agents.observation.processor;
 import telar.runtime.state.memory.slot_store;
 import telar.wire.worktrees;
 
-namespace telar::runtime {
+namespace telar::runtime::resources {
 
   namespace {
 
@@ -49,27 +49,27 @@ namespace telar::runtime {
 
   }
 
-  void DescriptionQueue::enable(bool enabled) noexcept {
+  void agents::Descriptions::enable(bool enabled) noexcept {
     descriptions_enabled_ = enabled;
   }
 
-  bool DescriptionQueue::enabled() const noexcept {
+  bool agents::Descriptions::enabled() const noexcept {
     return descriptions_enabled_;
   }
 
-  std::size_t DescriptionQueue::pending(const AgentRegistry<ConcurrentMemory>& agents) noexcept {
+  std::size_t agents::Descriptions::pending(const AgentRegistry<ConcurrentMemory>& agents) noexcept {
     return static_cast<std::size_t>(std::ranges::count_if(agents.records(), [](const auto& entry) {
       return entry->hasPendingDescription();
     }));
   }
 
-  void DescriptionQueue::project(std::size_t pending, Agent& agent) noexcept {
+  void agents::Descriptions::project(std::size_t pending, Agent& agent) noexcept {
     if (descriptions_enabled_ && agent.description_phase == DescriptionPhase::waiting_work && pending < description_queue_capacity) {
       agent.queueDescription();
     }
   }
 
-  ds::Option<DescriptionRequest> DescriptionQueue::nextDescription(AgentRegistry<ConcurrentMemory>& agents) {
+  ds::Option<DescriptionRequest> agents::Descriptions::nextDescription(AgentRegistry<ConcurrentMemory>& agents) {
     std::size_t pending = 0;
 
     for (const auto& agent : agents.records()) {
@@ -125,7 +125,7 @@ namespace telar::runtime {
     return request;
   }
 
-  ds::Option<HistorySessionTitle> DescriptionQueue::completeDescription(AgentRegistry<ConcurrentMemory>& agents, const DescriptionResult& result) {
+  ds::Option<HistorySessionTitle> agents::Descriptions::completeDescription(AgentRegistry<ConcurrentMemory>& agents, const DescriptionResult& result) {
     auto* agent = agents.findMut(result.identity.pane, result.identity.generation);
     if (agent == nullptr || agent->description_phase != DescriptionPhase::running || agent->session_id != result.identity.session || agent->description_revision != result.identity.revision) {
       return ds::none;
@@ -155,7 +155,7 @@ namespace telar::runtime {
     return finished;
   }
 
-  void AgentSnapshotBuilder::publish(ClientSession& client, const RuntimeModel& model, const AgentRegistry<ConcurrentMemory>& registry) {
+  void agents::Snapshots::publish(ClientSession& client, const RuntimeModel& model, const AgentRegistry<ConcurrentMemory>& registry) {
     // The entries view the model, the registry and these texts only while the snapshot is sent.
     ds::Array<AgentSnapshotEntry, AgentRegistry<ConcurrentMemory>::capacity> entries;
     auto& directories = directories_;
@@ -252,14 +252,14 @@ namespace telar::runtime {
     client.agent_workspace_revision = model.workspaceRevision();
   }
 
-  AgentService::AgentService(ConcurrentMemory& memory)
+  Agents::Agents(ConcurrentMemory& memory)
       : agents_(memory) {}
 
-  void AgentService::enableDescriptions(bool enabled) noexcept {
+  void Agents::enableDescriptions(bool enabled) noexcept {
     descriptions_.enable(enabled);
   }
 
-  void AgentService::observeInput(const Pane& pane, std::span<const Byte> bytes) {
+  void Agents::observeInput(const Pane& pane, std::span<const Byte> bytes) {
     if (descriptions_.enabled()) {
       if (auto* agent = agents_.findMut(pane.id, pane.generation)) {
         agent->observeInput(bytes);
@@ -267,15 +267,15 @@ namespace telar::runtime {
     }
   }
 
-  ds::Option<DescriptionRequest> AgentService::nextDescription() {
+  ds::Option<DescriptionRequest> Agents::nextDescription() {
     return descriptions_.nextDescription(agents_);
   }
 
-  ds::Option<HistorySessionTitle> AgentService::completeDescription(const DescriptionResult& result) {
-    return DescriptionQueue::completeDescription(agents_, result);
+  ds::Option<HistorySessionTitle> Agents::completeDescription(const DescriptionResult& result) {
+    return agents::Descriptions::completeDescription(agents_, result);
   }
 
-  AgentProvider AgentService::report(RuntimeModel& model, ClientSession& client, const ReportAgent& request) {
+  AgentProvider Agents::report(RuntimeModel& model, ClientSession& client, const ReportAgent& request) {
     auto& pane = authorize(model.panes, client, request.pane_id, request.pane_generation, request.provider);
     auto* existing = agents_.findMut(pane.id, pane.generation);
     if (existing == nullptr && request.state == AgentReportState::continuing) {
@@ -314,7 +314,7 @@ namespace telar::runtime {
     return agent.provider != AgentProvider::unknown ? agent.provider : agent.evidence.reporter;
   }
 
-  void AgentService::reportSession(RuntimeModel& model, ClientSession& client, const ReportAgentSession& request) {
+  void Agents::reportSession(RuntimeModel& model, ClientSession& client, const ReportAgentSession& request) {
     auto& pane = require(model.panes, request.pane_id, request.pane_generation);
 
     ensure(pane).setSession(request.session);
@@ -322,7 +322,7 @@ namespace telar::runtime {
     client.connection.send(RequestCompleted{.request_id = request.request_id});
   }
 
-  void AgentService::reportTitle(RuntimeModel& model, ClientSession& client, const ReportAgentTitle& request) {
+  void Agents::reportTitle(RuntimeModel& model, ClientSession& client, const ReportAgentTitle& request) {
     auto& pane = authorize(model.panes, client, request.pane_id, request.pane_generation, request.provider);
     auto& agent = ensure(pane);
 
@@ -334,7 +334,7 @@ namespace telar::runtime {
     client.connection.send(RequestCompleted{.request_id = request.request_id});
   }
 
-  ds::Option<SessionFileRequest> AgentService::nextSessionFile(std::chrono::steady_clock::time_point now) const {
+  ds::Option<SessionFileRequest> Agents::nextSessionFile(std::chrono::steady_clock::time_point now) const {
     if (!has_session_files_) {
       return ds::none;
     }
@@ -355,7 +355,7 @@ namespace telar::runtime {
     return selected == nullptr ? ds::none : ds::Option{SessionFileRequest{.pane = selected->pane, .generation = selected->generation, .watch = selected->file_watch}};
   }
 
-  void AgentService::completeSessionFile(const SessionFileResult& result, std::chrono::steady_clock::time_point now) {
+  void Agents::completeSessionFile(const SessionFileResult& result, std::chrono::steady_clock::time_point now) {
     auto* agent = agents_.findMut(result.request.pane, result.request.generation);
     if (agent == nullptr) {
       return;
@@ -379,7 +379,7 @@ namespace telar::runtime {
     }
   }
 
-  bool AgentService::reportProgress(RuntimeModel& model, ClientSession& client, const ReportAgentProgress& request) {
+  bool Agents::reportProgress(RuntimeModel& model, ClientSession& client, const ReportAgentProgress& request) {
     auto& pane = authorize(model.panes, client, request.pane_id, request.pane_generation, request.provider);
     auto& agent = ensure(pane);
 
@@ -406,11 +406,11 @@ namespace telar::runtime {
     return applied;
   }
 
-  tbc::mut_a<Pane> AgentService::validateCommand(tbc::mut_a<RuntimeModel> model, ClientSession& client, const ReportAgentCommand& request) {
+  tbc::mut_a<Pane> Agents::validateCommand(tbc::mut_a<RuntimeModel> model, ClientSession& client, const ReportAgentCommand& request) {
     return authorize(model.panes, client, request.pane_id, request.pane_generation, model.manifests.named(request.provider));
   }
 
-  void AgentService::acknowledge(const AcknowledgeAgent& request) noexcept {
+  void Agents::acknowledge(const AcknowledgeAgent& request) noexcept {
     if (auto* agent = agents_.findMut(request.pane_id, request.pane_generation); agent != nullptr && agent->status == AgentStatus::done) {
       agent->acknowledged = true;
       if (agent->project(wallMilliseconds())) {
@@ -419,35 +419,35 @@ namespace telar::runtime {
     }
   }
 
-  bool AgentService::focused(const Clients& clients, const ClientLayouts& layouts, std::uint64_t pane) noexcept {
+  bool Agents::focused(const Clients& clients, const ClientLayouts& layouts, std::uint64_t pane) noexcept {
     return std::ranges::any_of(clients.items(), [&](const ClientSession* client) {
       return client != nullptr && client->role == ClientRole::interactive && !client->connection.flags().closing && layouts.focusedPane(client->identity) == pane;
     });
   }
 
-  bool AgentService::blocked(const Pane& pane) const noexcept {
+  bool Agents::blocked(const Pane& pane) const noexcept {
     const auto* agent = agents_.find(pane.id, pane.generation);
 
     return agent != nullptr && agent->status == AgentStatus::blocked;
   }
 
-  void AgentService::query(const RuntimeModel& model, ClientSession& client) {
+  void Agents::query(const RuntimeModel& model, ClientSession& client) {
     snapshots_.publish(client, model, agents_);
   }
 
-  std::uint64_t AgentService::revision() const noexcept {
+  std::uint64_t Agents::revision() const noexcept {
     return agents_.revision();
   }
 
-  const Agent* AgentService::find(std::uint64_t pane, std::uint64_t generation) const noexcept {
+  const Agent* Agents::find(std::uint64_t pane, std::uint64_t generation) const noexcept {
     return agents_.find(pane, generation);
   }
 
-  const AgentRegistry<ConcurrentMemory>& AgentService::registry() const noexcept {
+  const AgentRegistry<ConcurrentMemory>& Agents::registry() const noexcept {
     return agents_;
   }
 
-  void AgentService::observeProcess(Pane& pane, ds::Option<ProcessIdentity> identity, AgentProvider provider) {
+  void Agents::observeProcess(Pane& pane, ds::Option<ProcessIdentity> identity, AgentProvider provider) {
     auto* agent = agents_.findMut(pane.id, pane.generation);
     if (agent != nullptr && agent->process_identity && provider == AgentProvider::unknown) {
       agents_.removeIf([&](const Agent& record) {
@@ -498,7 +498,7 @@ namespace telar::runtime {
     }
   }
 
-  void AgentService::observeProcess(Pane& pane, const ProcessProbeResult& observation) {
+  void Agents::observeProcess(Pane& pane, const ProcessProbeResult& observation) {
     observeProcess(pane, observation.identity, observation.provider);
     auto* agent = agents_.findMut(pane.id, pane.generation);
     if (agent == nullptr) {
@@ -522,7 +522,7 @@ namespace telar::runtime {
     }
   }
 
-  void AgentService::observeScreen(Pane& pane, const AgentSignal& signal, ObservationTime time) {
+  void Agents::observeScreen(Pane& pane, const AgentSignal& signal, ObservationTime time) {
     auto* agent = agents_.findMut(pane.id, pane.generation);
     if (agent == nullptr) {
       return;
@@ -539,14 +539,14 @@ namespace telar::runtime {
     }
   }
 
-  Agent& AgentService::ensure(Pane& pane) {
+  Agent& Agents::ensure(Pane& pane) {
     auto& agent = agents_.ensure(pane.id, pane.generation);
 
     agent.session_id = pane.history_session;
     return agent;
   }
 
-  void AgentService::deliverSounds(Clients& clients) noexcept {
+  void Agents::deliverSounds(Clients& clients) noexcept {
     for (const auto& notification : sounds_.queued()) {
       broadcast(clients, [](const ClientSession& client) {
         return client.subscribed;
@@ -557,12 +557,12 @@ namespace telar::runtime {
     sounds_.clear();
   }
 
-  std::span<const AgentSoundNotification> AgentService::sounds() const noexcept {
+  std::span<const AgentSoundNotification> Agents::sounds() const noexcept {
     return sounds_.queued();
   }
 
-  void AgentService::projected(std::uint64_t pane, std::uint64_t generation) noexcept {
-    const auto pending = DescriptionQueue::pending(agents_);
+  void Agents::projected(std::uint64_t pane, std::uint64_t generation) noexcept {
+    const auto pending = agents::Descriptions::pending(agents_);
 
     if (auto* agent = agents_.findMut(pane, generation)) {
       descriptions_.project(pending, *agent);
@@ -572,11 +572,11 @@ namespace telar::runtime {
     agents_.changed();
   }
 
-  bool AgentService::alerts(const Agent& agent, AgentStatus previous) noexcept {
+  bool Agents::alerts(const Agent& agent, AgentStatus previous) noexcept {
     return (agent.status == AgentStatus::done && previous == AgentStatus::working) || (agent.status == AgentStatus::blocked && previous != AgentStatus::blocked) || (agent.status == AgentStatus::failed && previous != AgentStatus::failed);
   }
 
-  Pane& AgentService::require(PaneStore& panes, std::uint64_t identity, std::uint64_t generation) {
+  Pane& Agents::require(PaneStore& panes, std::uint64_t identity, std::uint64_t generation) {
     auto& pane = telar::runtime::requirePaneGeneration(panes, identity, generation);
     if (generation == 0 || pane.exit_status) {
       throw RequestError{FailureCode::pane_not_found, "Pane not found"};
@@ -585,7 +585,7 @@ namespace telar::runtime {
     return pane;
   }
 
-  tbc::mut_a<Pane> AgentService::authorize(tbc::mut_a<PaneStore> panes, const ClientSession& client, std::uint64_t pane_id, std::uint64_t generation, AgentProvider provider) {
+  tbc::mut_a<Pane> Agents::authorize(tbc::mut_a<PaneStore> panes, const ClientSession& client, std::uint64_t pane_id, std::uint64_t generation, AgentProvider provider) {
     TELAR_TRACE("agents.authorize");
     auto& pane = require(panes, pane_id, generation);
 
@@ -604,7 +604,7 @@ namespace telar::runtime {
     return pane;
   }
 
-  void AgentService::SoundQueue::push(const Agent& agent) noexcept {
+  void Agents::SoundQueue::push(const Agent& agent) noexcept {
     if (count_ < entries_.size()) {
       entries_.atMut(count_++) = AgentSoundNotification{
           .pane_id = agent.pane,
@@ -614,11 +614,11 @@ namespace telar::runtime {
     }
   }
 
-  std::span<const AgentSoundNotification> AgentService::SoundQueue::queued() const noexcept {
+  std::span<const AgentSoundNotification> Agents::SoundQueue::queued() const noexcept {
     return std::span{entries_}.first(count_);
   }
 
-  void AgentService::SoundQueue::clear() noexcept {
+  void Agents::SoundQueue::clear() noexcept {
     count_ = 0;
   }
 

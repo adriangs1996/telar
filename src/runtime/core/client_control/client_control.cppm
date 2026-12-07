@@ -57,7 +57,7 @@ export {
     };
 
     // Reads agents' session files on a worker; the agents are lent to each call.
-    // Kept whole: Agents is the runtime's AgentService, from a module that imports this one.
+    // Kept whole: Agents is resources::Agents, from a module that imports this one.
     template <ConcurrentAllocator Memory, SessionFileObserver Agents>
     class [[tbc::generic]] AgentFileService {
     public:
