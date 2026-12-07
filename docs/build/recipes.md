@@ -30,7 +30,7 @@ them through the tree with `git grep -n HistoryWorkspaces`.
    this is its first request, not who may send it. *compiler*: a tag the wire names
    without an entry here does not compile.
 6. **The handler.** Declare and define `Runtime::handle(std::uint64_t, const Request&)` in
-   `src/runtime/core/runtime/runtime.cppm` and `.cpp`. *compiler*. A request another thread
+   `src/runtime/server/runtime/runtime.cppm` and `.cpp`. *compiler*. A request another thread
    answers only submits itself there (`submitBackground`); the work goes in the service that
    owns the data, which for the history is `HistoryStore` and the branch for the request in
    `BackgroundService::execute` (`src/runtime/core/media_service/media_service.cpp`).
@@ -42,7 +42,7 @@ them through the tree with `git grep -n HistoryWorkspaces`.
    the schema: `src/cli/tools/check_*.py`, `src/cli/exec-runtime.md`,
    `src/runtime/control-queries.md`. *test* for the tools, *silent* for the guides.
 9. **A test through the owner's interface**: the store for what it answers, and a real runtime
-   over its socket (`RuntimeHost` and `ProtocolPeer` in `src/runtime/core/tests/`) for what a
+   over its socket (`RuntimeHost` and `ProtocolPeer` in `src/runtime/server/tests/`) for what a
    client sees.
 
 A client then sends it: the CLI with `ControlSession::exchange<Reply>(Request{})`, the window

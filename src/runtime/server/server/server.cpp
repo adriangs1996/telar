@@ -19,7 +19,7 @@ import telar.runtime.plugins.tap_configuration;
 import telar.runtime.traffic.proxy.runtime;
 import telar.runtime.core.delivery.client_delivery;
 import telar.runtime.core.media_service;
-import telar.runtime.core.runtime;
+import telar.runtime.server.runtime;
 import telar.runtime.traffic.capture;
 import telar.runtime.traffic.control_backend;
 import telar.runtime.traffic.proxy_control;

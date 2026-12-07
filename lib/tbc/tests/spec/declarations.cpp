@@ -390,7 +390,7 @@ std::size_t declarationRetainedReference(declarations::holder& kept) {
 
 // CASE: declaration.receiver_shared
 // PAIR: declaration.receiver_fields
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime::handle
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime::handle
 // STATUS: implemented
 // CONTRACT: A method called on `this` borrows every field of the object, as a Rust method takes `&self` or `&mut self` whole.
 // SCENARIO: A const method reads a field passed to it, so both borrows are shared; accept.
@@ -418,7 +418,7 @@ std::size_t declarationReceiverShared(const declarations::reader& counted) {
 
 // CASE: declaration.receiver_exclusive
 // PAIR: declaration.receiver_fields
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime::handle
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime::handle
 // STATUS: implemented
 // CONTRACT: A method called on `this` borrows every field of the object, as a Rust method takes `&self` or `&mut self` whole.
 // SCENARIO: A mutating method is passed one of the fields it may change; reject at that argument.
@@ -446,7 +446,7 @@ void declarationReceiverExclusive(declarations::writer& counted) {
 
 // CASE: declaration.shared_sibling_pinned
 // PAIR: declaration.shared_sibling
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime (limits_ kept by its services)
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime (limits_ kept by its services)
 // STATUS: implemented
 // CONTRACT: A field may keep a TBC_SHARED sibling only while their object can be neither copied nor moved, as Rust shares through `Pin`.
 // SCENARIO: A lender keeps the arena beside it in a pinned object; accept.
@@ -474,7 +474,7 @@ void declarationSharedSiblingPinned() {
 
 // CASE: declaration.shared_sibling_copied
 // PAIR: declaration.shared_sibling
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime (limits_ kept by its services)
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime (limits_ kept by its services)
 // STATUS: implemented
 // CONTRACT: A field may keep a TBC_SHARED sibling only while their object can be neither copied nor moved, as Rust shares through `Pin`.
 // SCENARIO: The object holding the lender and its arena can be copied; reject where the constructor lends the arena.
@@ -499,7 +499,7 @@ void declarationSharedSiblingCopied() {
 
 // CASE: declaration.lending_output_live
 // PAIR: declaration.lending_output
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: AgentService::authorize
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: AgentService::authorize
 // STATUS: implemented
 // CONTRACT: A labeled reference to a table that holds borrows lends to a result of its region, as `fn f<'a>(store: &'a mut Store) -> &'a Entry` lends the store.
 // SCENARIO: The entry found in a live table is read; accept.
@@ -516,7 +516,7 @@ std::size_t declarationLendingOutputLive(std::vector<declarations::entry>& entri
 
 // CASE: declaration.lending_output_dead
 // PAIR: declaration.lending_output
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: AgentService::authorize
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: AgentService::authorize
 // STATUS: implemented
 // CONTRACT: A labeled reference to a table that holds borrows lends to a result of its region, as `fn f<'a>(store: &'a mut Store) -> &'a Entry` lends the store.
 // SCENARIO: The table dies while the entry found in it is still read; reject where it dies.
@@ -559,7 +559,7 @@ void declarationReferenceParameterKept(std::string_view& text, const std::string
 
 // CASE: declaration.shared_reached
 // PAIR: declaration.shared_reach
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime (session_.configure)
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime (session_.configure)
 // STATUS: implemented
 // CONTRACT: An object of a TBC_SHARED type is never invalidated, whatever a call does to the inputs that keep it, as a Rust type with interior mutability keeps every borrow it lent valid.
 // SCENARIO: A store builds a pass over a model that keeps the shared arena and mutates the model; the model, keeping the arena too, stays valid; accept.
@@ -627,7 +627,7 @@ void declarationSharedReached(declarations::arena& memory) {
 
 // CASE: declaration.unshared_reached
 // PAIR: declaration.shared_reach
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime (session_.configure)
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime (session_.configure)
 // STATUS: implemented
 // CONTRACT: An object of a TBC_SHARED type is never invalidated, whatever a call does to the inputs that keep it, as a Rust type with interior mutability keeps every borrow it lent valid.
 // SCENARIO: The same store over a pool without the mark may invalidate the pool its argument keeps; reject at the argument.
@@ -1627,7 +1627,7 @@ bool declarationAbstractSharedSiblingUnmarked(declarations::arena& system) {
 
 // CASE: declaration.abstract_shared_release_read_first
 // PAIR: declaration.abstract_shared_release
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime::closeWorkspace (removeTab erases the workspace through SlotStore and AllocationDeleter)
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime::closeWorkspace (removeTab erases the workspace through SlotStore and AllocationDeleter)
 // STATUS: implemented
 // CONTRACT: A call through an abstract TBC_SHARED type's virtual deallocate releases only the block it is given, after the caller has evaluated the call's arguments.
 // SCENARIO: The identity is copied into a local, then a call releases the group it was read from through `memory &`, and the group is found again; accept.
@@ -1711,7 +1711,7 @@ void declarationAbstractSharedReleaseReadFirst(declarations::group_store& groups
 
 // CASE: declaration.abstract_shared_release_use
 // PAIR: declaration.abstract_shared_release
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime::closeWorkspace (removeTab erases the workspace through SlotStore and AllocationDeleter)
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime::closeWorkspace (removeTab erases the workspace through SlotStore and AllocationDeleter)
 // STATUS: implemented
 // CONTRACT: A call through an abstract TBC_SHARED type's virtual deallocate releases only the block it is given, after the caller has evaluated the call's arguments.
 // SCENARIO: The group is read after the call that releases it through `memory &`; reject at the call.
@@ -1729,7 +1729,7 @@ std::size_t declarationAbstractSharedReleaseUse(declarations::group_store& group
 
 // CASE: declaration.abstract_shared_release_argument
 // PAIR: declaration.abstract_shared_release
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime::closeWorkspace (removeTab erases the workspace through SlotStore and AllocationDeleter)
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime::closeWorkspace (removeTab erases the workspace through SlotStore and AllocationDeleter)
 // STATUS: implemented
 // CONTRACT: A call through an abstract TBC_SHARED type's virtual deallocate releases only the block it is given, after the caller has evaluated the call's arguments.
 // SCENARIO: The identity is read from the group as a by-value argument of the call that releases it; the read completes before the call runs, as when it is copied into a local first; accept.
@@ -1746,7 +1746,7 @@ void declarationAbstractSharedReleaseArgument(declarations::group_store& groups,
 
 // CASE: declaration.abstract_shared_release_argument_kept
 // PAIR: declaration.abstract_shared_release
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime::closeWorkspace (removeTab erases the workspace through SlotStore and AllocationDeleter)
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime::closeWorkspace (removeTab erases the workspace through SlotStore and AllocationDeleter)
 // STATUS: implemented
 // CONTRACT: A call through an abstract TBC_SHARED type's virtual deallocate releases only the block it is given, after the caller has evaluated the call's arguments.
 // SCENARIO: The releasing call's result initializes a local, and its by-value argument was read from the group before it ran; accept.
@@ -1765,7 +1765,7 @@ void declarationAbstractSharedReleaseArgumentKept(declarations::group_store& gro
 
 // CASE: declaration.abstract_shared_release_next_round
 // PAIR: declaration.abstract_shared_release
-// SOURCE: src/runtime/core/runtime/runtime.cppm :: Runtime::closeWorkspace (removeTab erases the workspace through SlotStore and AllocationDeleter)
+// SOURCE: src/runtime/server/runtime/runtime.cppm :: Runtime::closeWorkspace (removeTab erases the workspace through SlotStore and AllocationDeleter)
 // STATUS: implemented
 // CONTRACT: A call through an abstract TBC_SHARED type's virtual deallocate releases only the block it is given, after the caller has evaluated the call's arguments.
 // SCENARIO: A loop's second round passes the call an argument read from the group the first round released, without finding the group again; reject at the call.
@@ -2287,7 +2287,7 @@ std::size_t declarations::region_named::replaced() {
 
 // CASE: declaration.held_contents
 // PAIR: declaration.held
-// SOURCE: src/runtime/core/runtime/runtime.cpp :: Runtime::makeWordRequest (a request shares the names the pane's shell reported)
+// SOURCE: src/runtime/server/runtime/runtime.cpp :: Runtime::makeWordRequest (a request shares the names the pane's shell reported)
 // STATUS: implemented
 // CONTRACT: A reference labeled tbc::holds lends what its referent holds in the region and never the referent, as Rust's `&Pane<'a>` lends `'a` and an anonymous borrow of the pane.
 // SCENARIO: A request built from a pane outlives the pane, keeping only the name the pane viewed; accept.
@@ -2322,7 +2322,7 @@ std::size_t declarationHeldContents(declarations::text_a name) {
 
 // CASE: declaration.held_owned
 // PAIR: declaration.held
-// SOURCE: src/runtime/core/runtime/runtime.cpp :: Runtime::makeWordRequest (a request shares the names the pane's shell reported)
+// SOURCE: src/runtime/server/runtime/runtime.cpp :: Runtime::makeWordRequest (a request shares the names the pane's shell reported)
 // STATUS: implemented
 // CONTRACT: A reference labeled tbc::holds lends what its referent holds in the region and never the referent, as Rust's `&Pane<'a>` lends `'a` and an anonymous borrow of the pane.
 // SCENARIO: A result in the region views the title the pane owns, which the anonymous borrow does not lend; reject at the return.
