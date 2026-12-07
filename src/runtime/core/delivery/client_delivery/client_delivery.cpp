@@ -5,6 +5,7 @@ module;
 
 module telar.runtime.core.delivery.client_delivery;
 
+import telar.runtime.core.model.slot_store;
 import telar.ghostty.vt;
 import telar.sys.process;
 

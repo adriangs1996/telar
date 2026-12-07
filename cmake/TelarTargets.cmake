@@ -207,6 +207,85 @@ function(telar_add_domain process domain)
   target_compile_options(${target} PUBLIC ${TELAR_PROCESS_OPTIONS})
 endfunction()
 
+# telar_add_entry(<resource> <entry>): an entry of the resource the current folder declares as
+# the domain resources/<resource>. Its declaration, <entry>/<entry>.cppm, is an interface of the
+# domain like any other; <entry>/<entry>.cpp, when there is one, joins the domain's sources; and
+# the entry joins the table the process's dispatch/entry_table writes, in the order of the calls.
+function(telar_add_entry resource entry)
+  string(REPLACE "/" "-" target "${TELAR_PROCESS}-resources-${resource}")
+  if(NOT TARGET ${target})
+    message(FATAL_ERROR "telar_add_entry(${resource} ${entry}): declare telar_add_domain(${TELAR_PROCESS} resources/${resource}) first")
+  endif()
+  if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${entry}/${entry}.cppm")
+    message(FATAL_ERROR "telar_add_entry(${resource} ${entry}): ${entry}/${entry}.cppm declares the entry")
+  endif()
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${entry}/${entry}.cpp")
+    target_sources(${target} PRIVATE "${entry}/${entry}.cpp")
+  endif()
+  set_property(GLOBAL APPEND PROPERTY TELAR_${TELAR_PROCESS}_ENTRIES "${resource}/${entry}")
+endfunction()
+
+# telar_add_entry_table(<domain>): the domain of the current folder as the module the configure
+# writes from the process's telar_add_entry calls, telar.<process>.<domain with dots>. It imports
+# each entry's declaration and lists it, with its resource, in `Entries`, and the target links every
+# resource that declared one.
+function(telar_add_entry_table domain)
+  get_property(entries GLOBAL PROPERTY TELAR_${TELAR_PROCESS}_ENTRIES)
+  string(REPLACE "/" "." module "telar.${TELAR_PROCESS}.${domain}")
+  set(imports "")
+  set(listed "")
+  set(resources "")
+  foreach(entry IN LISTS entries)
+    string(REPLACE "/" ";" parts "${entry}")
+    list(GET parts 0 resource)
+    list(GET parts 1 name)
+    string(REPLACE "_" ";" words "${name}")
+    set(type "")
+    foreach(word IN LISTS words)
+      string(SUBSTRING "${word}" 0 1 first)
+      string(SUBSTRING "${word}" 1 -1 rest)
+      string(TOUPPER "${first}" first)
+      string(APPEND type "${first}${rest}")
+    endforeach()
+    string(APPEND imports "import telar.${TELAR_PROCESS}.resources.${resource}.${name};\n")
+    if(listed)
+      string(APPEND listed ",\n")
+    endif()
+    string(APPEND listed "      Entry<\"${resource}\", resources::${resource}::${type}>")
+    list(APPEND resources "telar::${TELAR_PROCESS}::resources::${resource}")
+  endforeach()
+  list(REMOVE_DUPLICATES resources)
+  set(source "${CMAKE_CURRENT_BINARY_DIR}/entry_table.cppm")
+  file(CONFIGURE OUTPUT "${source}" CONTENT "// Written by the configure from the telar_add_entry calls of src/${TELAR_PROCESS}/resources.
+export module ${module};
+
+import telar.${TELAR_PROCESS}.dispatch;
+${imports}
+export namespace telar::${TELAR_PROCESS}::dispatch {
+
+  using Entries = EntryList<
+${listed}>;
+
+}
+
+namespace telar::${TELAR_PROCESS}::dispatch {
+
+  static_assert(Entries::covers_every_request, \"Each request of ClientTag needs exactly one entry\");
+
+}
+" @ONLY)
+  string(REPLACE "/" "-" target "${TELAR_PROCESS}-${domain}")
+  string(REPLACE "/" "::" alias "telar::${TELAR_PROCESS}::${domain}")
+  telar_process_settings(dependencies)
+  add_library(${target} STATIC)
+  add_library(${alias} ALIAS ${target})
+  target_sources(${target} PUBLIC FILE_SET CXX_MODULES BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}" FILES "${source}")
+  target_compile_features(${target} PUBLIC cxx_std_23)
+  target_link_libraries(${target} PUBLIC telar::build_flags ${dependencies} telar::${TELAR_PROCESS}::dispatch ${resources})
+  target_compile_options(${target} PUBLIC ${TELAR_PROCESS_OPTIONS})
+  set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endfunction()
+
 # telar_add_test(<name> [QT | STATIC | SHARED] SOURCES <file>... [LIBRARIES <target>...]
 #                [NO_TEST | PROBE] [TEST <test>] [ARGS <argument>...]
 #                [LABELS <label>...] [TIMEOUT <seconds>] [ENVIRONMENT <variable=value>...])

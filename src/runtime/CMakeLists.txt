@@ -144,9 +144,12 @@ else()
 endif()
 
 # The domains of docs/build/modules.json (process_layers), lowest first.
-foreach(domain IN ITEMS diagnostics transport server/config suggestions host workers
+foreach(domain IN ITEMS diagnostics transport dispatch server/config suggestions host workers
     terminal/shell_integration terminal/shell_completion workspaces workspaces/worktrees paths files nvim metrics terminal history review
-    terminal/command_capture terminal/graphics agents traffic/tap agents/observation core/model
+    terminal/command_capture terminal/graphics agents traffic/tap agents/observation
+    resources/history resources/monitor resources/limits resources/shutdown resources/clipboard resources/clients
+    resources/files resources/worktrees resources/completion resources/search resources/editor resources/review
+    resources/agents resources/panes resources/workspaces dispatch/entry_table core/model
     traffic/http1 traffic/http traffic/exchange_capture traffic/http2 traffic/tls traffic/redirect
     traffic traffic/proxy plugins workspaces/editors core/persistence core server)
   add_subdirectory(${domain})

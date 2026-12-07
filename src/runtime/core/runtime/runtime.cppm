@@ -69,6 +69,8 @@ import telar.platform.events;
 import telar.runtime.history.event;
 import telar.runtime.host.event_loop;
 import telar.runtime.core.model.slot_store;
+import telar.runtime.dispatch;
+import telar.runtime.dispatch.entry_table;
 import telar.runtime.host.host_metrics;
 import telar.runtime.traffic.proxy.client_configuration;
 import telar.runtime.terminal.shell_integration.git_context;
@@ -559,12 +561,11 @@ export {
       { executor.submit(client, Message{}, context) } -> std::same_as<void>;
     };
 
-    // Whether `Executor` takes every request of the list that runs off the runtime's thread.
-    template <typename Executor, typename List>
-    inline constexpr bool submits_worker_requests = false;
-
-    template <typename Executor, typename... Requests>
-    inline constexpr bool submits_worker_requests<Executor, ClientRequestList<Requests...>> = ((Requests::lane < RequestLane::worker || SubmitsRequest<Executor, typename Requests::Type>) && ...);
+    // Whether `Executor` takes every request whose entry runs off the loop.
+    template <typename Executor>
+    [[tbc::hot_path]] inline constexpr bool submits_worker_requests = dispatch::Entries::everyRequest([]<typename Message, dispatch::Thread Where> {
+      return Where == dispatch::Thread::loop || SubmitsRequest<Executor, Message>;
+    });
 
     template <typename Executor, typename Memory>
     concept BackgroundExecutor = Allocator<Memory> && HistoryEventSink<Executor> && requires(Executor& executor, std::uint64_t client, const RequestContext& context, void (*consume)(std::uint64_t, ClientTag, std::span<const Byte>)) {
@@ -574,7 +575,7 @@ export {
       { executor.suggestionsAvailable() } noexcept -> std::same_as<bool>;
       { executor.editorBusy() } noexcept -> std::same_as<bool>;
       { executor.takeHistoryFailures() } noexcept -> std::same_as<std::uint64_t>;
-    } && submits_worker_requests<Executor, ClientRequests> && requires(Executor& executor, Connection<Memory>& reply, const FindPaths& paths, const WorktreeProbeRequest& request, void (*consume)(const WorktreeProbeResult&)) {
+    } && submits_worker_requests<Executor> && requires(Executor& executor, Connection<Memory>& reply, const FindPaths& paths, const WorktreeProbeRequest& request, void (*consume)(const WorktreeProbeResult&)) {
       { executor.tryPaths(std::uint64_t{}, paths, reply) } -> std::same_as<bool>;
       { executor.observeWorktree(request) } -> std::same_as<bool>;
       { executor.collectWorktrees(consume) } -> std::same_as<void>;

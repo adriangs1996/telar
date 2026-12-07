@@ -1,0 +1,9 @@
+telar_add_domain(runtime resources/editor
+  DEPS dispatch)
+telar_add_entry(editor open)
+telar_add_entry(editor send_input)
+telar_add_entry(editor navigate)
+telar_add_entry(editor answer_prompts)
+telar_add_entry(editor list_buffers)
+telar_add_entry(editor configure)
+telar_add_entry(editor open_from_pane)

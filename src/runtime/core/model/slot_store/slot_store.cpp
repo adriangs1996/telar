@@ -3,10 +3,6 @@ import telar.base.ds;
 
 namespace telar::runtime {
 
-  ClientRole classifyRequest(ClientTag tag) noexcept {
-    return ClientRequests::role(tag);
-  }
-
   PaneText ExitedPanes::Record::response(const ReadPane& request) const noexcept {
     std::string_view text{bytes.view().first(length)};
     const auto last = text.find_last_not_of("\n ");

@@ -61,6 +61,11 @@ def main():
         graph[name] = imports_of(name, text)
         if '#include' in text and not text.startswith('module;'):
             raise RuntimeError('Textual dependencies need a global fragment: ' + source)
+    generated = generated_modules(owned, lambda path: (ROOT / path).read_text())
+    graph.update(generated)
+    # Where a generated module would live, for the rules that place a module by its folder.
+    placed_interfaces = {**inventory['interfaces'],
+                         **{f'{module_folder(name)}/{name.rsplit(".", 1)[-1]}.cppm': name for name in generated}}
     check_module_paths(owned)
     check_import_rules(owned, inventory.get('import_rules', {}),
                        lambda path: (ROOT / path).read_text(errors='replace'))
@@ -74,18 +79,22 @@ def main():
                                  lambda path: (ROOT / path).read_text(errors='replace'),
                                  inventory.get('import_rules', {}).get('src/gui/ui', ()))
     check_cycles(imports)
-    exposed = check_public_modules(inventory['public_modules'], inventory['interfaces'],
+    exposed = check_public_modules(inventory['public_modules'], placed_interfaces,
                                    {name: text.decode(errors='replace') for name, text in units.items()})
     check_includes(owned, inventory['macro_headers'], inventory['header_owners'], inventory['library_owners'])
     owned = check_header_owners(inventory['header_owners'], owned_units(owned))
     check_reexports(sources)
     check_unused_imports(units, provided)
+    named = check_resource_names(units.keys() | interfaces, inventory.get('typed_folders', []), lambda path: (ROOT / path).read_text(errors='replace'))
+    placed = check_common_ancestor(placed_interfaces, {name: text.decode(errors='replace') for name, text in units.items()},
+                                   inventory.get('ancestor_rule', {}), generated)
     print(f'{len(graph)} module interfaces, acyclic imports, {upward} upward imports left, '
           f'{domains} domain targets depending on what they import, '
           f'{tests} tests placed with what they check, '
           f'{len(headers)} justified textual boundaries, no textual include, '
           f'{owned} headers reached only through their owner module, no re-export, no unused import, '
           f'{namespaced} modules exporting into the namespace of their name, '
+          f'{named} modules of a resource named for what they hold, {placed}, '
           f'{sum(exposed.values())} modules public outside their domain ('
           + ', '.join(f'{folder} {count}' for folder, count in exposed.items()) + ')')
 
@@ -305,6 +314,8 @@ def check_domain_targets(layers, files, read):
                         and not UNBUILT_FOLDER_RE.search(name[len(folder):]) and not name.startswith(excluded)]
             compiled += [f'{folder}/{name}' for keyword in DOMAIN_FILES for name in arguments.get(keyword, [])
                          if '$' not in name]
+            compiled += [f'{folder}/{entry}/{entry}.cpp' for entry in entry_calls(read(path))
+                         if f'{folder}/{entry}/{entry}.cpp' in files]
             imported = {}
             for source in sorted(set(compiled)):
                 text = COMMENTS_RE.sub('', read(source))
@@ -321,6 +332,151 @@ def check_domain_targets(layers, files, read):
         raise RuntimeError('Domain targets against their imports:\n  ' + '\n  '.join(errors))
 
     return count
+
+
+ENTRY_CALL_RE = re.compile(r'\btelar_add_entry\(\s*(\w+)\s+(\w+)\s*\)')
+ENTRY_TABLE_RE = re.compile(r'\btelar_add_entry_table\(\s*([\w/]+)\s*\)')
+
+
+def entry_calls(text):
+    """The entries a CMakeLists.txt declares with telar_add_entry(<resource> <entry>)."""
+    return [entry for _, entry in ENTRY_CALL_RE.findall(re.sub(r'#[^\n]*', '', text))]
+
+
+def generated_modules(files, read):
+    """The modules the configure writes, with what they import: the entry table of a process,
+    telar_add_entry_table(<domain>), imports the dispatch module and every entry's declaration
+    that a telar_add_entry(<resource> <entry>) of the process names. A declaration it names must
+    exist where the entry's folder says."""
+    generated, errors = {}, []
+    lists = sorted(name for name in files if name.endswith('CMakeLists.txt'))
+    for process, root in PROCESSES.items():
+        tables = [(path, match) for path in lists if path.startswith(root + '/')
+                  for match in ENTRY_TABLE_RE.findall(re.sub(r'#[^\n]*', '', read(path)))]
+        if not tables:
+            continue
+        entries = set()
+        for path in lists:
+            if not path.startswith(root + '/'):
+                continue
+            for resource, entry in ENTRY_CALL_RE.findall(re.sub(r'#[^\n]*', '', read(path))):
+                declaration = f'{root}/resources/{resource}/{entry}/{entry}.cppm'
+                if path != f'{root}/resources/{resource}/CMakeLists.txt':
+                    errors.append(f'{path}: telar_add_entry({resource} {entry}) belongs in {root}/resources/{resource}/CMakeLists.txt')
+                elif declaration not in files:
+                    errors.append(f'{path}: telar_add_entry({resource} {entry}) has no declaration {declaration}')
+                entries.add(f'telar.{process}.resources.{resource}.{entry}')
+        for _, domain in tables:
+            generated[f'telar.{process}.' + domain.replace('/', '.')] = {f'telar.{process}.dispatch', *entries}
+    if errors:
+        raise RuntimeError('Entries without their declaration:\n  ' + '\n  '.join(errors))
+
+    return generated
+
+
+# Words that name a role, not what a folder holds or a type is.
+BANNED_FOLDER_WORDS = {'core', 'common', 'shared', 'utils', 'kernel', 'engine', 'engines', 'service', 'manager', 'model', 'api'}
+BANNED_TYPE_RE = re.compile(r'\b(?:class|struct|union|enum(?:[ \t]+class)?)[ \t]+(?:\[\[[^\]]*\]\][ \t]*)?(\w+(?:Service|Manager|Helper))\b'
+                            r'|\busing[ \t]+(\w+(?:Service|Manager|Helper))[ \t]*=')
+
+
+def pascal(name):
+    return ''.join(word[:1].upper() + word[1:] for word in name.split('_'))
+
+
+def check_resource_names(files, roots, read):
+    """Rule 12: below a folder of `typed_folders` (src/runtime/resources, src/runtime/state) a
+    folder is named for what it holds, never for its role (core, common, shared, utils, kernel,
+    engine(s), service, manager, model, api), no type ends in Service, Manager or Helper, and the
+    folder is the module, the namespace and the main type: resources/panes/processes is
+    telar.runtime.resources.panes.processes, which exports into telar::runtime::resources::panes
+    and declares Processes there."""
+    errors, count = [], 0
+    for path in sorted(name for name in files if name.startswith(tuple(root + '/' for root in roots))):
+        root = next(root for root in roots if path.startswith(root + '/'))
+        folders = PurePosixPath(path[len(root) + 1:]).parent.parts
+        for folder in folders:
+            banned = BANNED_FOLDER_WORDS & set(folder.split('_'))
+            if banned:
+                errors.append(f'{path}: the folder {folder} names a role ({", ".join(sorted(banned))}); name it for what it holds')
+                break
+        if not path.endswith(('.cppm', '.cpp')):
+            continue
+        text = COMMENTS_RE.sub('', read(path))
+        for match in BANNED_TYPE_RE.finditer(text):
+            errors.append(f'{path}: {match[1] or match[2]} names a role; name the type for what it is or holds')
+        declared = DECLARATION_RE.search(text)
+        if not path.endswith('.cppm') or not declared or not declared[1] or declared[3] or '/tests/' in path:
+            continue
+        count += 1
+        parts = declared[2].split('.')
+        expected, main = '::'.join(parts[:-1]), pascal(parts[-1])
+        for used in sorted(exported_namespaces(tokens(read(path)))):
+            if used != expected and not used.startswith(expected + '::'):
+                errors.append(f'{path} exports into {used or "the global namespace"}; {declared[2]} exports into {expected}')
+        if not re.search(rf'\b(?:class|struct|concept|using)[ \t]+(?:\[\[[^\]]*\]\][ \t]*)?{main}\b', text):
+            errors.append(f'{path}: {declared[2]} declares no {expected}::{main}, the type its folder names')
+    if errors:
+        raise RuntimeError('Names against rule 12 (docs/code-style.md, Naming):\n  ' + '\n  '.join(errors))
+
+    return count
+
+
+def check_common_ancestor(interfaces, sources, rule, generated):
+    """Rule 11: in a folder of `ancestor_rule.folders` a module lives in the deepest folder that
+    holds every unit that imports it, tests and tools aside: one entry's module inside the entry,
+    one resource's in the resource, several resources' above them. A unit of a resource imports of
+    another resource only its public interface, resources/<r>/<r>.cppm; a module nobody imports is
+    dead. A generated module does not place what it imports: the entry table reaches every entry's
+    declaration, which lives in its entry. `ancestor_rule.mode` is warn while the runtime is moving
+    into resources, error after."""
+    folders = tuple(rule.get('folders', ()))
+    if not folders:
+        return 'no ancestor rule'
+    by_module = {name.split(':')[0]: PurePosixPath(path).parent for path, name in interfaces.items() if ':' not in name}
+    importers = collections.defaultdict(set)
+    for path, text in sources.items():
+        if UNBUILT_FOLDER_RE.search('/' + path) or not path.startswith('src/'):
+            continue
+        clean = COMMENTS_RE.sub('', text)
+        declared = DECLARATION_RE.search(clean)
+        own = declared[2] if declared else None
+        for name in IMPORT_RE.findall(clean):
+            name = (own or '') + name if name.startswith(':') else name.split(':')[0]
+            if name != own and name in by_module:
+                importers[name].add(PurePosixPath(path).parent)
+
+    resources = [f'{folder}/resources/' for folder in folders]
+    problems = []
+    for name, folder in sorted(by_module.items()):
+        if not str(folder).startswith(folders) or UNBUILT_FOLDER_RE.search('/' + str(folder) + '/'):
+            continue
+        found = importers.get(name, set())
+        if not found and any(name in dependencies for dependencies in generated.values()):
+            continue
+        if not found:
+            problems.append(f'{name} has no importer outside tests and tools; delete it or use it')
+            continue
+        common = PurePosixPath(os.path.commonpath([str(place) for place in found]))
+        if not (str(common) + '/').startswith(str(folder) + '/') and not str(folder).startswith(str(common) + '/'):
+            target = common / folder.name
+            relative = lambda place: str(place)[len('src/runtime/'):]
+            problems.append(f'{name} lives in {folder}, above {common}, which holds all its importers: '
+                            f'tools/move-cpp-domain.py runtime {relative(folder)}={relative(target)}')
+        for place in found:
+            for root in resources:
+                if not str(place).startswith(root) or not str(folder).startswith(root):
+                    continue
+                mine, theirs = str(place)[len(root):].split('/')[0], str(folder)[len(root):].split('/')[0]
+                if mine != theirs and str(folder) != f'{root}{theirs}':
+                    problems.append(f'{place} imports {name}, which is not the public interface of resources/{theirs} '
+                                    f'(resources/{theirs}/{theirs}.cppm)')
+    if problems and rule.get('mode') == 'error':
+        raise RuntimeError('Modules against rule 11:\n  ' + '\n  '.join(problems))
+    for problem in problems:
+        print(f'warning (rule 11): {problem}')
+
+    return f'{len(problems)} modules against the common ancestor'
 
 
 def check_public_modules(public, interfaces, sources):

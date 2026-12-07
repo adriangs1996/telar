@@ -4,7 +4,8 @@ module;
 
 module telar.runtime.core.media_service;
 
-import telar.runtime.core.model.slot_store;
+import telar.runtime.dispatch;
+import telar.runtime.dispatch.entry_table;
 import telar.runtime.host.stream_read_buffer;
 import telar.platform.error;
 import telar.wire.agents;
@@ -13,6 +14,10 @@ import telar.base.ds;
 namespace telar::runtime {
 
   namespace {
+
+    // What the service runs: the history's requests, and the agents' commands it records.
+    template <typename Entry, typename Message>
+    concept ServiceRequest = Entry::thread == dispatch::Thread::history || std::same_as<Message, ReportAgentCommand>;
 
     // Each client attached to the pane is sent the pane's images whole again.
     void requestGraphicsSnapshots(std::span<ClientSession* const> clients, std::uint64_t pane) {
@@ -148,10 +153,14 @@ namespace telar::runtime {
   void BackgroundService::process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
     TELAR_TRACE("background_service.process");
     TELAR_DIAGNOSTIC(storage_.sample(diagnostics::FileStorage<ConcurrentMemory>::Clock::now()));
-    const bool known = ClientRequests::dispatch<RequestLane::service>(static_cast<ClientTag>(payload.front()), [&]<typename Message> {
-      DecodeStorage storage{decode_.viewMut()};
+    const bool known = dispatch::Entries::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
+      if constexpr (ServiceRequest<Entry, Message>) {
+        DecodeStorage storage{decode_.viewMut()};
 
-      execute(Codec::decode<Message>(payload, storage), reply, context);
+        execute(Codec::decode<Message>(payload, storage), reply, context);
+      } else {
+        throw RequestError{FailureCode::invalid_request, "Unknown background request"};
+      }
     });
     if (!known) {
       throw RequestError{FailureCode::invalid_request, "Unknown background request"};
@@ -218,8 +227,8 @@ namespace telar::runtime {
 
   void BackgroundService::read(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
     TELAR_TRACE("background_service.read");
-    const bool known = ClientRequests::dispatch<RequestLane::service>(static_cast<ClientTag>(payload.front()), [&]<typename Message> {
-      if constexpr (HistoryRead<Message>) {
+    const bool known = dispatch::Entries::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
+      if constexpr (ServiceRequest<Entry, Message> && HistoryRead<Message>) {
         DecodeStorage storage{read_decode_.viewMut()};
 
         execute(Codec::decode<Message>(payload, storage), reply, context);

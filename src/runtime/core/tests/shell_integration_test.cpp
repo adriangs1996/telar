@@ -20,7 +20,6 @@ import telar.runtime.terminal.shell_integration.git_context;
 import telar.runtime.terminal.shell_integration.words;
 import telar.wire.editor;
 import telar.wire.vocabulary;
-import telar.runtime.core.model.slot_store;
 import telar.base.ds;
 import telar.base.text;
 

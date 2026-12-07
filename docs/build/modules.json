@@ -108,7 +108,8 @@
     "src/gui/foundation",
     "src/gui/features",
     "src/gui/platform",
-    "src/gui/application"
+    "src/gui/application",
+    "src/runtime/dispatch"
   ],
   "import_rules": {
     "src/gui/foundation": [
@@ -137,6 +138,7 @@
     "runtime": [
       "diagnostics",
       "transport",
+      "dispatch",
       "server/config",
       "suggestions",
       "host",
@@ -157,6 +159,22 @@
       "agents",
       "traffic/tap",
       "agents/observation",
+      "resources/history",
+      "resources/monitor",
+      "resources/limits",
+      "resources/shutdown",
+      "resources/clipboard",
+      "resources/clients",
+      "resources/files",
+      "resources/worktrees",
+      "resources/completion",
+      "resources/search",
+      "resources/editor",
+      "resources/review",
+      "resources/agents",
+      "resources/panes",
+      "resources/workspaces",
+      "dispatch/entry_table",
       "core/model",
       "traffic/http1",
       "traffic/http",
@@ -924,6 +942,7 @@
     "src/runtime/diagnostics/line/line.cppm": "telar.runtime.diagnostics.line",
     "src/runtime/diagnostics/operation/operation.cppm": "telar.runtime.diagnostics.operation",
     "src/runtime/diagnostics/runtime_counters/runtime_counters.cppm": "telar.runtime.diagnostics.runtime_counters",
+    "src/runtime/dispatch/dispatch.cppm": "telar.runtime.dispatch",
     "src/runtime/files/content/content.cppm": "telar.runtime.files.content",
     "src/runtime/files/directory/directory.cppm": "telar.runtime.files.directory",
     "src/runtime/files/entry/entry.cppm": "telar.runtime.files.entry",
@@ -970,6 +989,77 @@
     "src/runtime/plugins/service/service.cppm": "telar.runtime.plugins.service",
     "src/runtime/plugins/tap_configuration/tap_configuration.cppm": "telar.runtime.plugins.tap_configuration",
     "src/runtime/plugins/worker/worker.cppm": "telar.runtime.plugins.worker",
+    "src/runtime/resources/agents/acknowledge/acknowledge.cppm": "telar.runtime.resources.agents.acknowledge",
+    "src/runtime/resources/agents/interrupt/interrupt.cppm": "telar.runtime.resources.agents.interrupt",
+    "src/runtime/resources/agents/list/list.cppm": "telar.runtime.resources.agents.list",
+    "src/runtime/resources/agents/report/report.cppm": "telar.runtime.resources.agents.report",
+    "src/runtime/resources/clients/attach/attach.cppm": "telar.runtime.resources.clients.attach",
+    "src/runtime/resources/clients/detach/detach.cppm": "telar.runtime.resources.clients.detach",
+    "src/runtime/resources/clients/list/list.cppm": "telar.runtime.resources.clients.list",
+    "src/runtime/resources/clients/notify/notify.cppm": "telar.runtime.resources.clients.notify",
+    "src/runtime/resources/clients/run_command/run_command.cppm": "telar.runtime.resources.clients.run_command",
+    "src/runtime/resources/clipboard/copy/copy.cppm": "telar.runtime.resources.clipboard.copy",
+    "src/runtime/resources/clipboard/paste/paste.cppm": "telar.runtime.resources.clipboard.paste",
+    "src/runtime/resources/clipboard/read/read.cppm": "telar.runtime.resources.clipboard.read",
+    "src/runtime/resources/clipboard/stage_attachment/stage_attachment.cppm": "telar.runtime.resources.clipboard.stage_attachment",
+    "src/runtime/resources/completion/complete_words/complete_words.cppm": "telar.runtime.resources.completion.complete_words",
+    "src/runtime/resources/completion/suggest_command/suggest_command.cppm": "telar.runtime.resources.completion.suggest_command",
+    "src/runtime/resources/editor/answer_prompts/answer_prompts.cppm": "telar.runtime.resources.editor.answer_prompts",
+    "src/runtime/resources/editor/configure/configure.cppm": "telar.runtime.resources.editor.configure",
+    "src/runtime/resources/editor/list_buffers/list_buffers.cppm": "telar.runtime.resources.editor.list_buffers",
+    "src/runtime/resources/editor/navigate/navigate.cppm": "telar.runtime.resources.editor.navigate",
+    "src/runtime/resources/editor/open/open.cppm": "telar.runtime.resources.editor.open",
+    "src/runtime/resources/editor/open_from_pane/open_from_pane.cppm": "telar.runtime.resources.editor.open_from_pane",
+    "src/runtime/resources/editor/send_input/send_input.cppm": "telar.runtime.resources.editor.send_input",
+    "src/runtime/resources/files/browse/browse.cppm": "telar.runtime.resources.files.browse",
+    "src/runtime/resources/files/change_files/change_files.cppm": "telar.runtime.resources.files.change_files",
+    "src/runtime/resources/files/open_explorer/open_explorer.cppm": "telar.runtime.resources.files.open_explorer",
+    "src/runtime/resources/files/query_touches/query_touches.cppm": "telar.runtime.resources.files.query_touches",
+    "src/runtime/resources/files/read_and_write/read_and_write.cppm": "telar.runtime.resources.files.read_and_write",
+    "src/runtime/resources/history/choose_entry/choose_entry.cppm": "telar.runtime.resources.history.choose_entry",
+    "src/runtime/resources/history/delete_entries/delete_entries.cppm": "telar.runtime.resources.history.delete_entries",
+    "src/runtime/resources/history/import_entries/import_entries.cppm": "telar.runtime.resources.history.import_entries",
+    "src/runtime/resources/history/query/query.cppm": "telar.runtime.resources.history.query",
+    "src/runtime/resources/history/query_stats/query_stats.cppm": "telar.runtime.resources.history.query_stats",
+    "src/runtime/resources/history/query_workspaces/query_workspaces.cppm": "telar.runtime.resources.history.query_workspaces",
+    "src/runtime/resources/history/read_output/read_output.cppm": "telar.runtime.resources.history.read_output",
+    "src/runtime/resources/history/rewrite/rewrite.cppm": "telar.runtime.resources.history.rewrite",
+    "src/runtime/resources/history/watch/watch.cppm": "telar.runtime.resources.history.watch",
+    "src/runtime/resources/limits/query/query.cppm": "telar.runtime.resources.limits.query",
+    "src/runtime/resources/limits/report/report.cppm": "telar.runtime.resources.limits.report",
+    "src/runtime/resources/monitor/control_process/control_process.cppm": "telar.runtime.resources.monitor.control_process",
+    "src/runtime/resources/monitor/query/query.cppm": "telar.runtime.resources.monitor.query",
+    "src/runtime/resources/panes/configure_shell_prompt/configure_shell_prompt.cppm": "telar.runtime.resources.panes.configure_shell_prompt",
+    "src/runtime/resources/panes/configure_terminal/configure_terminal.cppm": "telar.runtime.resources.panes.configure_terminal",
+    "src/runtime/resources/panes/detach/detach.cppm": "telar.runtime.resources.panes.detach",
+    "src/runtime/resources/panes/execute_command/execute_command.cppm": "telar.runtime.resources.panes.execute_command",
+    "src/runtime/resources/panes/open/open.cppm": "telar.runtime.resources.panes.open",
+    "src/runtime/resources/panes/read_text/read_text.cppm": "telar.runtime.resources.panes.read_text",
+    "src/runtime/resources/panes/resize/resize.cppm": "telar.runtime.resources.panes.resize",
+    "src/runtime/resources/panes/search_text/search_text.cppm": "telar.runtime.resources.panes.search_text",
+    "src/runtime/resources/panes/send_input/send_input.cppm": "telar.runtime.resources.panes.send_input",
+    "src/runtime/resources/panes/stream_frames/stream_frames.cppm": "telar.runtime.resources.panes.stream_frames",
+    "src/runtime/resources/panes/stream_graphics/stream_graphics.cppm": "telar.runtime.resources.panes.stream_graphics",
+    "src/runtime/resources/panes/verify_descent/verify_descent.cppm": "telar.runtime.resources.panes.verify_descent",
+    "src/runtime/resources/review/act_on_cards/act_on_cards.cppm": "telar.runtime.resources.review.act_on_cards",
+    "src/runtime/resources/review/comment/comment.cppm": "telar.runtime.resources.review.comment",
+    "src/runtime/resources/review/open/open.cppm": "telar.runtime.resources.review.open",
+    "src/runtime/resources/review/query/query.cppm": "telar.runtime.resources.review.query",
+    "src/runtime/resources/search/find_paths/find_paths.cppm": "telar.runtime.resources.search.find_paths",
+    "src/runtime/resources/search/find_text/find_text.cppm": "telar.runtime.resources.search.find_text",
+    "src/runtime/resources/shutdown/stop/stop.cppm": "telar.runtime.resources.shutdown.stop",
+    "src/runtime/resources/workspaces/change_tabs/change_tabs.cppm": "telar.runtime.resources.workspaces.change_tabs",
+    "src/runtime/resources/workspaces/close_pane/close_pane.cppm": "telar.runtime.resources.workspaces.close_pane",
+    "src/runtime/resources/workspaces/create/create.cppm": "telar.runtime.resources.workspaces.create",
+    "src/runtime/resources/workspaces/focus_pane/focus_pane.cppm": "telar.runtime.resources.workspaces.focus_pane",
+    "src/runtime/resources/workspaces/keep_client_layout/keep_client_layout.cppm": "telar.runtime.resources.workspaces.keep_client_layout",
+    "src/runtime/resources/workspaces/keep_places/keep_places.cppm": "telar.runtime.resources.workspaces.keep_places",
+    "src/runtime/resources/workspaces/rename/rename.cppm": "telar.runtime.resources.workspaces.rename",
+    "src/runtime/resources/workspaces/stream_snapshots/stream_snapshots.cppm": "telar.runtime.resources.workspaces.stream_snapshots",
+    "src/runtime/resources/worktrees/add/add.cppm": "telar.runtime.resources.worktrees.add",
+    "src/runtime/resources/worktrees/forget/forget.cppm": "telar.runtime.resources.worktrees.forget",
+    "src/runtime/resources/worktrees/launch/launch.cppm": "telar.runtime.resources.worktrees.launch",
+    "src/runtime/resources/worktrees/list/list.cppm": "telar.runtime.resources.worktrees.list",
     "src/runtime/review/diff/diff.cppm": "telar.runtime.review.diff",
     "src/runtime/review/flags/flags.cppm": "telar.runtime.review.flags",
     "src/runtime/review/service/service.cppm": "telar.runtime.review.service",
@@ -1382,14 +1472,14 @@
     "src/cli/commands/monitor": [
       "telar.cli.commands.monitor"
     ],
-    "src/cli/commands/review": [
-      "telar.cli.commands.review"
-    ],
     "src/cli/commands/plugin": [
       "telar.cli.commands.plugin"
     ],
     "src/cli/commands/project_setup": [
       "telar.cli.commands.project_setup"
+    ],
+    "src/cli/commands/review": [
+      "telar.cli.commands.review"
     ],
     "src/cli/commands/tab": [
       "telar.cli.commands.tab"
@@ -1471,6 +1561,9 @@
     "src/gui/features/terminal/copy_mode": [
       "telar.gui.features.terminal.copy_mode"
     ],
+    "src/gui/features/terminal/filter": [
+      "telar.gui.features.terminal.filter"
+    ],
     "src/gui/features/terminal/graphics": [
       "telar.gui.features.terminal.graphics"
     ],
@@ -1550,6 +1643,10 @@
       "telar.runtime.diagnostics.operation",
       "telar.runtime.diagnostics.runtime_counters"
     ],
+    "src/runtime/dispatch": [
+      "telar.runtime.dispatch",
+      "telar.runtime.dispatch.entry_table"
+    ],
     "src/runtime/files": [
       "telar.runtime.files.moves",
       "telar.runtime.files.service",
@@ -1596,6 +1693,7 @@
       "telar.runtime.plugins.tap_configuration",
       "telar.runtime.plugins.worker"
     ],
+    "src/runtime/resources": [],
     "src/runtime/review": [
       "telar.runtime.review.service",
       "telar.runtime.review.worker"
@@ -1655,9 +1753,16 @@
       "telar.runtime.workspaces.git_probe",
       "telar.runtime.workspaces.git_status",
       "telar.runtime.workspaces.worktrees.git_probe"
-    ],
-    "src/gui/features/terminal/filter": [
-      "telar.gui.features.terminal.filter"
+    ]
+  },
+  "typed_folders": [
+    "src/runtime/resources",
+    "src/runtime/state"
+  ],
+  "ancestor_rule": {
+    "mode": "warn",
+    "folders": [
+      "src/runtime"
     ]
   }
 }

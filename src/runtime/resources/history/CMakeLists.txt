@@ -1,0 +1,11 @@
+telar_add_domain(runtime resources/history
+  DEPS dispatch)
+telar_add_entry(history query)
+telar_add_entry(history query_workspaces)
+telar_add_entry(history query_stats)
+telar_add_entry(history read_output)
+telar_add_entry(history choose_entry)
+telar_add_entry(history import_entries)
+telar_add_entry(history delete_entries)
+telar_add_entry(history rewrite)
+telar_add_entry(history watch)

@@ -2343,7 +2343,7 @@ namespace telar::runtime {
       if constexpr (std::same_as<Message, RequestRuntimeState>) {
         client.role = message.interactive ? ClientRole::interactive : ClientRole::control;
       } else {
-        client.role = classifyRequest(static_cast<ClientTag>(payload.front()));
+        client.role = dispatch::Entries::control(static_cast<ClientTag>(payload.front())) ? ClientRole::control : ClientRole::interactive;
       }
     }
 
@@ -2411,7 +2411,7 @@ namespace telar::runtime {
   void Runtime<Poller, Background>::dispatch(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage) {
     TELAR_TRACE("runtime.dispatch");
     TELAR_DIAGNOSTIC(diagnostics::accumulate(model_.metrics.client_messages));
-    const bool recognized = dispatchRequest(static_cast<ClientTag>(payload.front()), [&]<typename Message> {
+    const bool recognized = dispatch::Entries::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
       request<Message>(identity, payload, storage);
     });
 
@@ -4343,7 +4343,7 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   bool Runtime<Poller, Background>::isHistoryRequest(ClientTag tag) noexcept {
-    return ClientRequests::lane(tag) == RequestLane::history;
+    return dispatch::Entries::thread(tag) == dispatch::Thread::history;
   }
 
   template <EventLoop Poller, typename Background>

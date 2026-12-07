@@ -25,7 +25,6 @@ import telar.base.diagnostics;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.runtime.diagnostics.runtime_counters;
-import telar.runtime.core.model.slot_store;
 import telar.runtime.nvim.frames;
 import telar.runtime.workers.background_executor;
 import telar.runtime.transport.connection;
@@ -536,19 +535,6 @@ export {
       RemoteEditor editor_;
       FileTextSearch search_;
     };
-
-  }
-}
-
-// Interface: runtime/request_dispatch.cppm
-export {
-  namespace telar::runtime {
-
-    // Kept here: the consumer is the caller's callable, an open set no unit can instantiate ahead.
-    template <typename Consumer>
-    [[tbc::generic]] bool dispatchRequest(ClientTag tag, Consumer&& consume) {
-      return ClientRequests::dispatch(tag, std::forward<Consumer>(consume));
-    }
 
   }
 }

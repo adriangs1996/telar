@@ -1,0 +1,170 @@
+import std;
+import telar.runtime.dispatch;
+import telar.testing;
+import telar.wire.vocabulary;
+import telar.wire.history;
+import telar.wire.runtime;
+
+namespace {
+
+  using telar::testing::check;
+
+  using namespace telar;
+  using namespace telar::runtime;
+
+  // A memory table the resource "panes" owns, a disk table the resource "history" owns.
+  struct Table {
+    static constexpr std::string_view owner = "panes";
+    static constexpr dispatch::Place place = dispatch::Place::memory;
+    int rows = 0;
+  };
+
+  struct Store {
+    static constexpr std::string_view owner = "history";
+    static constexpr dispatch::Place place = dispatch::Place::disk;
+    int entries = 0;
+  };
+
+  struct Typed {};
+
+  struct Exited {
+    int pane = 0;
+  };
+
+  struct PtyOutput {};
+  struct PipeOutput {};
+  struct PipeError {};
+
+  struct Search {
+    using Triggers = dispatch::Triggers<dispatch::OnRequest<dispatch::Control<QueryHistory>, WatchHistory>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::history;
+    using Access = dispatch::Access<dispatch::Writes<Store>>;
+  };
+
+  struct Read {
+    using Triggers = dispatch::Triggers<dispatch::OnReadable<PtyOutput>, dispatch::OnEvent<Typed>, dispatch::OnInterval<100>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::loop;
+    using Access = dispatch::Access<dispatch::Writes<Table>>;
+  };
+
+  struct Pipes {
+    using Triggers = dispatch::Triggers<dispatch::OnRequest<RuntimeStop>, dispatch::OnReadable<PipeOutput>, dispatch::OnReadable<PipeError>, dispatch::OnEvent<Exited>, dispatch::OnInterval<10>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::loop;
+    using Access = dispatch::Access<dispatch::Reads<Table>>;
+  };
+
+  struct Observe {
+    using Triggers = dispatch::Triggers<dispatch::OnEvent<Exited>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::loop;
+  };
+
+  using SearchEntry = dispatch::Entry<"history", Search>;
+  using ReadEntry = dispatch::Entry<"panes", Read>;
+  using PipesEntry = dispatch::Entry<"panes", Pipes>;
+  using ObserveEntry = dispatch::Entry<"agents", Observe>;
+
+  void testDeclarationsRead() {
+    static_assert(std::tuple_size_v<SearchEntry::Messages> == 2);
+    static_assert(std::tuple_size_v<PipesEntry::Sources> == 2);
+    static_assert(ReadEntry::interval == 100 && ObserveEntry::interval == 0);
+    static_assert(SearchEntry::resource == "history" && SearchEntry::thread == dispatch::Thread::history);
+  }
+
+  // Owner and place hold for the entries above; a writer that does not own its table, or a loop
+  // entry that borrows disk state, would not.
+  struct Stray {
+    using Triggers = dispatch::Triggers<dispatch::OnEvent<Typed>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::loop;
+    using Access = dispatch::Access<dispatch::Writes<Store>>;
+  };
+
+  void testChecks() {
+    static_assert(dispatch::detail::Checked<SearchEntry>::placed && dispatch::detail::Checked<SearchEntry>::owned);
+    static_assert(dispatch::detail::Checked<ReadEntry>::placed && dispatch::detail::Checked<PipesEntry>::owned);
+    static_assert(!dispatch::detail::Checked<dispatch::Entry<"panes", Stray>>::placed);
+    static_assert(!dispatch::detail::Checked<dispatch::Entry<"panes", Stray>>::owned);
+  }
+
+  void testRequests() {
+    using List = dispatch::EntryList<SearchEntry, PipesEntry>;
+    static_assert(!List::covers_every_request);
+    std::string_view entry;
+    std::string_view message;
+    const auto consume = [&]<typename Entry, typename Message> {
+      entry = Entry::resource;
+      message = clientTagName(MessageSchema<Message>::tag);
+    };
+
+    check(List::request(ClientTag::query_history, consume) && entry == "history" && message == clientTagName(ClientTag::query_history));
+    check(List::request(MessageSchema<RuntimeStop>::tag, consume) && entry == "panes");
+    check(!List::request(MessageSchema<QueryHistoryWorkspaces>::tag, consume));
+  }
+
+  void testSources() {
+    using List = dispatch::EntryList<ReadEntry, PipesEntry, ObserveEntry>;
+    static_assert(List::source_count == 3 && List::source_bits == 2);
+    static_assert(List::source<PtyOutput> == 0 && List::source<PipeOutput> == 1 && List::source<PipeError> == 2);
+
+    const auto token = List::token<PipeError>(41);
+    std::size_t seen = 0;
+    const auto consume = [&]<typename Entry, typename Source> {
+      seen = List::source<Source>;
+      check(std::same_as<Entry, PipesEntry>);
+    };
+
+    check(List::identity(token) == 41);
+    check(List::readable(token, consume) && seen == 2);
+  }
+
+  void testEvents() {
+    using List = dispatch::EntryList<ReadEntry, PipesEntry, ObserveEntry>;
+    static_assert(List::listeners<Exited> == 2 && List::listeners<Typed> == 1);
+    static_assert(List::nearest_interval == 10);
+
+    int heard = 0;
+
+    List::announce<Exited>([&]<typename Entry> {
+      heard += std::same_as<Entry, PipesEntry> ? 1 : 10;
+    });
+
+    check(heard == 11);
+    int beats = 0;
+
+    List::intervals([&]<typename Entry> {
+      beats += static_cast<int>(Entry::interval);
+    });
+
+    check(beats == 110);
+  }
+
+  // The composition lends each grant; the entry reaches only what it declared.
+  struct World {
+    Table table{};
+    Store store{};
+
+    template <typename Grant>
+    auto lend() noexcept {
+      if constexpr (std::same_as<Grant, dispatch::Writes<Table>> || std::same_as<Grant, dispatch::Reads<Table>>) {
+        return &table;
+      } else {
+        return &store;
+      }
+    }
+  };
+
+  void testAccess() {
+    World world;
+    const dispatch::Access<dispatch::Writes<Table>, dispatch::Reads<Store>> access{world};
+
+    access.write<Table>().rows = 3;
+    check(world.table.rows == 3 && access.read<Table>().rows == 3 && &access.read<Store>() == &world.store);
+  }
+
+  const telar::testing::Case case_declarations{"dispatch.declarations", testDeclarationsRead};
+  const telar::testing::Case case_checks{"dispatch.checks", testChecks};
+  const telar::testing::Case case_requests{"dispatch.requests", testRequests};
+  const telar::testing::Case case_sources{"dispatch.sources", testSources};
+  const telar::testing::Case case_events{"dispatch.events", testEvents};
+  const telar::testing::Case case_access{"dispatch.access", testAccess};
+
+}
