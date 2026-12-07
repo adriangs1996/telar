@@ -30,24 +30,6 @@ namespace telar::runtime::resources {
     sample();
   }
 
-  void History::recordAgentCommand(const ReportAgentCommand& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
-    TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{counters_.template operation<ReportAgentCommand>()});
-    if (database_) {
-      try {
-        database_.getMut().reportAgentCommand(request, context, reply);
-        return;
-      } catch (const RequestError& error) {
-        if (error.code() != FailureCode::internal) {
-          throw;
-        }
-      } catch (...) { // NOLINT(bugprone-empty-catch): any other failure is answered below as the history being unavailable
-      }
-    }
-
-    TELAR_DIAGNOSTIC(timing.fail());
-    replyHistoryFailure(request, reply, database_.hasValue());
-  }
-
   void History::record(const HistoryEvent& event) {
     sample();
     TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{&counters_.writes});

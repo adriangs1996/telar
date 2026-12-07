@@ -7,7 +7,6 @@ module telar.runtime.core.media_service;
 import telar.runtime.dispatch;
 import telar.runtime.dispatch.entry_table;
 import telar.runtime.host.stream_read_buffer;
-import telar.wire.agents;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.search.paths;
@@ -151,17 +150,19 @@ namespace telar::runtime {
   void BackgroundService::process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
     TELAR_TRACE("background_service.process");
     history_.sample();
-    const bool known = dispatch::Entries::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
+    const auto tag = static_cast<ClientTag>(payload.front());
+    const auto run = [&]<typename Entry, typename Message> {
       DecodeStorage storage{decode_.viewMut()};
 
       if constexpr (Entry::thread == dispatch::Thread::history) {
         history_.execute<Entry>(Codec::decode<Message>(payload, storage), reply, context);
-      } else if constexpr (std::same_as<Message, ReportAgentCommand>) {
-        history_.recordAgentCommand(Codec::decode<Message>(payload, storage), reply, context);
       } else {
         throw RequestError{FailureCode::invalid_request, "Unknown background request"};
       }
-    });
+    };
+
+    // A request the loop took first comes to the entry it passed it to.
+    const bool known = dispatch::Entries::passed(tag, run) || dispatch::Entries::request(tag, run);
     if (!known) {
       throw RequestError{FailureCode::invalid_request, "Unknown background request"};
     }

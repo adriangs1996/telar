@@ -9,7 +9,6 @@ import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.platform.primitives;
-import telar.wire.agents;
 import telar.wire.history;
 import telar.wire.vocabulary;
 
@@ -53,9 +52,6 @@ export namespace telar::runtime::resources {
       TELAR_DIAGNOSTIC(timing.fail());
       replyHistoryFailure(request, reply, database_.hasValue());
     }
-
-    // An agent's command, which the agents report and the history keeps.
-    void recordAgentCommand(const ReportAgentCommand& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
 
     // A pane's event, which the writer keeps.
     void record(const HistoryEvent& event);

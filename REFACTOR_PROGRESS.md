@@ -39,7 +39,7 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
       Las entradas montan la `ReviewRequest` y la pasan con `Passes<ReviewRequest>`, que hoy presta
       el Runtime (`askReview`: worktrees, agents, evidencias). La orquestación sale con agents y
       workspaces, porque llama a los dos (`startReviewer` abre un pane en un workspace)
-- [ ] agents ReportAgentCommand (hoy `History::recordAgentCommand` desde el adaptador)
+- [ ] agents ReportAgentCommand: la parte de history es `history/record_agent_command` (`OnPassed`, hilo de history; `BackgroundService::process` busca primero las pasadas). Queda el paso del loop (validar el pane del agente), con agents/report
 - [x] editor configure (NvimConfiguration), opción A. Comprobado: el arranque de Neovim no pasaba
       por el worker (CreateNvimPane provisionaba y lanzaba en el loop). Ahora pasa:
       - `editor/configure` (workers) escribe la configuración.

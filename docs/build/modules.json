@@ -1038,6 +1038,7 @@
     "src/runtime/resources/history/query_stats/query_stats.cppm": "telar.runtime.resources.history.query_stats",
     "src/runtime/resources/history/query_workspaces/query_workspaces.cppm": "telar.runtime.resources.history.query_workspaces",
     "src/runtime/resources/history/read_output/read_output.cppm": "telar.runtime.resources.history.read_output",
+    "src/runtime/resources/history/record_agent_command/record_agent_command.cppm": "telar.runtime.resources.history.record_agent_command",
     "src/runtime/resources/history/rewrite/rewrite.cppm": "telar.runtime.resources.history.rewrite",
     "src/runtime/resources/history/watch/watch.cppm": "telar.runtime.resources.history.watch",
     "src/runtime/resources/limits/limits.cppm": "telar.runtime.resources.limits",
