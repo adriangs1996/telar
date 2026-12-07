@@ -431,11 +431,12 @@ def check_resource_names(files, roots, read, mode='error'):
 def check_common_ancestor(interfaces, sources, rule, generated):
     """Rule 11: in a folder of `ancestor_rule.folders` a module lives in the deepest folder that
     holds every unit that imports it, tests and tools aside: one entry's module inside the entry,
-    one resource's in the resource, several resources' above them. A unit of a resource imports of
-    another resource only its public interface, resources/<r>/<r>.cppm; a module nobody imports is
-    dead. A generated module does not place what it imports: the entry table reaches every entry's
-    declaration, which lives in its entry. `ancestor_rule.mode` is warn while the runtime is moving
-    into resources, error after."""
+    one resource's in the resource, several resources' above them: resources/ holds resources
+    alone, so what several share lives in state/ or a folder of its own. A unit of a resource
+    imports of another resource only its public interface, resources/<r>/<r>.cppm; a module nobody
+    imports is dead. A generated module lives where its generator puts it and does not place what
+    it imports: the entry table reaches every entry's declaration, which lives in its entry.
+    `ancestor_rule.mode` is warn while the runtime is moving into resources, error after."""
     folders = tuple(rule.get('folders', ()))
     if not folders:
         return 'no ancestor rule'
@@ -458,12 +459,14 @@ def check_common_ancestor(interfaces, sources, rule, generated):
         if not str(folder).startswith(folders) or UNBUILT_FOLDER_RE.search('/' + str(folder) + '/'):
             continue
         found = importers.get(name, set())
-        if not found and any(name in dependencies for dependencies in generated.values()):
+        if name in generated or (not found and any(name in dependencies for dependencies in generated.values())):
             continue
         if not found:
             problems.append(f'{name} has no importer outside tests and tools; delete it or use it')
             continue
         common = PurePosixPath(os.path.commonpath([str(place) for place in found]))
+        if str(common) + '/' in resources:
+            common = common.parent
         if not (str(common) + '/').startswith(str(folder) + '/') and not str(folder).startswith(str(common) + '/'):
             target = common / folder.name
             relative = lambda place: str(place)[len('src/runtime/'):]

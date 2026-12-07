@@ -675,6 +675,23 @@ class CommonAncestor(unittest.TestCase):
                                                   'which holds all its importers: tools/move-cpp-domain.py runtime host/probe=resources/panes/open/probe'):
             self.check(sources, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.agents.list'}})
 
+    def test_what_several_resources_import_lives_above_resources(self):
+        sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n',
+                   'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n',
+                  }
+
+        self.assertEqual(self.check(sources, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.agents.list', 'telar.runtime.resources.panes.open'}}),
+                         '0 modules against the common ancestor')
+
+    def test_a_generated_module_lives_where_its_generator_puts_it(self):
+        interfaces = dict(self.INTERFACES, **{'src/runtime/dispatch/entry_table/entry_table.cppm': 'telar.runtime.dispatch.entry_table'})
+        sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n',
+                   'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.host.probe;\n',
+                   'src/runtime/server/server/server.cpp': 'import telar.runtime.dispatch.entry_table;\n'}
+
+        self.assertEqual(checker.check_common_ancestor(interfaces, sources, self.RULE, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.panes.open', 'telar.runtime.resources.agents.list'}}),
+                         '0 modules against the common ancestor')
+
     def test_a_resource_imports_another_only_through_its_interface(self):
         sources = {'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\n',
                    'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n'}
