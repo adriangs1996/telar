@@ -133,7 +133,7 @@ export {
     template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
     class AgentService {
     public:
-      using Panes = PaneService<Poller, History>;
+      using Panes = resources::panes::Processes<Poller, History>;
 
       explicit AgentService(ConcurrentMemory& memory);
 
@@ -360,7 +360,7 @@ export {
     template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
     class WorkspaceService {
     public:
-      using Panes = PaneService<Poller, History>;
+      using Panes = resources::panes::Processes<Poller, History>;
 
       explicit WorkspaceService(ConcurrentMemory& memory);
 
@@ -528,7 +528,7 @@ export {
     class WorktreeService {
     public:
       using Workspaces = WorkspaceService<Poller, History>;
-      using Panes = PaneService<Poller, History>;
+      using Panes = resources::panes::Processes<Poller, History>;
 
       explicit WorktreeService(ConcurrentMemory& memory);
 
@@ -597,7 +597,7 @@ export {
       requires BackgroundExecutor<Background, ConcurrentMemory>
     class Runtime {
       using Agents = AgentService<Poller, Background>;
-      using Panes = PaneService<Poller, Background>;
+      using Panes = resources::panes::Processes<Poller, Background>;
       using Workspaces = WorkspaceService<Poller, Background>;
       using Worktrees = WorktreeService<Poller, Background>;
       using Control = resources::Clients;

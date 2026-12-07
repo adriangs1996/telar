@@ -155,7 +155,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/client-delivery.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/client-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientLayouts layouts{memory};
       Agents agents;
@@ -252,7 +252,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/shell-delivery.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/shell-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
@@ -285,7 +285,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/facts-delivery.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/facts-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
@@ -403,7 +403,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/scrollback-delivery.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/scrollback-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
@@ -458,7 +458,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/document-delivery.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/document-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
@@ -595,7 +595,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/attachment-delivery.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/attachment-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
@@ -715,7 +715,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/sync-delivery.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/sync-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
@@ -754,7 +754,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/notice-delivery.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/notice-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer owner{memory, model, clients, ClientRole::interactive};
       ClientPeer observer{memory, model, clients, ClientRole::interactive};

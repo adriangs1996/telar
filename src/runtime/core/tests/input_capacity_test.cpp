@@ -81,7 +81,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/input-capacity.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/input-capacity.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer control{memory, model, clients, ClientRole::control};
@@ -171,7 +171,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/input-capacity.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/input-capacity.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer outsider{memory, model, clients, ClientRole::interactive};

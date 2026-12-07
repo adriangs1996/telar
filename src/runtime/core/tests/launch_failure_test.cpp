@@ -140,7 +140,7 @@ namespace {
       FailingPoller poller{memory, model};
       RequestWorker worker{memory, service};
       QueuedHistory history{worker};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/launch-failure.sock"}, history};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/launch-failure.sock"}, history};
       constexpr TabLocation location{.workspace = {.id = 7}, .tab_id = 11};
       constexpr TerminalSize size{80, 24, 0, 0};
       constexpr ds::Array<std::string_view, 1> arguments{"/bin/cat"};

@@ -327,7 +327,7 @@ export {
       panes.flushInput(pane);
     };
 
-    // Kept whole: generic over the pane launcher, PaneService in telar.runtime.core, which imports this module.
+    // Kept whole: generic over the pane launcher, resources::panes::Processes in telar.runtime.core, which imports this module.
     template <PaneLauncher Panes>
     class [[tbc::generic]] Restore {
     public:

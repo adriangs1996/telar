@@ -7,7 +7,7 @@ module telar.runtime.resources.panes.processes;
 import std;
 import telar.platform.error;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::panes {
 
   std::string_view launchFailureCause(const std::exception& error) noexcept {
     if (dynamic_cast<const std::bad_alloc*>(&error) != nullptr) {

@@ -1647,7 +1647,7 @@ namespace telar::runtime {
       launch.cwd = ownDirectory(fallback, require(model.workspaces, location.workspace).path);
     }
 
-    const PanePlacement placement{.owner_colors = &client.colors, .bare_prompt = client.bare_prompt, .location = location, .size = size};
+    const resources::panes::Placement placement{.owner_colors = &client.colors, .bare_prompt = client.bare_prompt, .location = location, .size = size};
     const auto pane = kind == PaneKind::nvim ? panes.launchEditor(model, placement, launch).core.id : panes.launch(model, placement, launch).core.id;
 
     try {
@@ -1846,7 +1846,7 @@ namespace telar::runtime {
         attachments_(options.attachments),
         admissions_(poller_, limits_),
         client_layouts_(memory),
-        panes_(memory, poller_, limits_, PaneLaunchOptions{.socket = options.socket, .proxy = proxy, .control_policy = options.control_policy, .shell_integration = options.shell_integration, .ssh_integration = options.ssh_integration, .ssh_control = options.ssh_control, .agent_plans = options.agent_plans}, background),
+        panes_(memory, poller_, limits_, resources::panes::LaunchOptions{.socket = options.socket, .proxy = proxy, .control_policy = options.control_policy, .shell_integration = options.shell_integration, .ssh_integration = options.ssh_integration, .ssh_control = options.ssh_control, .agent_plans = options.agent_plans}, background),
         workspaces_(memory),
         worktree_launches_(memory),
         worktrees_(limits_),

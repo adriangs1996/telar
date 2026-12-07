@@ -163,7 +163,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-notifications.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-notifications.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -195,7 +195,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-notification-transitions.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-notification-transitions.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
       ClientPeer second{memory, model, clients, ClientRole::interactive};
@@ -301,7 +301,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-interrupted-writes.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-interrupted-writes.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -416,7 +416,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-desktop.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-desktop.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
       ClientPeer second{memory, model, clients, ClientRole::interactive};

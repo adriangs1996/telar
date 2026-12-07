@@ -160,7 +160,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientLayouts layouts{memory};
     TestProcessInspector inspector;
@@ -294,7 +294,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-credentials-test.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-credentials-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientLayouts layouts{memory};
     TestProcessInspector inspector;
@@ -464,7 +464,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-description-test.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-description-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientLayouts layouts{memory};
     AgentService<decltype(poller)> agents{memory};
@@ -563,7 +563,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     TestProcessInspector inspector;
     AgentService<decltype(poller)> agents{memory};

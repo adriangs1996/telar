@@ -93,7 +93,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer outsider{memory, model, clients, ClientRole::interactive};
@@ -174,7 +174,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer spectator{memory, model, clients, ClientRole::interactive};
@@ -228,7 +228,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer spectator{memory, model, clients, ClientRole::interactive};
@@ -268,7 +268,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
 
@@ -303,7 +303,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     const Launch launch{.cwd = "/", .arguments = arguments};
@@ -339,7 +339,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
+    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer window{memory, model, clients, ClientRole::interactive};
     const Launch launch{.cwd = "/", .arguments = arguments};

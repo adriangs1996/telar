@@ -751,7 +751,7 @@ namespace {
         Clients clients{memory};
         resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
-        PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-resize-failure.sock"}};
+        resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-resize-failure.sock"}};
         MediaService<decltype(poller), decltype(limits)> service{poller, limits};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
         const Launch launch{.cwd = "/tmp", .arguments = arguments};
@@ -798,7 +798,7 @@ namespace {
         Clients clients{memory};
         resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
-        PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-semantic-failure.sock"}};
+        resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-semantic-failure.sock"}};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
         const Launch launch{.cwd = "/tmp", .arguments = arguments};
         const TabLocation location{.workspace = {.id = 7}, .tab_id = 1};

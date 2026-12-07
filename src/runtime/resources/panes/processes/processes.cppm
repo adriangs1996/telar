@@ -48,7 +48,7 @@ namespace telar::runtime {
 
 // Interface: runtime/launch_failure_cause.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::panes {
 
     std::string_view launchFailureCause(const std::exception& error) noexcept;
 
@@ -57,9 +57,9 @@ export {
 
 // Interface: runtime/pane_launch_options.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::panes {
 
-    struct PaneLaunchOptions {
+    struct LaunchOptions {
       std::string_view socket;
       ProxyClientConfiguration proxy;
       control::Policy control_policy{};
@@ -79,10 +79,10 @@ export {
 
 // Interface: runtime/pane_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::panes {
 
     // Generic over the pane type of its caller; an empty observer importers inline away.
-    struct IgnorePaneInput {
+    struct IgnoreInput {
       template <typename PaneType>
       [[tbc::generic]] inline void operator()(const PaneType& /*pane*/, std::span<const Byte> /*bytes*/) const noexcept {}
     };
@@ -99,7 +99,7 @@ export {
 
     // Where a pane launches, and how its terminal and shell start. `bare_prompt`: the client it is
     // for draws telar's editor, so its shell prints no prompt.
-    struct PanePlacement {
+    struct Placement {
       const ConfigureTerminalColors* owner_colors = nullptr;
       bool bare_prompt = false;
       TabLocation location;
@@ -115,10 +115,10 @@ export {
     // Kept whole: tests instantiate it with their own fake Poller and History (launch_failure_test's
     // FailingPoller and QueuedHistory).
     template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
-    class [[tbc::generic]] PaneService {
+    class [[tbc::generic]] Processes {
     public:
       // The panes it launches keep the allocator, and the service keeps what it is given, all in region `a`.
-      inline explicit PaneService(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits, tbc::val_a<PaneLaunchOptions> options, tbc::mut_a<History> history = discarded_history) // NOLINT(performance-unnecessary-value-param): taken by value, the label says the views the options hold live in region `a`; a reference would demand it of the options themselves
+      inline explicit Processes(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits, tbc::val_a<LaunchOptions> options, tbc::mut_a<History> history = discarded_history) // NOLINT(performance-unnecessary-value-param): taken by value, the label says the views the options hold live in region `a`; a reference would demand it of the options themselves
           : memory_(memory),
             poller_(poller),
             limits_(limits),
@@ -160,7 +160,7 @@ export {
       }
 
       // A new pane in a tab, in the colors of the workspace's geometry owner when there is one.
-      inline tbc::val_a<PaneRef<TerminalBody>> launch(tbc::mut_a<RuntimeModel> model, const PanePlacement& placement, const Launch& launch) {
+      inline tbc::val_a<PaneRef<TerminalBody>> launch(tbc::mut_a<RuntimeModel> model, const Placement& placement, const Launch& launch) {
         const auto identity = allocateIdentity(model);
 
         if (launch.environment_mode != EnvironmentMode::inherit_runtime || !launch.environment.empty()) {
@@ -172,13 +172,13 @@ export {
         return launchPrepared(model, placement, command, identity);
       }
 
-      inline tbc::val_a<PaneRef<TerminalBody>> launch(tbc::mut_a<RuntimeModel> model, const PanePlacement& placement, Command<ConcurrentMemory>& command, std::uint64_t restored_identity = 0) {
+      inline tbc::val_a<PaneRef<TerminalBody>> launch(tbc::mut_a<RuntimeModel> model, const Placement& placement, Command<ConcurrentMemory>& command, std::uint64_t restored_identity = 0) {
         return launchPrepared(model, placement, command, allocateIdentity(model, restored_identity));
       }
 
       // A new editor pane in a tab: `launch` starts a Neovim with --embed, which the pane is the
       // only UI of. Its output, its errors and its input are three descriptors of one pane.
-      inline tbc::val_a<PaneRef<NvimBody>> launchEditor(tbc::mut_a<RuntimeModel> model, const PanePlacement& placement, const Launch& launch, std::uint64_t restored_identity = 0) {
+      inline tbc::val_a<PaneRef<NvimBody>> launchEditor(tbc::mut_a<RuntimeModel> model, const Placement& placement, const Launch& launch, std::uint64_t restored_identity = 0) {
         const auto identity = allocateIdentity(model, restored_identity);
         // Its plugins and its state are kept apart from the user's own Neovim, and from telar's
         // files, whether it starts now or comes back with a session.
@@ -231,7 +231,7 @@ export {
 
       // A new explorer pane in a tab, with the windows `layout` gives it. It starts no program
       // and watches no descriptor.
-      inline tbc::val_a<PaneRef<ExplorerBody>> launchExplorer(tbc::mut_a<RuntimeModel> model, const PanePlacement& placement, std::string_view directory, std::uint64_t restored_identity = 0) {
+      inline tbc::val_a<PaneRef<ExplorerBody>> launchExplorer(tbc::mut_a<RuntimeModel> model, const Placement& placement, std::string_view directory, std::uint64_t restored_identity = 0) {
         const auto identity = allocateIdentity(model, restored_identity);
         auto pane = ds::makeBox<Pane>(memory_, memory_, identity.id, placement.location, Pane::Explorer{.directory = directory, .size = placement.size});
 
@@ -534,7 +534,7 @@ export {
       // An explorer holds nothing outside its pane.
       inline void release(PaneRef<ExplorerBody> /*removed*/) noexcept {}
 
-      template <typename Observer = IgnorePaneInput>
+      template <typename Observer = IgnoreInput>
       inline void input(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const PaneInput& request, const Observer& observe = {}) {
         if (const auto* client = clients.find(client_id); client == nullptr || client->attachment(request.pane_id) == nullptr) {
           return;
@@ -781,7 +781,7 @@ export {
       // A command a client runs at the prompt of a pane it shows, a PaneCommand or a
       // RunPaneCommand. Its text is recorded for the command's history, then typed as a prompt
       // sent with sendText is. What became of it, for a RunPaneCommand's answer.
-      template <typename Command, typename Observer = IgnorePaneInput>
+      template <typename Command, typename Observer = IgnoreInput>
       inline CommandAdmission command(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const Command& request, const Observer& observe = {}) {
         if (const auto* client = clients.find(client_id); client == nullptr || client->attachment(request.pane_id) == nullptr) {
           return CommandAdmission::not_shown;
@@ -823,7 +823,7 @@ export {
 
       // A command the client answers for: RequestCompleted once typed, RequestFailed when it was
       // not, so the editor keeps a command the pane refused instead of losing it.
-      template <typename Observer = IgnorePaneInput>
+      template <typename Observer = IgnoreInput>
       inline void runCommand(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const RunPaneCommand& request, const Observer& observe = {}) {
         switch (command(model, clients, client_id, request, observe)) {
         case CommandAdmission::typed:
@@ -839,7 +839,7 @@ export {
         }
       }
 
-      template <typename Observer = IgnorePaneInput>
+      template <typename Observer = IgnoreInput>
       inline void sendText(PaneStore& panes, ClientSession& client, const SendPaneText& request, std::string_view prefix = {}, const Observer& observe = {}) {
         auto pane = requireTerminalGeneration(panes, request.pane_id, request.pane_generation);
         if (pane.core.output_closed) {
@@ -1062,7 +1062,7 @@ export {
       }
 
       // Tells a pane's program which pane it runs in and how to reach this runtime.
-      inline void identify(Command<ConcurrentMemory>& command, const RuntimeModel& model, const PanePlacement& placement, PaneKey identity) const {
+      inline void identify(Command<ConcurrentMemory>& command, const RuntimeModel& model, const Placement& placement, PaneKey identity) const {
         constexpr std::size_t identity_text_bytes = 32;
         const auto set_identity = [&](std::string_view name, std::uint64_t value) {
           ds::Array<char, identity_text_bytes> text{};
@@ -1081,7 +1081,7 @@ export {
         }
       }
 
-      inline tbc::val_a<PaneRef<TerminalBody>> launchPrepared(tbc::mut_a<RuntimeModel> model, const PanePlacement& placement, Command<ConcurrentMemory>& command, PaneKey identity) {
+      inline tbc::val_a<PaneRef<TerminalBody>> launchPrepared(tbc::mut_a<RuntimeModel> model, const Placement& placement, Command<ConcurrentMemory>& command, PaneKey identity) {
         identify(command, model, placement, identity);
         // Claude Code keeps its task list tools off for its newest models, and its card's plan comes
         // only from them. A value the user set stays.

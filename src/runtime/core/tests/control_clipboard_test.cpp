@@ -553,7 +553,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
       ClientPeer second{memory, model, clients, ClientRole::interactive};
@@ -676,7 +676,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-close.sock"}};
+      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-close.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -732,7 +732,7 @@ namespace {
           Clients clients{memory};
           resources::Limits limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
-          PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-reset.sock"}};
+          resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-reset.sock"}};
           WorkspaceService<decltype(poller)> workspaces{memory};
           ClientPeer client{memory, model, clients, ClientRole::interactive};
           const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -853,7 +853,7 @@ namespace {
         Clients clients{memory};
         resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
-        PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-pressure.sock"}};
+        resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-pressure.sock"}};
         WorkspaceService<decltype(poller)> workspaces{memory};
         ClientPeer client{memory, model, clients, ClientRole::interactive};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -963,7 +963,7 @@ namespace {
           Clients clients{memory};
           resources::Limits limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
-          PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-capability.sock"}};
+          resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-capability.sock"}};
           WorkspaceService<decltype(poller)> workspaces{memory};
           ClientPeer client{memory, model, clients, ClientRole::interactive};
           const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -1084,7 +1084,7 @@ namespace {
         Clients clients{memory};
         resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
-        PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-failure.sock"}};
+        resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-failure.sock"}};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
         const Launch launch{.cwd = "/tmp", .arguments = arguments};
         const TabLocation location{.workspace = {.id = 7}, .tab_id = 1};

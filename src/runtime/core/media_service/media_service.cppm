@@ -385,7 +385,7 @@ export {
     template <EventLoop Poller, typename Limits, HistoryEventSink History = DiscardedHistory>
     class MediaService {
       using Processor = MediaProcessor;
-      using Panes = PaneService<Poller, History>;
+      using Panes = resources::panes::Processes<Poller, History>;
 
     public:
       explicit MediaService(Poller& poller, Limits& limits);
