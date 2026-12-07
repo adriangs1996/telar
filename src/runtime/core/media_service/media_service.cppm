@@ -44,6 +44,7 @@ import telar.config.runtime;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.terminal.graphics.pane_media;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.host.event_loop;
 import telar.runtime.host.signals;
 import telar.runtime.terminal.graphics_storage;

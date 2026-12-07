@@ -26,6 +26,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.platform.process;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.process_probe;
 import telar.base.ds;

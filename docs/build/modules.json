@@ -929,9 +929,6 @@
     "src/runtime/core/execution_service/execution_service-execution.cppm": "telar.runtime.core.execution_service:execution",
     "src/runtime/core/execution_service/execution_service.cppm": "telar.runtime.core.execution_service",
     "src/runtime/core/media_service/media_service.cppm": "telar.runtime.core.media_service",
-    "src/runtime/state/memory/client_layouts/client_layouts-launch_record.cppm": "telar.runtime.state.memory.client_layouts:launch_record",
-    "src/runtime/state/memory/client_layouts/client_layouts.cppm": "telar.runtime.state.memory.client_layouts",
-    "src/runtime/state/memory/slot_store/slot_store.cppm": "telar.runtime.state.memory.slot_store",
     "src/runtime/core/persistence/session_store/session_store.cppm": "telar.runtime.core.persistence.session_store",
     "src/runtime/core/runtime/runtime.cppm": "telar.runtime.core.runtime",
     "src/runtime/core/runtime_telemetry/runtime_telemetry.cppm": "telar.runtime.core.runtime_telemetry",
@@ -1072,6 +1069,10 @@
     "src/runtime/server/server/server-tap.cppm": "telar.runtime.server.server:tap",
     "src/runtime/server/server/server.cppm": "telar.runtime.server.server",
     "src/runtime/sqlite/sqlite.cppm": "telar.runtime.sqlite",
+    "src/runtime/state/memory/client_layouts/client_layouts-launch_record.cppm": "telar.runtime.state.memory.client_layouts:launch_record",
+    "src/runtime/state/memory/client_layouts/client_layouts.cppm": "telar.runtime.state.memory.client_layouts",
+    "src/runtime/state/memory/clients/clients.cppm": "telar.runtime.state.memory.clients",
+    "src/runtime/state/memory/slot_store/slot_store.cppm": "telar.runtime.state.memory.slot_store",
     "src/runtime/suggestions/engine/engine.cppm": "telar.runtime.suggestions.engine",
     "src/runtime/terminal/command_capture/tracker/tracker.cppm": "telar.runtime.terminal.command_capture.tracker",
     "src/runtime/terminal/control/checksum/checksum.cppm": "telar.runtime.terminal.control.checksum",
@@ -1710,6 +1711,7 @@
     ],
     "src/runtime/state": [
       "telar.runtime.state.memory.client_layouts",
+      "telar.runtime.state.memory.clients",
       "telar.runtime.state.memory.slot_store"
     ],
     "src/runtime/suggestions": [

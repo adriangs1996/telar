@@ -53,6 +53,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.wire.clipboard;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.base.ds;
 import telar.platform.primitives;

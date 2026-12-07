@@ -42,6 +42,7 @@ import telar.platform.process;
 import telar.runtime.agents.snapshot;
 import telar.runtime.history.event;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.host.process_probe;
 import telar.runtime.state.memory.slot_store;
 import telar.base.ds;

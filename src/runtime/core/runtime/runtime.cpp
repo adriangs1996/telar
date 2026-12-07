@@ -777,7 +777,7 @@ namespace telar::runtime {
       return pane;
     }
 
-    if (!client.verifiedFor(pane)) {
+    if (!verifiedFor(client, pane)) {
       throw RequestError{FailureCode::foreign_process, "The report does not come from this pane's agent"};
     }
 
@@ -1761,7 +1761,7 @@ namespace telar::runtime {
     Workspaces::require(model.workspaces, WorkspaceLocation{.id = request.source});
     if (request.created_by) {
       const auto* pane = findPane(model.panes, {.id = *request.created_by, .generation = client.verified_generation});
-      if (pane == nullptr || pane->exit_status || !client.verifiedFor(*pane)) {
+      if (pane == nullptr || pane->exit_status || !verifiedFor(client, *pane)) {
         throw RequestError{FailureCode::foreign_process, "Only a process inside the pane may register for it"};
       }
     }

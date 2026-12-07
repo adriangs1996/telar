@@ -50,6 +50,7 @@ import telar.runtime.terminal.control;
 import telar.testing;
 import telar.wire.clipboard;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;

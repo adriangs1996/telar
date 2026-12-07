@@ -7,6 +7,7 @@ import std;
 import telar.tbc;
 
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 
 import telar.runtime.workspaces.editors.remote_editor;
 import telar.runtime.paths.text_search;

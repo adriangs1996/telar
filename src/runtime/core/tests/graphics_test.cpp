@@ -32,6 +32,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.terminal.graphics.pane_media;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.terminal.graphics_storage;
 import telar.runtime.transport.connection;

@@ -58,6 +58,7 @@ import telar.wire.worktrees;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.host.process_probe;
 import telar.runtime.terminal.text_reader;
 import telar.runtime.agents.screen_inference;

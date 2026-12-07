@@ -60,6 +60,7 @@ import telar.runtime.history.event;
 import telar.runtime.resources.history.database;
 import telar.runtime.sqlite;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.host.event_loop;
 import telar.base.ds;
 

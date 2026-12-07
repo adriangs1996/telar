@@ -50,6 +50,7 @@ import telar.render.document;
 import telar.runtime.terminal.control;
 import telar.runtime.core.tests.client_peer;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.core.delivery.client_delivery;
 import telar.runtime.core.runtime;
 import telar.runtime.terminal.graphics.synchronizer;

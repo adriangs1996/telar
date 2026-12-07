@@ -13,6 +13,7 @@ import std;
 import telar.runtime.core.tests.client_peer;
 import telar.runtime.core.attachment_staging;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.testing;
 import telar.testing.test_memory;

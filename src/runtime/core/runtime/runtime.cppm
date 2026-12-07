@@ -11,6 +11,7 @@ import telar.tbc;
 import telar.runtime.agents.screen_inference;
 import telar.runtime.agents.snapshot;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.host.process_probe;
 import telar.runtime.core.media_service;
 import telar.runtime.core.execution_service;

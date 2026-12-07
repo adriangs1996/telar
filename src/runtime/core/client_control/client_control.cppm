@@ -10,6 +10,7 @@ import telar.runtime.agents.snapshot;
 import telar.runtime.workers.request_worker;
 
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 
 import telar.runtime.host.process_probe;
 

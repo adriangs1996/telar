@@ -8,6 +8,7 @@ import telar.ghostty.vt;
 import telar.tbc;
 
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.base.diagnostics;
 
 import telar.runtime.host.event_loop;

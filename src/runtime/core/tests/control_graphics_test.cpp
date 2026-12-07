@@ -60,6 +60,7 @@ import telar.wire.vocabulary;
 import telar.runtime.terminal.graphics.file_input;
 import telar.runtime.terminal.graphics.pane_media;
 import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.clients;
 import telar.runtime.host.event_loop;
 import telar.runtime.terminal.ghostty;
 import telar.base.ds;
