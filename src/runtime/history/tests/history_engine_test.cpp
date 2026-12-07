@@ -10,6 +10,7 @@ import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.runtime.history.event;
 import telar.runtime.history.store;
+import telar.runtime.sqlite;
 import telar.runtime.transport.connection;
 import telar.wire.history;
 import telar.wire.runtime;

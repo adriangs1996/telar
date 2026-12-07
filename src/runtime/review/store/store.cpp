@@ -3,7 +3,7 @@ module telar.runtime.review.store;
 import std;
 import telar.base.ds;
 import telar.base.memory.allocators;
-import telar.runtime.history.store;
+import telar.runtime.sqlite;
 import telar.wire.review;
 
 namespace telar::runtime {

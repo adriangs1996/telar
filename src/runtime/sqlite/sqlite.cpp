@@ -1,4 +1,4 @@
-module telar.runtime.history.store;
+module telar.runtime.sqlite;
 
 import std;
 import telar.tbc;
@@ -10,6 +10,7 @@ import telar.platform.error;
 import telar.platform.fs;
 import telar.wire.vocabulary;
 import telar.platform.primitives;
+import telar.base.memory.allocators;
 import telar.base.ds;
 
 namespace telar::runtime {

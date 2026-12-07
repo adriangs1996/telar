@@ -5,7 +5,7 @@ telar_add_domain(runtime review
     service/service.cpp
     store/store.cpp
     worker/worker.cpp
-  DEPS history workers telar::lua)
+  DEPS sqlite workers telar::lua)
 
 if(BUILD_TESTING)
   telar_add_domain_tests(review LINK telar::base telar::platform telar::wire telar::render

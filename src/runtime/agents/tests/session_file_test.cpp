@@ -18,7 +18,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.agents.snapshot;
 import telar.wire.vocabulary;
-import telar.runtime.history.store;
+import telar.runtime.sqlite;
 import telar.base.ds;
 
 namespace {

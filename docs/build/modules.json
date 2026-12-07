@@ -142,6 +142,7 @@
       "server/config",
       "suggestions",
       "host",
+      "sqlite",
       "workers",
       "terminal/shell_integration",
       "terminal/shell_completion",
@@ -1069,6 +1070,7 @@
     "src/runtime/server/config/loader/loader.cppm": "telar.runtime.server.config.loader",
     "src/runtime/server/server/server-tap.cppm": "telar.runtime.server.server:tap",
     "src/runtime/server/server/server.cppm": "telar.runtime.server.server",
+    "src/runtime/sqlite/sqlite.cppm": "telar.runtime.sqlite",
     "src/runtime/suggestions/engine/engine.cppm": "telar.runtime.suggestions.engine",
     "src/runtime/terminal/command_capture/tracker/tracker.cppm": "telar.runtime.terminal.command_capture.tracker",
     "src/runtime/terminal/control/checksum/checksum.cppm": "telar.runtime.terminal.control.checksum",
@@ -1700,6 +1702,9 @@
     ],
     "src/runtime/server": [
       "telar.runtime.server.server"
+    ],
+    "src/runtime/sqlite": [
+      "telar.runtime.sqlite"
     ],
     "src/runtime/suggestions": [
       "telar.runtime.suggestions.engine"

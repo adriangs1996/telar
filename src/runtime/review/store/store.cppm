@@ -6,7 +6,7 @@ import std;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.tbc;
-import telar.runtime.history.store;
+import telar.runtime.sqlite;
 import telar.wire.review;
 
 export namespace telar::runtime {
