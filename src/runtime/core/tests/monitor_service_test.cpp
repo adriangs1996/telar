@@ -12,7 +12,6 @@ import telar.base.memory.allocators;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.core.tests.client_peer;
-import telar.runtime.core.client_control;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
@@ -23,6 +22,7 @@ import telar.wire.monitor;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 import telar.base.ds;
+import telar.runtime.resources.monitor;
 
 namespace telar::runtime {
   using namespace state::memory;

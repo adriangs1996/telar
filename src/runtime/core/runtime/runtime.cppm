@@ -82,6 +82,7 @@ import telar.runtime.traffic.tap.protocol;
 import telar.runtime.workspaces.git_probe;
 import telar.base.ds;
 import telar.runtime.resources.limits;
+import telar.runtime.resources.monitor;
 
 namespace telar::runtime {
   using namespace state::memory;

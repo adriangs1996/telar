@@ -1029,6 +1029,7 @@
     "src/runtime/resources/limits/query/query.cppm": "telar.runtime.resources.limits.query",
     "src/runtime/resources/limits/report/report.cppm": "telar.runtime.resources.limits.report",
     "src/runtime/resources/monitor/control_process/control_process.cppm": "telar.runtime.resources.monitor.control_process",
+    "src/runtime/resources/monitor/monitor.cppm": "telar.runtime.resources.monitor",
     "src/runtime/resources/monitor/query/query.cppm": "telar.runtime.resources.monitor.query",
     "src/runtime/resources/panes/configure_shell_prompt/configure_shell_prompt.cppm": "telar.runtime.resources.panes.configure_shell_prompt",
     "src/runtime/resources/panes/configure_terminal/configure_terminal.cppm": "telar.runtime.resources.panes.configure_terminal",
@@ -1703,7 +1704,8 @@
     "src/runtime/resources": [
       "telar.runtime.resources.clients",
       "telar.runtime.resources.history",
-      "telar.runtime.resources.limits"
+      "telar.runtime.resources.limits",
+      "telar.runtime.resources.monitor"
     ],
     "src/runtime/review": [
       "telar.runtime.review.service",
