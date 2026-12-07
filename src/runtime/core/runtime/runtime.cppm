@@ -41,14 +41,12 @@ import telar.wire.clipboard;
 import telar.wire.editor;
 import telar.wire.execution;
 import telar.wire.files;
-import telar.wire.layout;
 import telar.wire.monitor;
 import telar.wire.nvim;
 import telar.runtime.host.process_table;
 import telar.wire.pane_io;
 import telar.wire.review;
 import telar.wire.runtime;
-import telar.wire.worktrees;
 import telar.runtime.resources.review.sessions;
 import telar.runtime.resources.review.worker;
 import telar.platform.primitives;
@@ -182,40 +180,6 @@ export {
   }
 }
 
-// Interface: runtime/worktree_service.cppm
-export {
-  namespace telar::runtime {
-
-    template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
-    class WorktreeService {
-    public:
-      using Workspaces = resources::Workspaces;
-      using Panes = resources::Panes<Poller, History>;
-
-      explicit WorktreeService(ConcurrentMemory& memory);
-
-      // The services a worktree's launch opens its workspace and pane with.
-      struct LaunchServices {
-        Workspaces& workspaces;
-        Panes& panes;
-      };
-
-      void launch(RuntimeModel& model, LaunchServices services, Clients& clients, std::uint64_t client_id, const LaunchWorktree& request);
-
-      static void forget(RuntimeModel& model, Workspaces& workspaces, Clients& clients, std::uint64_t client_id, const ForgetWorktree& request);
-
-    private:
-      static Worktree& require(Worktrees& worktrees, std::uint64_t identity);
-
-      ConcurrentMemory& memory_;
-    };
-
-    extern template class WorktreeService<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;
-    extern template class WorktreeService<NativeEventLoop<ConcurrentMemory>, DiscardedHistory>;
-
-  }
-}
-
 // Interface: runtime/background_executor.cppm
 export {
   namespace telar::runtime {
@@ -261,7 +225,6 @@ export {
       using Agents = resources::Agents;
       using Panes = resources::Panes<Poller, Background>;
       using Workspaces = resources::Workspaces;
-      using Worktrees = WorktreeService<Poller, Background>;
       using Control = resources::Clients;
       using Descents = DescentService<ProcessInspector>;
       using Frames = Connection<ConcurrentMemory>::Frames;
@@ -707,10 +670,6 @@ export {
 
 
 
-      void handle(std::uint64_t identity, const LaunchWorktree& message);
-
-      void handle(std::uint64_t identity, const ForgetWorktree& message);
-
       void handle(std::uint64_t identity, const ExecutionRequest& message);
 
       void handle(std::uint64_t identity, const VerifyPaneDescent& message);
@@ -724,12 +683,6 @@ export {
       // What a completion asks for, from the PATH and shell of the pane's shell where its
       // integration reported them, this runtime's PATH otherwise.
       // The request shares the names the pane's shell reported, region `a`.
-
-      void handle(std::uint64_t identity, const OpenPane& message);
-
-      void handle(std::uint64_t identity, const CreatePane& message);
-
-      void handle(std::uint64_t identity, const CreateExplorerPane& message);
       // The review: an editor's, an older window's measure, which does nothing, a window's clicks, and the CLI's.
       // The explorer's requests on files, each answered on the files worker.
       // What an editor told the runtime besides what it drew, to the client that drives it.
@@ -740,24 +693,14 @@ export {
       // Tells every window the files an editor wrote, which it lists again.
       void tellWritten(PaneRef<NvimBody> pane);
 
-      void handle(std::uint64_t identity, const PaneResize& message);
-
 
 
       void handle(std::uint64_t identity, const CompleteClipboardDesktop& message);
 
-      void handle(std::uint64_t identity, const ReadPaneTheme& message);
-
-      void handle(std::uint64_t identity, const DetachPane& message);
 
 
 
 
-
-
-      void handle(std::uint64_t identity, const RequestPaneFocus& message);
-
-      void handle(std::uint64_t identity, const CompletePaneFocus& message);
 
 
       void deliverHistoryChanges();
@@ -860,7 +803,6 @@ export {
       ClientLayouts client_layouts_;
       Panes panes_;
       Workspaces workspaces_;
-      Worktrees worktree_launches_;
       resources::Worktrees worktrees_;
       ExecutionService<Poller> executions_;
       ProcessInspector process_inspector_;

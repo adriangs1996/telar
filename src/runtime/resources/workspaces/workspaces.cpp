@@ -95,13 +95,6 @@ namespace telar::runtime::resources {
     return *tab;
   }
 
-  tbc::val_a<const ConfigureTerminalColors*> Workspaces::ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<state::memory::Clients> clients, std::uint64_t workspace) noexcept {
-    const auto* found = workspaces.find(workspace);
-    const auto* owner = found != nullptr && found->geometry_client ? clients.find(*found->geometry_client) : nullptr;
-
-    return owner == nullptr ? nullptr : &owner->colors;
-  }
-
   bool Workspaces::ownerBarePrompt(const WorkspaceStore& workspaces, const state::memory::Clients& clients, std::uint64_t workspace) noexcept {
     const auto* found = workspaces.find(workspace);
     const auto* owner = found != nullptr && found->geometry_client ? clients.find(*found->geometry_client) : nullptr;
@@ -189,6 +182,17 @@ namespace telar::runtime::resources {
     client.connection.send(closed);
   }
 
+  void Workspaces::forgetWorktree(RuntimeModel& model, state::memory::Clients& clients, worktrees::Checkouts& checkouts, std::uint64_t client_id, const ForgetWorktree& request) {
+    if (const auto workspace = checkouts.require(request.worktree).workspace) {
+      closeWorkspace(model, clients, *workspace);
+    }
+
+    checkouts.forget(request.worktree);
+    if (auto* client = clients.find(client_id)) {
+      client->connection.send(RequestCompleted{.request_id = request.request_id});
+    }
+  }
+
   void Workspaces::closeWorkspace(RuntimeModel& model, state::memory::Clients& clients, std::uint64_t identity) {
     const auto* workspace = model.workspaces.find(identity);
 
@@ -240,7 +244,7 @@ namespace telar::runtime::resources {
       }
     }
 
-    ds::Array<WorktreeListEntry, Worktrees::capacity> worktrees;
+    ds::Array<WorktreeListEntry, runtime::Worktrees::capacity> worktrees;
     std::size_t worktree_count = 0;
 
     for (const auto* entry : model.worktrees.items()) {

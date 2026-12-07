@@ -814,6 +814,9 @@ export {
     // Whether a live client holds a tab.
     bool tabHeld(const Clients& clients, TabLocation location) noexcept;
 
+    // The colors of a workspace's geometry owner, which its panes take.
+    tbc::val_a<const ConfigureTerminalColors*> ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<Clients> clients, std::uint64_t workspace) noexcept;
+
     // The pane `key` names while it has the key's generation; none for another generation. No pane
     // has generation 0, so 0 finds none.
     tbc::val_a<Pane*> findPane(tbc::mut_a<PaneStore> panes, PaneKey key) noexcept;

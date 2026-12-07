@@ -773,6 +773,13 @@ namespace telar::runtime {
     return workspace;
   }
 
+  tbc::val_a<const ConfigureTerminalColors*> ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<Clients> clients, std::uint64_t workspace) noexcept {
+    const auto* found = workspaces.find(workspace);
+    const auto* owner = found != nullptr && found->geometry_client ? clients.find(*found->geometry_client) : nullptr;
+
+    return owner == nullptr ? nullptr : &owner->colors;
+  }
+
   bool tabHeld(const Clients& clients, TabLocation location) noexcept {
     return std::ranges::any_of(clients.items(), [&](const ClientSession* client) {
       return client != nullptr && !client->connection.flags().closing && client->held_tabs.contains(location);

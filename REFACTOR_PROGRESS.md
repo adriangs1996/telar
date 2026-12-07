@@ -15,8 +15,8 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [x] files ChangeFiles: `files/hold_changes` (loop) avisa a los editores por `resources::panes::Editors` y pasa la petición a `files/change_files` (workers, `OnPassed`)
 - [x] files KeepExplorer: `panes/keep_explorer`. CreateExplorerPane sigue en `files/open_explorer` vía Runtime: coloca un pane en un workspace, sale con workspaces
 - [x] files release_held_changes: `OnInterval<100>`, y también cuando un editor responde
-- [ ] worktrees launch (LaunchWorktree): crea un workspace (`WorkspaceService`); sale con la interfaz de workspaces
-- [ ] worktrees forget (ForgetWorktree): cierra su workspace; sale con la interfaz de workspaces
+- [x] worktrees launch (LaunchWorktree): `workspaces/launch_worktree`; el registro del worktree cambia por `resources::worktrees::Checkouts`
+- [x] worktrees forget (ForgetWorktree): `workspaces/launch_worktree`, igual
 - [x] worktrees: sondeo, refresco y detección: `worktrees/observe` (`OnInterval<100>`). La detección guarda por ranura de la tabla de panes la revisión de cwd que miró (antes `Pane::worktree_checked_cwd`, que escribía en la tabla de panes); la sonda va a los workers por `Passes<WorktreeProbeRequest>`
 - [x] editor send_input (NvimInput, NvimPaste, NvimMouse, NvimFocus): por `resources::panes::Editors::request`
 - [x] editor navigate (NvimNavigate)
@@ -204,6 +204,11 @@ interfaz pública.
 | CompleteClipboardDesktop | clipboard/paste | panes/paste | Completa la lectura pendiente del control de portapapeles del terminal del pane |
 | KeepExplorer | files/open_explorer | panes/keep_explorer | Guarda las ventanas y el directorio del explorador, que viven en el pane |
 | SendPaneText | panes/send_input | agents/send_text | La lógica es de agents (presupuesto de prompts, agente bloqueado, quién lo manda); escribe en el pane por `resources::panes::Terminals` |
+| OpenPane, CreatePane | panes/open | workspaces/open_pane | Colocar un pane en un tab es lógica de workspaces y escribe su layout (`RuntimeModel`); lanza por `resources::Panes` |
+| CreateExplorerPane | files/open_explorer | workspaces/open_explorer | Igual: coloca el explorador en un tab (uno por tab) |
+| DetachPane | panes/detach | workspaces/detach_pane | `Panes::detach` escribe el modelo entero (geometría y vistas del workspace) |
+| PaneResize | panes/resize | workspaces/resize_pane | Escribe la concesión de geometría del workspace; `panes/resize` se queda SetPaneViewport |
+| LaunchWorktree, ForgetWorktree | worktrees/launch, worktrees/forget | workspaces/launch_worktree | Abren y cierran un workspace; worktrees está por debajo de workspaces (agents lo importa), así que el registro del worktree cambia por `resources::worktrees::Checkouts` |
 
 Se quedan en su recurso aunque tocan panes: `files/hold_changes` (ChangeFiles) y
 `files/release_held_changes`. Su lógica es de ficheros (seguir movimientos, retener cambios) y
@@ -224,6 +229,10 @@ Se quedan en su recurso aunque tocan panes: `files/hold_changes` (ChangeFiles) y
   (`state::memory::Panes`). `ClientLayouts` también es de workspaces. `resources::Clients::sessions()`
   da la tabla de sesiones a quien responde, adjunta y avisa a sus clientes (workspaces); lo que una
   sesión guarda de otro recurso lo escribe ese recurso.
+- ReadPaneTheme se queda en `panes/configure_terminal`: `ownerColors` (los colores del dueño de la
+  geometría de un workspace) baja a `state/memory`, junto a las tablas de workspaces y clientes que
+  lee. RequestPaneFocus y CompletePaneFocus (`workspaces/focus_pane`) llaman a
+  `resources::Clients::requestFocus`/`completeFocus`.
 - `state::memory::events::AgentReported`: `agents/report` lo anuncia; lo oyen
   `files/note_agent_touches` (lo que toca una herramienta, `Passes<TouchNote>` al servicio de
   ficheros) y `review/note_writes` (sin `run`: `reviewWrite` es la orquestación de review, que el

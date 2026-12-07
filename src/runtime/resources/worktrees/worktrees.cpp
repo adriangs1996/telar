@@ -1,5 +1,6 @@
 module telar.runtime.resources.worktrees;
 
+import telar.base.text.utf8;
 import telar.wire.worktrees;
 import telar.base.diagnostics;
 import telar.runtime.workspaces.git_status;
@@ -137,6 +138,35 @@ namespace telar::runtime::resources {
 
     ++workspace_revision_;
     return result.worktree;
+  }
+
+  const Worktree& worktrees::Checkouts::require(std::uint64_t identity) {
+    const auto* entry = worktrees_.find(identity);
+    if (entry == nullptr) {
+      throw RequestError{FailureCode::worktree_not_found, "worktree not found"};
+    }
+
+    return *entry;
+  }
+
+  void worktrees::Checkouts::launched(std::uint64_t identity, std::uint64_t workspace, std::uint64_t pane, std::string_view label) {
+    constexpr std::size_t command_label_bytes = 48;
+    auto* current = worktrees_.find(identity);
+    if (current == nullptr) {
+      throw RequestError{FailureCode::worktree_not_found, "worktree not found"};
+    }
+
+    current->workspace = workspace;
+    current->command_pane = pane;
+    current->command_state = CommandState::running;
+    current->command_exit = 0;
+    current->command_label.assign(utf8Prefix(label.substr(label.rfind('/') + 1), command_label_bytes));
+    ++workspace_revision_;
+  }
+
+  void worktrees::Checkouts::forget(std::uint64_t identity) {
+    worktrees_.remove(identity);
+    ++workspace_revision_;
   }
 
 }

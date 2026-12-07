@@ -5,6 +5,10 @@ module;
 export module telar.runtime.resources.workspaces;
 
 import std;
+import telar.base.text.utf8;
+import telar.runtime.host.launch_program;
+import telar.runtime.resources.worktrees;
+import telar.wire.worktrees;
 import telar.runtime.dispatch;
 import telar.runtime.resources.editor.provision;
 import telar.runtime.state.memory.geometry_lease;
@@ -82,9 +86,6 @@ export {
       static Workspace& require(WorkspaceStore& workspaces, WorkspaceLocation location);
 
       static Tab& requireTab(WorkspaceStore& workspaces, TabLocation location);
-
-      // The colors of a workspace's geometry owner, which its new panes take.
-      static tbc::val_a<const ConfigureTerminalColors*> ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<state::memory::Clients> clients, std::uint64_t workspace) noexcept;
 
       // Whether a workspace's geometry owner draws telar's editor, so its new panes' shells print no prompt.
       static bool ownerBarePrompt(const WorkspaceStore& workspaces, const state::memory::Clients& clients, std::uint64_t workspace) noexcept;
@@ -241,7 +242,7 @@ export {
             launch.cwd = resources::workspaces::ownDirectory(directory, workspace.path);
           }
 
-          const auto pane = panes.launch(model, {.owner_colors = ownerColors(model.workspaces, clients, request.workspace), .bare_prompt = ownerBarePrompt(model.workspaces, clients, request.workspace), .location = TabLocation{.workspace = {.id = request.workspace}, .tab_id = tab_id}, .size = request.size}, launch).core.id;
+          const auto pane = panes.launch(model, {.owner_colors = telar::runtime::ownerColors(model.workspaces, clients, request.workspace), .bare_prompt = ownerBarePrompt(model.workspaces, clients, request.workspace), .location = TabLocation{.workspace = {.id = request.workspace}, .tab_id = tab_id}, .size = request.size}, launch).core.id;
 
           require(model.workspaces, WorkspaceLocation{.id = request.workspace}).tabs.backMut().panes.push(pane);
           ++model.next_tab_id;
@@ -372,6 +373,54 @@ export {
         notify(location.workspace.id, client_id);
         sendOpened(requireClient(clients, client_id), request.request_id, telar::runtime::requirePane(model.panes, pane), true, GenerationField::omitted);
       }
+
+      // Opens the workspace of a worktree, or the one it has, with a tab that runs the request's
+      // program in the worktree; the worktree notes that it runs it.
+      template <typename Panes>
+      [[tbc::generic]] inline void launchWorktree(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, worktrees::Checkouts& checkouts, std::uint64_t client_id, const LaunchWorktree& request) {
+        constexpr std::size_t workspace_title_bytes = 128;
+
+        const auto& entry = checkouts.require(request.worktree);
+        auto* found = entry.workspace ? model.workspaces.find(*entry.workspace) : nullptr;
+        const bool created = found == nullptr;
+        auto workspace = found == nullptr ? std::uint64_t{0} : found->id;
+
+        if (created) {
+          workspace = model.workspaces.nextId();
+          const auto title = entry.title.view().empty() ? entry.branch.view() : entry.title.view();
+          auto owned = ds::makeBox<Workspace>(memory_, memory_, WorkspaceSpec{.id = workspace, .path = entry.path, .name = utf8Prefix(title, workspace_title_bytes)});
+
+          model.workspaces.insertProvisional(workspace, std::move(owned));
+        }
+
+        std::uint64_t pane = 0;
+
+        try {
+          auto launch = request.launch;
+          resources::workspaces::LaunchDirectory directory;
+
+          launch.cwd = resources::workspaces::ownDirectory(directory, checkouts.require(request.worktree).path);
+          launch.cwd_source = 0;
+          pane = launchBackground(model, panes, clients, LaunchTab{.request_id = request.request_id, .workspace = workspace, .label = request.label, .size = request.size, .launch = launch}, client_id);
+        } catch (...) {
+          if (created) {
+            model.workspaces.erase(workspace);
+          }
+
+          throw;
+        }
+
+        model.workspaces.advanceCounter(workspace + 1);
+        checkouts.launched(request.worktree, workspace, pane, launchedProgram(request.launch.arguments));
+        const auto& launched = telar::runtime::requirePane(model.panes, pane);
+
+        if (auto* client = clients.find(client_id)) {
+          client->connection.send(PaneOpened{request.request_id, launched.id, launched.location, created, launched.generation});
+        }
+      }
+
+      // Closes a worktree's workspace and forgets the worktree.
+      void forgetWorktree(RuntimeModel& model, state::memory::Clients& clients, worktrees::Checkouts& checkouts, std::uint64_t client_id, const ForgetWorktree& request);
 
       void renameWorkspace(RuntimeModel& model, ClientSession& client, const RenameWorkspace& request);
 

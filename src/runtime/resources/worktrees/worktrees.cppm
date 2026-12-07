@@ -98,6 +98,15 @@ export namespace telar::runtime::resources {
       // the last part of its path.
       std::uint64_t resolve(const Pane& pane, std::string_view cwd, std::string_view path, std::string_view branch);
 
+      // The worktree `identity` names; a request for another is refused.
+      [[nodiscard]] const Worktree& require(std::uint64_t identity);
+
+      // Notes that worktree `identity` runs, in `pane` of `workspace`, the program `label` names.
+      void launched(std::uint64_t identity, std::uint64_t workspace, std::uint64_t pane, std::string_view label);
+
+      // Forgets worktree `identity`.
+      void forget(std::uint64_t identity);
+
     private:
       tbc::mut_a<runtime::Worktrees> worktrees_;
       tbc::mut_a<std::uint64_t> workspace_revision_;

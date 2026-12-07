@@ -4,6 +4,7 @@ module;
 
 module telar.runtime.core.runtime;
 
+import telar.wire.layout;
 import telar.runtime.resources.editor.prepare;
 import telar.platform.events;
 import telar.wire.clients;
@@ -22,7 +23,6 @@ import telar.plugins;
 import telar.runtime.terminal.text_reader;
 import telar.runtime.terminal.command_capture.tracker;
 import telar.base.text.utf8;
-import telar.runtime.host.launch_program;
 import telar.runtime.diagnostics.line;
 import telar.runtime.agents.observation.processor;
 import telar.base.ds;
@@ -87,89 +87,6 @@ namespace telar::runtime {
     }
   }
 
-  template <EventLoop Poller, HistoryEventSink History>
-  WorktreeService<Poller, History>::WorktreeService(ConcurrentMemory& memory)
-      : memory_(memory) {}
-
-  template <EventLoop Poller, HistoryEventSink History>
-  void WorktreeService<Poller, History>::launch(RuntimeModel& model, LaunchServices services, Clients& clients, std::uint64_t client_id, const LaunchWorktree& request) {
-    constexpr std::size_t workspace_title_bytes = 128;
-    constexpr std::size_t command_label_bytes = 48;
-
-    const auto& entry = require(model.worktrees, request.worktree);
-    auto* found = entry.workspace ? model.workspaces.find(*entry.workspace) : nullptr;
-    const bool created = found == nullptr;
-    auto workspace = found == nullptr ? std::uint64_t{0} : found->id;
-
-    if (created) {
-      workspace = model.workspaces.nextId();
-      const auto title = entry.title.view().empty() ? entry.branch.view() : entry.title.view();
-      auto owned = ds::makeBox<Workspace>(memory_, memory_, WorkspaceSpec{.id = workspace, .path = entry.path, .name = utf8Prefix(title, workspace_title_bytes)});
-
-      model.workspaces.insertProvisional(workspace, std::move(owned));
-    }
-
-    std::uint64_t pane = 0;
-
-    try {
-      auto launch = request.launch;
-      resources::workspaces::LaunchDirectory directory;
-
-      launch.cwd = resources::workspaces::ownDirectory(directory, require(model.worktrees, request.worktree).path);
-      launch.cwd_source = 0;
-      pane = services.workspaces.launchBackground(model, services.panes, clients, LaunchTab{.request_id = request.request_id, .workspace = workspace, .label = request.label, .size = request.size, .launch = launch}, client_id);
-    } catch (...) {
-      if (created) {
-        model.workspaces.erase(workspace);
-      }
-
-      throw;
-    }
-
-    model.workspaces.advanceCounter(workspace + 1);
-    auto& current = require(model.worktrees, request.worktree);
-
-    current.workspace = workspace;
-    current.command_pane = pane;
-    current.command_state = CommandState::running;
-    current.command_exit = 0;
-    const auto program = launchedProgram(request.launch.arguments);
-
-    current.command_label.assign(utf8Prefix(program.substr(program.rfind('/') + 1), command_label_bytes));
-    ++model.workspace_revision;
-    const auto& launched = telar::runtime::requirePane(model.panes, pane);
-
-    if (auto* client = clients.find(client_id)) {
-      client->connection.send(PaneOpened{request.request_id, launched.id, launched.location, created, launched.generation});
-    }
-  }
-
-  template <EventLoop Poller, HistoryEventSink History>
-  void WorktreeService<Poller, History>::forget(RuntimeModel& model, Workspaces& workspaces, Clients& clients, std::uint64_t client_id, const ForgetWorktree& request) {
-    if (const auto workspace = require(model.worktrees, request.worktree).workspace) {
-      workspaces.closeWorkspace(model, clients, *workspace);
-    }
-
-    model.worktrees.remove(request.worktree);
-    ++model.workspace_revision;
-    if (auto* client = clients.find(client_id)) {
-      client->connection.send(RequestCompleted{.request_id = request.request_id});
-    }
-  }
-
-  template <EventLoop Poller, HistoryEventSink History>
-  Worktree& WorktreeService<Poller, History>::require(Worktrees& worktrees, std::uint64_t identity) {
-    auto* entry = worktrees.find(identity);
-    if (entry == nullptr) {
-      throw RequestError{FailureCode::worktree_not_found, "worktree not found"};
-    }
-
-    return *entry;
-  }
-
-  template class WorktreeService<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;
-  template class WorktreeService<NativeEventLoop<ConcurrentMemory>, DiscardedHistory>;
-
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   Runtime<Poller, Background>::Runtime(ConcurrentMemory& memory, Poller& poller, Background& background, const RuntimeOptions& options, ProxyClientConfiguration proxy)
@@ -192,7 +109,6 @@ namespace telar::runtime {
         client_layouts_(memory),
         panes_(memory, poller_, limits_, resources::panes::LaunchOptions{.socket = options.socket, .proxy = proxy, .control_policy = options.control_policy, .shell_integration = options.shell_integration, .ssh_integration = options.ssh_integration, .ssh_control = options.ssh_control, .agent_plans = options.agent_plans}, background),
         workspaces_(memory),
-        worktree_launches_(memory),
         worktrees_(limits_),
         executions_(memory, poller_, limits_),
         process_inspector_(manifestsOf(options)),
@@ -622,18 +538,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const LaunchWorktree& message) {
-    worktree_launches_.launch(model_, {.workspaces = workspaces_, .panes = panes_}, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ForgetWorktree& message) {
-    Worktrees::forget(model_, workspaces_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const ExecutionRequest& message) {
     executions_.request(model_, requireClient(clients_, identity), message);
   }
@@ -661,18 +565,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::on(resources::clients::DropUnreachable /*listener*/, const state::memory::events::ClientUnreachable& event) {
     dropClient(event.client);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const OpenPane& message) {
-    workspaces_.open(model_, panes_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CreatePane& message) {
-    workspaces_.createPane(model_, panes_, clients_, identity, message);
   }
 
   namespace {
@@ -1122,12 +1014,6 @@ namespace telar::runtime {
 
   // A client's editor configuration replaces this machine's: the window brings its own to each
   // machine it connects to. It is small and comes once a connection, so it is written here.
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CreateExplorerPane& message) {
-    workspaces_.createExplorer(model_, panes_, clients_, identity, message);
-  }
-
   namespace {
 
     // Takes the reply to an editor's read of the clipboard as a terminal's response queue does.
@@ -1358,12 +1244,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const PaneResize& message) {
-    panes_.resize(model_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompleteClipboardDesktop& message) {
     Lender lender{*this, identity};
 
@@ -1371,35 +1251,6 @@ namespace telar::runtime {
     dispatch::Entry<"panes", resources::panes::Paste>::run(lender, message, [this](PaneRef<TerminalBody> pane) {
       media_.updateReadInterest(pane);
     });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReadPaneTheme& message) {
-    const auto* pane = findPane(model_.panes, {.id = message.pane_id, .generation = message.pane_generation});
-    const auto* owner_colors = pane == nullptr ? nullptr : Workspaces::ownerColors(model_.workspaces, clients_, pane->location.workspace.id);
-
-    const auto reply = Panes::readTheme(model_.panes, owner_colors, message);
-
-    requireClient(clients_, identity).connection.send(reply);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const DetachPane& message) {
-    panes_.detach(model_, clients_, {.client = identity, .pane = message.pane_id});
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestPaneFocus& message) {
-    Control::requestFocus(model_.panes, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompletePaneFocus& message) {
-    Control::completeFocus(clients_, identity, message);
   }
 
   template <EventLoop Poller, typename Background>

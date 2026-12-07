@@ -12,8 +12,8 @@ import telar.wire.vocabulary;
 
 export namespace telar::runtime::resources::panes {
 
-  // Configures a pane's terminal: its colors and the desktop it reports. ReadPaneTheme asks the
-  // workspace whose client owns the colors, and the workspaces answer it.
+  // Configures a pane's terminal: its colors and the desktop it reports, and reads its theme in the
+  // colors of the client that holds its workspace's geometry.
   struct ConfigureTerminal {
     using Triggers = dispatch::Triggers<dispatch::OnRequest<telar::ConfigureTerminalColors, dispatch::Control<telar::ReadPaneTheme>, telar::ConfigurePaneDesktop>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
@@ -48,6 +48,14 @@ export namespace telar::runtime::resources::panes {
           resource.flushInput(*pane);
         }
       }
+    }
+
+    template <typename Resource>
+    [[tbc::generic]] inline static void run(Resource& /*resource*/, state::memory::Panes& panes, const WorkspaceStore& workspaces, resources::Clients clients, state::memory::ClientSession& requester, const telar::ReadPaneTheme& request) {
+      const auto* pane = findPane(std::as_const(panes), {.id = request.pane_id, .generation = request.pane_generation});
+      const auto* owner_colors = pane == nullptr ? nullptr : telar::runtime::ownerColors(workspaces, clients.table(), pane->location.workspace.id);
+
+      requester.connection.send(Resource::readTheme(panes, owner_colors, request));
     }
 
     // What the client's view of the pane reports: whether it shows it, has it focused, and its
