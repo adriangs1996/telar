@@ -11,7 +11,7 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::clipboard {
 
   // The images windows paste into the agents of this machine's panes, staged as files only the
   // user may read, so that an agent given one's path takes it as a pasted image. An agent reads

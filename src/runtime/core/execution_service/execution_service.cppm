@@ -641,7 +641,7 @@ export {
         }
 
         recordInputOrigin(model, clients, {.client = client_id, .pane = request.pane_id});
-        ClipboardService::configure(clients, requireTerminal(model.panes, request.pane_id));
+        resources::Clipboard::configure(clients, requireTerminal(model.panes, request.pane_id));
       }
 
       inline static bool controlByte(Byte byte) noexcept {
@@ -905,7 +905,7 @@ export {
         }
 
         recordInputOrigin(model, clients, {.client = client_id, .pane = request.pane_id});
-        ClipboardService::configure(clients, requireTerminal(model.panes, request.pane_id));
+        resources::Clipboard::configure(clients, requireTerminal(model.panes, request.pane_id));
         return admitted ? CommandAdmission::typed : CommandAdmission::queue_full;
       }
 
@@ -957,7 +957,7 @@ export {
       inline void pasteClipboard(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const PastePaneClipboard& request) {
         auto pane = requireTerminalGeneration(model.panes, request.pane_id, request.pane_generation);
         const auto* client = clients.find(client_id);
-        if (client == nullptr || !ClipboardService::eligible(*client, pane) || pane.core.output_closed) {
+        if (client == nullptr || !resources::Clipboard::eligible(*client, pane) || pane.core.output_closed) {
           throw RequestError{FailureCode::invalid_request, "Clipboard paste requires a live visible attachment"};
         }
 
@@ -1131,7 +1131,7 @@ export {
         }
 
         pane.body.terminal.configureClientFacts(facts);
-        ClipboardService::configure(clients, pane);
+        resources::Clipboard::configure(clients, pane);
       }
 
       inline static PaneKey allocateIdentity(RuntimeModel& model, std::uint64_t restored_identity = 0) {

@@ -69,7 +69,7 @@ void nativeClipboardTests(ConcurrentMemory& memory) {
   RuntimeModel model{memory};
   Clients clients{memory};
   ClientPeer client{memory, model, clients, ClientRole::control};
-  RuntimeClipboardService<> service;
+  resources::HostClipboard<> service;
   auto collect = [&] {
     pollfd ready{.fd = service.descriptor(), .events = POLLIN, .revents = 0};
 

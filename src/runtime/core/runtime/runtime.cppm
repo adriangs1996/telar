@@ -1051,8 +1051,8 @@ export {
       state::memory::Shutdown shutdown_;
       Clients clients_;
       resources::Limits limits_;
-      RuntimeClipboardService<> runtime_clipboard_;
-      AttachmentStaging attachments_;
+      resources::HostClipboard<> runtime_clipboard_;
+      resources::clipboard::AttachmentStaging attachments_;
       ClientAdmission<Poller> admissions_;
       ClientLayouts client_layouts_;
       Panes panes_;

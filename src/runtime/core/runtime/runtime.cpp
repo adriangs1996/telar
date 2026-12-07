@@ -3680,11 +3680,11 @@ namespace telar::runtime {
       return;
     }
 
-    ClipboardService::advance(clients_, pane, Clock::now());
+    resources::Clipboard::advance(clients_, pane, Clock::now());
     if (asked) {
       pane.body.clipboard_read = true;
       clipboard.traditional("c;?", panes_.controlPolicy());
-      ClipboardService::advance(clients_, pane, Clock::now());
+      resources::Clipboard::advance(clients_, pane, Clock::now());
     }
 
     if (!pane.body.clipboard_read) {
@@ -3989,12 +3989,12 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompleteClipboardDesktop& message) {
     auto& sender = requireClient(clients_, identity);
-    if (const auto pane = ClipboardService::complete(model_.panes, sender, message)) {
+    if (const auto pane = resources::Clipboard::complete(model_.panes, sender, message)) {
       panes_.flushInput(*pane);
       media_.updateReadInterest(*pane);
     } else {
       // The editor is answered, and the read executed, on its next refresh.
-      static_cast<void>(ClipboardService::completeEditor(model_.panes, sender, message));
+      static_cast<void>(resources::Clipboard::completeEditor(model_.panes, sender, message));
     }
   }
 
@@ -4471,7 +4471,7 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::refreshPane(PaneRef<TerminalBody> pane, Clock::time_point now, bool poll_panes) {
     try {
-      if (ClipboardService::advance(clients_, pane, now) && !pane.core.output_closed) {
+      if (resources::Clipboard::advance(clients_, pane, now) && !pane.core.output_closed) {
         panes_.flushInput(pane);
         media_.updateReadInterest(pane);
       }

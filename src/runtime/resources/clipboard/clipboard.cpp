@@ -14,7 +14,7 @@ import telar.platform.paths;
 import telar.base.ds;
 import telar.runtime.transport.connection;
 
-namespace telar::runtime {
+namespace telar::runtime::resources {
 
   namespace {
 
@@ -54,13 +54,13 @@ namespace telar::runtime {
 
   }
 
-  bool ClipboardService::eligible(const ClientSession& client, PaneRef<const TerminalBody> pane) noexcept {
+  bool Clipboard::eligible(const ClientSession& client, PaneRef<const TerminalBody> pane) noexcept {
     const auto* attachment = client.attachment(pane.core.id);
 
     return !pane.core.close_requested && !pane.core.output_closed && client.role == ClientRole::interactive && !client.connection.flags().closing && attachment != nullptr && attachment->desktop && attachment->desktop->pane_generation == pane.core.generation && attachment->desktop->visible && attachment->desktop->clipboard;
   }
 
-  void ClipboardService::configure(const Clients& clients, PaneRef<TerminalBody> pane) {
+  void Clipboard::configure(const Clients& clients, PaneRef<TerminalBody> pane) {
     ds::Array<control::ClipboardRoute, control::ClipboardGrants::capacity> routes;
     std::size_t count = 0;
     const ClientSession* preferred = nullptr;
@@ -83,7 +83,7 @@ namespace telar::runtime {
     pane.body.terminal.clipboardControl().routes(std::span{routes}.first(count), preferred != nullptr ? ds::Option{control::ClipboardRoute{.client = preferred->id, .generation = preferred->generation}} : ds::none);
   }
 
-  bool ClipboardService::advance(Clients& clients, PaneRef<TerminalBody> pane, std::chrono::steady_clock::time_point now) {
+  bool Clipboard::advance(Clients& clients, PaneRef<TerminalBody> pane, std::chrono::steady_clock::time_point now) {
     auto& clipboard = pane.body.terminal.clipboardControl();
 
     clipboard.expire(now);
@@ -110,7 +110,7 @@ namespace telar::runtime {
     return false;
   }
 
-  tbc::val_a<ds::Option<PaneRef<TerminalBody>>> ClipboardService::complete(tbc::mut_a<PaneStore> panes, ClientSession& sender, const CompleteClipboardDesktop& completion) {
+  tbc::val_a<ds::Option<PaneRef<TerminalBody>>> Clipboard::complete(tbc::mut_a<PaneStore> panes, ClientSession& sender, const CompleteClipboardDesktop& completion) {
     auto pane = asTerminal(findPane(panes, {.id = completion.ticket.pane_id, .generation = completion.ticket.pane_generation}));
     if (!pane || sender.generation != completion.ticket.client_generation || !eligible(sender, *pane)) {
       return ds::none;
@@ -125,7 +125,7 @@ namespace telar::runtime {
     return *pane;
   }
 
-  void ClipboardService::advance(Clients& clients, PaneRef<NvimBody> pane, std::chrono::steady_clock::time_point now) {
+  void Clipboard::advance(Clients& clients, PaneRef<NvimBody> pane, std::chrono::steady_clock::time_point now) {
     auto& clipboard = pane.body.clipboard;
     auto* driver = clients.find(pane.body.driver);
     ds::Option<control::ClipboardRoute> route;
@@ -146,7 +146,7 @@ namespace telar::runtime {
     }
   }
 
-  bool ClipboardService::completeEditor(tbc::mut_a<PaneStore> panes, ClientSession& sender, const CompleteClipboardDesktop& completion) {
+  bool Clipboard::completeEditor(tbc::mut_a<PaneStore> panes, ClientSession& sender, const CompleteClipboardDesktop& completion) {
     auto pane = asNvim(findPane(panes, {.id = completion.ticket.pane_id, .generation = completion.ticket.pane_generation}));
     if (!pane || sender.generation != completion.ticket.client_generation || sender.id != pane.getMut().body.driver) {
       return false;
@@ -158,7 +158,7 @@ namespace telar::runtime {
     return clipboard.complete({.client = sender.id, .generation = sender.generation}, completion);
   }
 
-  bool ClipboardService::precedes(const ClientSession& candidate, const ClientSession& current, std::uint64_t pane) noexcept {
+  bool Clipboard::precedes(const ClientSession& candidate, const ClientSession& current, std::uint64_t pane) noexcept {
     // Both clients passed eligible, so both attach to the pane with a desktop.
     const auto* const candidate_attachment = candidate.attachment(pane);
     const auto* const current_attachment = current.attachment(pane);
@@ -174,10 +174,10 @@ namespace telar::runtime {
     return candidate_input != current_input ? candidate_input > current_input : candidate.id < current.id;
   }
 
-  RuntimeClipboardReader::Result RuntimeClipboardReader::observe(const Request& /*request*/) noexcept {
+  HostClipboardReader::Result HostClipboardReader::observe(const Request& /*request*/) noexcept {
     return clipboard::read(runtime_clipboard_max_bytes);
   }
 
-  void RuntimeClipboardReader::stop() noexcept {}
+  void HostClipboardReader::stop() noexcept {}
 
 }

@@ -212,7 +212,7 @@ namespace {
         available.atMut(index) = result.available[index];
       }
 
-      check(completedPane(ClipboardService::complete(panes, client.session(), CompleteClipboardDesktop{
+      check(completedPane(resources::Clipboard::complete(panes, client.session(), CompleteClipboardDesktop{
                                                                                   .ticket = task.ticket,
                                                                                   .status = result.status,
                                                                                   .contents = std::span{contents}.first(result.contents.size()),
@@ -570,7 +570,7 @@ namespace {
       desktop.focused = true;
       panes.configureDesktop(model, clients, second.session().id, desktop);
       pane.body.terminal.feed(bytes("\x1b]5522;type=read:id=route;dGV4dC9wbGFpbg==\x1b\\"), *pane.body.media);
-      ClipboardService service;
+      resources::Clipboard service;
 
       service.advance(clients, pane, std::chrono::steady_clock::now());
       const auto request = second.receive<ClipboardDesktopRequest>();
@@ -687,7 +687,7 @@ namespace {
 
       panes.configureDesktop(model, clients, client.session().id, desktop);
       pane.body.terminal.feed(bytes("\x1b]5522;type=write:id=close\x1b\\\x1b]5522;type=wdata\x1b\\"), *pane.body.media);
-      ClipboardService service;
+      resources::Clipboard service;
 
       service.advance(clients, pane, std::chrono::steady_clock::now());
       const OwnedClipboardTask task{client.receive<ClipboardDesktopRequest>()};
@@ -741,7 +741,7 @@ namespace {
           const auto pane = panes.requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
 
           panes.configureDesktop(model, clients, client.session().id, ConfigurePaneDesktop{.pane_id = pane.core.id, .pane_generation = pane.core.generation, .visible = true, .clipboard = true});
-          ClipboardService service;
+          resources::Clipboard service;
           const auto password = pasteGrant(model, clients, panes, client, pane);
 
           pane.body.terminal.feed(bytes("\x1b]5522;type=write:id=reset\x1b\\\x1b]5522;type=wdata\x1b\\"), *pane.body.media);
@@ -863,7 +863,7 @@ namespace {
 
         panes.configureDesktop(model, clients, client.session().id, ConfigurePaneDesktop{.pane_id = pane.core.id, .pane_generation = pane.core.generation, .visible = true, .clipboard = true});
         pane.body.terminal.feed(bytes("\x1b]5522;type=write:id=pressure\x1b\\\x1b]5522;type=wdata\x1b\\"), *pane.body.media);
-        ClipboardService service;
+        resources::Clipboard service;
         auto& clipboard = pane.body.terminal.clipboardControl();
         ds::Option<OwnedClipboardTask> task;
 
@@ -980,7 +980,7 @@ namespace {
           ConfigurePaneDesktop desktop{.pane_id = pane->core.id, .pane_generation = pane->core.generation, .visible = true, .clipboard = true};
 
           panes.configureDesktop(model, clients, client.session().id, desktop);
-          ClipboardService service;
+          resources::Clipboard service;
           const auto password = pasteGrant(model, clients, panes, client, *pane);
 
           pane->body.terminal.feed(bytes("\x1b]5522;type=write:id=old\x1b\\\x1b]5522;type=wdata\x1b\\"), *pane->body.media);

@@ -27,10 +27,10 @@ namespace telar::runtime {
 
 // Interface: runtime/clipboard_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources {
 
     // Desktop clipboard routing between panes and their attached clients.
-    class ClipboardService {
+    class Clipboard {
     public:
       static bool eligible(const ClientSession& client, PaneRef<const TerminalBody> pane) noexcept;
 
@@ -56,9 +56,9 @@ export {
 
 // Interface: runtime/runtime_clipboard_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources {
 
-    class RuntimeClipboardReader {
+    class HostClipboardReader {
     public:
       using Request = bool;
       using Result = std::expected<clipboard::Content, clipboard::ReadError>;
@@ -71,15 +71,15 @@ export {
     // One bounded capture at a time. Pulling one chunk per request keeps a slow
     // consumer from filling the response queue or stalling terminal delivery.
     // Kept whole: tests instantiate it with their own fake Reader (runtime_clipboard_test's Reader).
-    template <typename Reader = RuntimeClipboardReader>
-    class [[tbc::generic]] RuntimeClipboardService {
+    template <typename Reader = HostClipboardReader>
+    class [[tbc::generic]] HostClipboard {
     public:
       using Clock = std::chrono::steady_clock;
       static constexpr auto transfer_timeout = std::chrono::seconds{30};
 
       // The reader is built in place on its worker from the arguments.
       template <typename... Arguments>
-      inline explicit RuntimeClipboardService(Arguments&&... reader)
+      inline explicit HostClipboard(Arguments&&... reader)
           : worker_(std::in_place, std::forward<Arguments>(reader)...) {}
 
       // A transfer whose owner left, closed or timed out ends before the request is weighed.

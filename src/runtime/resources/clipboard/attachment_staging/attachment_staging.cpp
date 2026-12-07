@@ -8,7 +8,7 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-namespace telar::runtime {
+namespace telar::runtime::resources::clipboard {
 
   namespace {
 

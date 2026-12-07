@@ -82,7 +82,7 @@ namespace {
   namespace {
     struct Reader {
       using Request = bool;
-      using Result = RuntimeClipboardReader::Result;
+      using Result = resources::HostClipboardReader::Result;
       inline static std::atomic<bool> blocked = false;
       inline static std::atomic<unsigned> calls = 0;
       inline static std::size_t size = runtime_clipboard_chunk_bytes * 2 + 17;
@@ -126,7 +126,7 @@ namespace {
       Clients clients{memory};
       ClientPeer first{memory, model, clients, ClientRole::control};
       ClientPeer other{memory, model, clients, ClientRole::control};
-      RuntimeClipboardService<Reader> service;
+      resources::HostClipboard<Reader> service;
 
       Reader::blocked = true;
       service.read(clients, first.session().id, {.request_id = 1});

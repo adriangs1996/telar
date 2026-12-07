@@ -81,7 +81,7 @@ namespace {
   }
 
   // An image whole in one chunk; the path it was staged at.
-  std::string stageWhole(AttachmentStaging& staging, Clients& clients, ClientPeer& peer, std::uint64_t request, std::size_t size) {
+  std::string stageWhole(resources::clipboard::AttachmentStaging& staging, Clients& clients, ClientPeer& peer, std::uint64_t request, std::size_t size) {
     const auto bytes = png(size);
 
     staging.stage(clients, peer.session().id, {.request_id = request, .total_bytes = bytes.size(), .bytes = bytes});
@@ -102,7 +102,7 @@ namespace {
     Clients clients{memory};
     ClientPeer first{memory, model, clients, ClientRole::interactive};
     ClientPeer other{memory, model, clients, ClientRole::interactive};
-    AttachmentStaging staging{directory.path()};
+    resources::clipboard::AttachmentStaging staging{directory.path()};
 
     check(entries(directory.path()) == std::vector<std::string>{"notes.txt"});
     const auto bytes = png(attachment_chunk_bytes + 10);
@@ -131,7 +131,7 @@ namespace {
     const auto name = path.substr(path.rfind('/') + 1);
 
     check(staged.request_id == 3 && staged.transfer_id == 1 && staged.received == bytes.size());
-    check(path.starts_with(std::string{directory.path()} + "/telar-clipboard-") && name.size() == AttachmentStaging::prefix.size() + 36 + 4 && name.ends_with(".png"));
+    check(path.starts_with(std::string{directory.path()} + "/telar-clipboard-") && name.size() == resources::clipboard::AttachmentStaging::prefix.size() + 36 + 4 && name.ends_with(".png"));
 
     std::ifstream file{path, std::ios::binary};
     const std::vector<char> written{std::istreambuf_iterator<char>{file}, {}};
@@ -159,14 +159,14 @@ namespace {
     Clients clients{memory};
     ClientPeer first{memory, model, clients, ClientRole::interactive};
     ClientPeer other{memory, model, clients, ClientRole::interactive};
-    AttachmentStaging staging{directory.path()};
+    resources::clipboard::AttachmentStaging staging{directory.path()};
     const auto bytes = png(64);
     const auto head = std::span<const Byte>{bytes}.first(32);
 
     staging.stage(clients, first.session().id, {.request_id = 1, .total_bytes = bytes.size(), .bytes = head});
     first.receive<AttachmentStaged>();
     check(entries(directory.path()).size() == 1);
-    staging.expire(clients, AttachmentStaging::Clock::now() + AttachmentStaging::idle_timeout + std::chrono::seconds{1});
+    staging.expire(clients, resources::clipboard::AttachmentStaging::Clock::now() + resources::clipboard::AttachmentStaging::idle_timeout + std::chrono::seconds{1});
     check(entries(directory.path()).empty());
     rejected([&] {
       staging.stage(clients, first.session().id, {.request_id = 2, .transfer_id = 1, .offset = head.size(), .total_bytes = bytes.size(), .bytes = std::span<const Byte>{bytes}.subspan(32)});
@@ -189,13 +189,13 @@ namespace {
     std::vector<std::string> paths;
 
     {
-      AttachmentStaging staging{directory.path()};
+      resources::clipboard::AttachmentStaging staging{directory.path()};
 
-      for (std::uint64_t request = 1; request <= AttachmentStaging::retained + 1; ++request) {
+      for (std::uint64_t request = 1; request <= resources::clipboard::AttachmentStaging::retained + 1; ++request) {
         paths.push_back(stageWhole(staging, clients, peer, request, 32));
       }
 
-      check(entries(directory.path()).size() == AttachmentStaging::retained);
+      check(entries(directory.path()).size() == resources::clipboard::AttachmentStaging::retained);
       check(!exists(paths.front()) && exists(paths[1]) && exists(paths.back()));
     }
 
@@ -211,7 +211,7 @@ namespace {
     const auto bytes = png(32);
 
     for (const std::string& path : {std::string{}, std::string{"relative"}, std::string{directory.path()} + "/absent"}) {
-      AttachmentStaging staging{path};
+      resources::clipboard::AttachmentStaging staging{path};
 
       rejected([&] {
         staging.stage(clients, peer.session().id, {.request_id = 1, .total_bytes = bytes.size(), .bytes = bytes});
@@ -220,7 +220,7 @@ namespace {
     }
 
     check(::chmod(directory.path().data(), 0755) == 0);
-    AttachmentStaging shared{directory.path()};
+    resources::clipboard::AttachmentStaging shared{directory.path()};
 
     rejected([&] {
       shared.stage(clients, peer.session().id, {.request_id = 1, .total_bytes = bytes.size(), .bytes = bytes});
