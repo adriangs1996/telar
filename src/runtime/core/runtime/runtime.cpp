@@ -3720,14 +3720,16 @@ namespace telar::runtime {
     }
 
     // Every client marks the files of every editor, whatever tab it shows.
-    if (pulse.files) {
-      tellOpenFiles(pane.core.id, pane.body.editor.screen().files(), [&](const NvimOpenFiles& message) {
-        for (auto* client : clients_.items()) {
-          if (client != nullptr && client->role == ClientRole::interactive) {
-            client->connection.send(message);
-          }
+    const auto tell_clients = [&](const NvimOpenFiles& message) {
+      for (auto* client : clients_.items()) {
+        if (client != nullptr && client->role == ClientRole::interactive) {
+          client->connection.send(message);
         }
-      });
+      }
+    };
+
+    if (pulse.files) {
+      tellOpenFiles(pane.core.id, pane.body.editor.screen().files(), tell_clients);
     }
 
     for (std::uint32_t heard = 0; heard < pulse.heard; ++heard) {

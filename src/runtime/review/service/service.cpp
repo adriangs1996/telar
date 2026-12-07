@@ -2938,14 +2938,15 @@ namespace telar::runtime {
         result
     );
 
-    if (comment.parent != 0) {
-      return;
+    if (comment.parent == 0) {
+      threadAgentCard(shown.pane, comment, result);
     }
+  }
 
-    // The thread's agent follows its card, in its lane: none clears the one the card showed.
-    NvimThreadAgent agent{.pane_id = shown.pane, .id = comment.id};
+  void ReviewService::threadAgentCard(std::uint64_t pane, const StoredComment& root, ReviewResult& result) const {
+    NvimThreadAgent agent{.pane_id = pane, .id = root.id};
 
-    if (const auto sent = requestOf(comment)) {
+    if (const auto sent = requestOf(root)) {
       const auto& request = sent_[*sent];
 
       agent.agent = request.pane;
@@ -2959,7 +2960,7 @@ namespace telar::runtime {
     result.cards.resize(start + Codec::encodedSize(agent));
     static_cast<void>(Codec::encode(agent, result.cards.viewMut().subspan(start)));
     result.card_ends.push(static_cast<std::uint32_t>(result.cards.size()));
-    result.card_panes.push(shown.pane);
+    result.card_panes.push(pane);
   }
 
   ds::Option<std::size_t> ReviewService::requestOf(const StoredComment& root) const noexcept {
@@ -3066,7 +3067,7 @@ namespace telar::runtime {
     static_cast<void>(session.readContent(memory_, found->path, content));
 
     const ShownFile shown{.pane = request.pane, .comments = comments, .content = content.view(), .now = request.now};
-    const auto flags = static_cast<Byte>(threadFlags(request.pane, *found, shownState(*found, content.view())));
+    const auto flags = threadFlags(request.pane, *found, shownState(*found, content.view()));
 
     for (const auto& comment : comments) {
       if (comment.id == root || comment.parent == root) {
@@ -3263,20 +3264,7 @@ namespace telar::runtime {
     }
 
     if (operation == "delete") {
-      std::uint64_t parent = 0;
-
-      for (const auto& comment : store_.comments(session.key.view())) {
-        if (comment.id == *id) {
-          parent = comment.parent;
-        }
-      }
-
-      store_.remove(*id);
-      for (const auto& shown : panes_.view()) {
-        if (shown.key.view() == session.key.view()) {
-          withdrawCard(shown.pane, parent == 0 ? *id : parent, *id, result);
-        }
-      }
+      deleteComment(session, *id, result);
     } else if (operation == "resolve" || operation == "reopen") {
       const auto comments = store_.comments(session.key.view());
       const auto comment = std::ranges::find(comments, *id, &StoredComment::id);
@@ -3292,6 +3280,23 @@ namespace telar::runtime {
     }
 
     refreshPanes(session, request.now, result);
+  }
+
+  void ReviewService::deleteComment(const Session& session, std::uint64_t id, ReviewResult& result) {
+    std::uint64_t parent = 0;
+
+    for (const auto& comment : store_.comments(session.key.view())) {
+      if (comment.id == id) {
+        parent = comment.parent;
+      }
+    }
+
+    store_.remove(id);
+    for (const auto& shown : panes_.view()) {
+      if (shown.key.view() == session.key.view()) {
+        withdrawCard(shown.pane, parent == 0 ? id : parent, id, result);
+      }
+    }
   }
 
   // The editor put a suggestion in the buffer.
@@ -3716,43 +3721,50 @@ namespace telar::runtime {
     message.append(recipient.view());
     message.push('.');
 
-    // The hunks the agent is handed, to count once its turn ends the ones it changed, and the
-    // threads, whose cards show it from now on.
     if (const auto agent = readNumber(parsed, "agent").valueOr(0); agent != 0) {
-      SentReview sent{memory_};
-
-      sent.pane = agent;
-      sent.generation = readNumber(parsed, "generation").valueOr(0);
-      sent.key.assign(session.key.view());
-      sent.to.assign(recipient.view());
-      sent.purpose.assign(purpose.view());
-      for (const auto& hunk : session.set.allHunks()) {
-        sent.hunks.push(hunk.id);
-      }
-
-      if (ids) {
-        const auto comments = store_.comments(session.key.view());
-
-        ids->eachElement([&](const JsonValue& value) {
-          const auto id = parseExact<std::uint64_t>(value.encoded()).valueOr(0);
-          const auto found = std::ranges::find(comments, id, &StoredComment::id);
-          const auto root = found == comments.end() ? 0 : found->parent == 0 ? found->id : found->parent;
-
-          if (root != 0 && !std::ranges::contains(sent.threads.view(), root)) {
-            sent.threads.push(root);
-          }
-        });
-      }
-
-      if (sent_.size() == kept_sent) {
-        static_cast<void>(sent_.remove(0));
-      }
-
-      sent_.push(std::move(sent));
+      rememberSent(session, parsed, agent);
     }
 
     refreshPanes(session, request.now, result);
     notify(result, request.pane, message.view(), "info");
+  }
+
+  void ReviewService::rememberSent(const Session& session, const JsonValue& parsed, std::uint64_t agent) {
+    SentReview sent{memory_};
+
+    sent.pane = agent;
+    sent.generation = readNumber(parsed, "generation").valueOr(0);
+    sent.key.assign(session.key.view());
+    readText(parsed, "to", sent.to);
+    readText(parsed, "purpose", sent.purpose);
+    for (const auto& hunk : session.set.allHunks()) {
+      sent.hunks.push(hunk.id);
+    }
+
+    if (const auto ids = parsed.field("ids")) {
+      const auto comments = store_.comments(session.key.view());
+
+      ids->eachElement([&](const JsonValue& value) {
+        const auto id = parseExact<std::uint64_t>(value.encoded()).valueOr(0);
+        const auto found = std::ranges::find(comments, id, &StoredComment::id);
+
+        if (found == comments.end()) {
+          return;
+        }
+
+        const auto root = found->parent == 0 ? found->id : found->parent;
+
+        if (root != 0 && !std::ranges::contains(sent.threads.view(), root)) {
+          sent.threads.push(root);
+        }
+      });
+    }
+
+    if (sent_.size() == kept_sent) {
+      static_cast<void>(sent_.remove(0));
+    }
+
+    sent_.push(std::move(sent));
   }
 
   // An agent's turn ended: the hunks of the review sent to it that it changed since, on its card.

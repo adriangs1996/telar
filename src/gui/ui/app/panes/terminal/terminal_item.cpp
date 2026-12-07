@@ -1118,9 +1118,7 @@ namespace telar::gui::qt {
       const auto held = placement.held_column;
       auto cursor = screen.cursor();
 
-      if (held) {
-        cursor.x = *held;
-      }
+      cursor.x = held ? *held : cursor.x;
 
       prompt_cut_ = promptCut(drawn, prompt, cursor);
       hideShellPrompt(hidden_rows_, drawn, prompt, *current, placement.editing);

@@ -188,7 +188,7 @@ export {
       std::uint16_t active_height_ = 0;
       // The widest printable ASCII advance in font units, 0 when the face has none.
       FT_Pos ascii_advance_ = 0;
-      ds::Array<bool, 128> ascii_coverage_{};
+      ds::Array<bool, LigatureCoverage::ascii_count> ascii_coverage_{};
     };
 
   }

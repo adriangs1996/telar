@@ -314,7 +314,7 @@ export namespace telar::gui::inline foundation::inline terminal {
       rows_ = static_cast<std::uint16_t>(rows.size());
       cells_.resize(static_cast<std::size_t>(columns_) * rows_);
       for (std::size_t row = 0; row < rows.size(); ++row) {
-        if (reuse && !changed_rows[row]) {
+        if (reuse && changed_rows[row] == 0) {
           continue;
         }
 

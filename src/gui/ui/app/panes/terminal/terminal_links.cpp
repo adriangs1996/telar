@@ -88,7 +88,7 @@ namespace telar::gui::qt {
     for (std::size_t index = 0; index < view_rows_.size(); ++index) {
       const auto source = appendDrawnRow(index);
 
-      drawn_.changed_rows.atMut(index) = index >= drawn_.sources.size() || drawn_.sources[index] != source;
+      drawn_.changed_rows.atMut(index) = static_cast<std::uint8_t>(index >= drawn_.sources.size() || drawn_.sources[index] != source);
       drawn_.next_sources.atMut(index) = source;
     }
 

@@ -310,9 +310,9 @@ namespace telar::gui::application::explorer {
       feature::say(view, "beside the panes · <C-w>T puts it over them again");
     }
 
-    // Opens the paths the view gathered in the editor of the tab, where `in` says, from `pane`
+    // Opens the paths the view gathered in the editor of the tab, at the place `where` names, from `pane`
     // or, with none named, from the focused one. False when they did not open.
-    bool edit(Session& session, const View& view, std::uint64_t pane, NvimOpenIn in) {
+    bool edit(Session& session, const View& view, std::uint64_t pane, NvimOpenIn where) {
       if (pane == 0) {
         const auto* tab = activeTab(session.tabs, session.active_tab);
 
@@ -328,7 +328,7 @@ namespace telar::gui::application::explorer {
         paths.atMut(index) = view.paths[index].view();
       }
 
-      return nvim::edit(session, pane, paths.view().first(count), in);
+      return nvim::edit(session, pane, paths.view().first(count), where);
     }
 
     // Sends the runtime of `machine` its part of the plan.

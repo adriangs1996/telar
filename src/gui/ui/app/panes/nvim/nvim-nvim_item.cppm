@@ -263,6 +263,7 @@ export namespace telar::gui::qt {
     void projectPrompt(const application::nvim::Editor& editor);
     void projectPicker(const application::nvim::Editor& editor);
     void projectReview(const application::nvim::Editor& editor);
+    void projectThreads(const application::nvim::Editor& editor);
     // Takes a key that was sent, and a frame that arrived, to the letters shown ahead.
     void predict(const QKeyEvent& event);
     void confirmPrediction(const application::nvim::Editor& editor);

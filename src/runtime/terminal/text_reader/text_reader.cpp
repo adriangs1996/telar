@@ -214,9 +214,10 @@ namespace telar::runtime {
       return false;
     }
 
-    [[tbc::unsafe("both operands refer to live ScreenCell objects of sizeof(ScreenCell) bytes, and ScreenCell has no padding")]] {
-      return std::memcmp(this, &other, sizeof(ScreenCell)) == 0;
-    }
+    // ScreenCell has no padding, so equal bytes are equal cells; libc++ lowers this to memcmp.
+    const ScreenCell& self = *this;
+
+    return std::ranges::equal(std::as_bytes(std::span{&self, 1}), std::as_bytes(std::span{&other, 1}));
   }
 
   Cell ScreenCell::view() const noexcept {

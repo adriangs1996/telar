@@ -114,7 +114,12 @@ namespace telar::gui::qt {
 
       const bool known = agent != agents.end();
       auto record = known ? agentChipRecord(*agent) : QVariantMap{};
-      const auto name = known && !agent->display_name.empty() ? std::string_view{agent->display_name} : known && !agent->provider_name.empty() ? std::string_view{agent->provider_name} : std::string_view{"agent"};
+      auto name = std::string_view{"agent"};
+
+      if (known) {
+        name = !agent->display_name.empty() ? std::string_view{agent->display_name} : std::string_view{agent->provider_name};
+        name = name.empty() ? std::string_view{"agent"} : name;
+      }
 
       record.insert(u"pane"_s, static_cast<qulonglong>(card.agent));
       record.insert(u"provider"_s, shown(name));
@@ -628,7 +633,7 @@ namespace telar::gui::qt {
     controller_->forgetMessages(pane_id_, std::span<const std::uint64_t>{std::as_const(forgotten)});
   }
 
-  void NvimItem::copyText(const QString& text) {
+  void NvimItem::copyText(const QString& text) { // NOLINT(readability-convert-member-functions-to-static): QML calls it on the instance, and moc has no static invokables
     if (auto* clipboard = QGuiApplication::clipboard()) {
       clipboard->setText(text);
     }
@@ -656,23 +661,29 @@ namespace telar::gui::qt {
 
   // The threads of the review, when its cards changed, and where each is on screen, when the
   // grids that keep their slots moved.
-  void NvimItem::projectReview(const nvim::Editor& editor) {
-    if (cards_revision_ != editor.cards_revision) {
-      cards_revision_ = editor.cards_revision;
-      threads_.clear();
-
-      for (const auto& card : editor.cards) {
-        if (card->kind == nvim::ReviewSlotKind::card && card->comment == card->id) {
-          threads_.append(QVariantMap{
-              {u"id"_s, static_cast<qulonglong>(card->id)},
-              {u"open"_s, (card->flags & nvim::NvimCard::open) != 0},
-              {u"cards"_s, threadCards(editor, card->id, controller_ == nullptr ? std::span<const Agent<Memory>>{} : controller_->agents())},
-          });
-        }
-      }
-
-      threadsChanged();
+  void NvimItem::projectThreads(const nvim::Editor& editor) {
+    if (cards_revision_ == editor.cards_revision) {
+      return;
     }
+
+    cards_revision_ = editor.cards_revision;
+    threads_.clear();
+
+    for (const auto& card : editor.cards) {
+      if (card->kind == nvim::ReviewSlotKind::card && card->comment == card->id) {
+        threads_.append(QVariantMap{
+            {u"id"_s, static_cast<qulonglong>(card->id)},
+            {u"open"_s, (card->flags & nvim::NvimCard::open) != 0},
+            {u"cards"_s, threadCards(editor, card->id, controller_ == nullptr ? std::span<const Agent<Memory>>{} : controller_->agents())},
+        });
+      }
+    }
+
+    threadsChanged();
+  }
+
+  void NvimItem::projectReview(const nvim::Editor& editor) {
+    projectThreads(editor);
 
     const auto slotted = [](const nvim::Grid& grid) {
       return !grid.slots.empty() && grid.placement != nvim::NvimPlacement::hidden && grid.placement != nvim::NvimPlacement::external;

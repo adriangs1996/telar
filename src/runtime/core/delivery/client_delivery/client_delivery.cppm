@@ -220,21 +220,23 @@ export {
 
         // A pane that is not a terminal says so before the snapshot names it.
         for (const auto* pane : model_.panes.items()) {
-          if (pane != nullptr && pane->kind() != PaneKind::terminal && matchesSnapshot(*pane, request.location)) {
-            send(PaneKindNotice{.pane_id = pane->id, .kind = pane->kind()});
-            ExplorerScratch scratch; // NOLINT(cppcoreguidelines-pro-type-member-init): the decoder writes the windows it hands back, so zeroing them first would be waste
+          if (pane == nullptr || pane->kind() == PaneKind::terminal || !matchesSnapshot(*pane, request.location)) {
+            continue;
+          }
 
-            // And an explorer, where its windows are.
-            if (const auto kept = explorerKept(*pane, scratch)) {
-              send(*kept);
-            }
+          send(PaneKindNotice{.pane_id = pane->id, .kind = pane->kind()});
+          ExplorerScratch scratch; // NOLINT(cppcoreguidelines-pro-type-member-init): the decoder writes the windows it hands back, so zeroing them first would be waste
 
-            // And an editor, the files it holds, for the explorer to mark whatever tab shows.
-            if (const auto editor = asNvim(pane); editor && !editor->body.editor.screen().files().files.empty()) {
-              tellOpenFiles(pane->id, editor->body.editor.screen().files(), [&](const NvimOpenFiles& message) {
-                send(message);
-              });
-            }
+          // And an explorer, where its windows are.
+          if (const auto kept = explorerKept(*pane, scratch)) {
+            send(*kept);
+          }
+
+          // And an editor, the files it holds, for the explorer to mark whatever tab shows.
+          if (const auto editor = asNvim(pane); editor && !editor->body.editor.screen().files().files.empty()) {
+            tellOpenFiles(pane->id, editor->body.editor.screen().files(), [&](const NvimOpenFiles& message) {
+              send(message);
+            });
           }
         }
 

@@ -366,6 +366,8 @@ export namespace telar::runtime {
     static void pushCard(std::uint64_t pane, NvimCard card, std::span<const Byte> document, ReviewResult& result);
     // The shown file's content shows the lines a suggestion replaces.
     void commentCard(const Session& session, const ShownFile& shown, const StoredComment& comment, Byte thread, ReviewResult& result) const;
+    // The thread's agent follows the card of `root`, in its lane: none clears the one the card showed.
+    void threadAgentCard(std::uint64_t pane, const StoredComment& root, ReviewResult& result) const;
     // The last request that sent the thread of `root`, while the person keeps it open.
     [[nodiscard]] ds::Option<std::size_t> requestOf(const StoredComment& root) const noexcept;
     // The requests of review `key` the person still waits on: a thread of each is open, or, for
@@ -377,6 +379,8 @@ export namespace telar::runtime {
     void openReview(const ReviewRequest& request, const JsonValue& parsed, std::string_view path, ReviewResult& result);
     void markViewed(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
     void judgeComment(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result);
+    // Removes comment `id` and withdraws its card from every pane that shows the review.
+    void deleteComment(const Session& session, std::uint64_t id, ReviewResult& result);
     void applied(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
     void openThread(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
     void stage(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
@@ -391,6 +395,9 @@ export namespace telar::runtime {
     [[nodiscard]] bool keptIn(const ReviewAgent& agent, std::string_view root) const noexcept;
     void replyTo(const Session& session, const ReviewRequest& request, Text& path, StoredComment& stored);
     void delivered(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
+    // The hunks `agent` is handed, to count once its turn ends the ones it changed, and the
+    // threads, whose cards show it from now on.
+    void rememberSent(const Session& session, const JsonValue& parsed, std::uint64_t agent);
     static void promptHeader(const Session& session, std::string_view what, Text& out);
     void hunkExcerpt(const Session& session, std::string_view path, std::uint32_t first_line, std::uint32_t last_line, Text& out) const;
     void fixPrompt(const Session& session, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent);

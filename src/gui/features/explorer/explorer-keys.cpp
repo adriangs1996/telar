@@ -271,8 +271,12 @@ namespace telar::gui::features::explorer {
       const bool erases = chord.key == KeyChord::Key::backspace && chord.has(KeyChord::Modifier::super);
 
       // Enter with a modifier opens a file elsewhere in the editor, as it does in its picker.
-      result.assign(erases ? named(KeyChord::Key::erase) : chord.key == KeyChord::Key::enter ? enterWith(chord)
-                                                                                             : named(chord.key));
+      if (erases) {
+        result.assign(named(KeyChord::Key::erase));
+      } else {
+        result.assign(chord.key == KeyChord::Key::enter ? enterWith(chord) : named(chord.key));
+      }
+
       return result;
     }
 

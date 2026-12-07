@@ -240,7 +240,7 @@ namespace telar::gui::application::nvim {
     return workbench::splitEditor(session, ClientLayoutAxis::horizontal, files.view(), {.line = place.line, .column = place.column});
   }
 
-  bool edit(Session& session, std::uint64_t pane_id, std::span<const std::string_view> paths, NvimOpenIn in) {
+  bool edit(Session& session, std::uint64_t pane_id, std::span<const std::string_view> paths, NvimOpenIn where) {
     const auto fits = [](std::string_view path) {
       return !path.empty() && path.size() <= max_nvim_path_bytes;
     };
@@ -251,7 +251,7 @@ namespace telar::gui::application::nvim {
 
     if (const auto shown = beside(session, pane_id); shown != 0) {
       for (const auto path : paths) {
-        show(session, shown, {.path = path, .in = in});
+        show(session, shown, {.path = path, .in = where});
       }
 
       workbench::focusPane(session, shown);

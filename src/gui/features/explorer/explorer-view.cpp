@@ -3150,8 +3150,8 @@ namespace telar::gui::features::explorer {
       return {.kind = ActionKind::review, .machine = window.machine};
     }
 
-    // `gf`: the files chosen open in the editor of the tab, where `in` says.
-    Action openFiles(View& view, const State& state, const Context& context, NvimOpenIn in = NvimOpenIn::place) {
+    // `gf`: the files chosen open in the editor of the tab, at the place `where` names.
+    Action openFiles(View& view, const State& state, const Context& context, NvimOpenIn where = NvimOpenIn::place) {
       const auto& window = windowAt(view.windows, view.current);
 
       // A worktree opens as a project does: an editor of its own, in a tab beside this one.
@@ -3169,7 +3169,7 @@ namespace telar::gui::features::explorer {
       }
 
       // On the machine the files are on: an editor runs beside what it edits.
-      return {.kind = ActionKind::open, .machine = windowAt(view.windows, view.current).machine, .in = in};
+      return {.kind = ActionKind::open, .machine = windowAt(view.windows, view.current).machine, .in = where};
     }
 
     // `l`: unfolds a directory, then moves into it; on a file it opens it, as in a tree of Neovim.

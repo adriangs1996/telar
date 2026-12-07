@@ -149,7 +149,7 @@ namespace telar::gui::qt {
       const Rect full{.width = paint.shape.size.x, .height = paint.shape.size.y};
       const auto& style = paint.shape.style;
 
-      if (covered.empty() && !style.replace_background && style.fill.a == 0 && style.border_width > 0) {
+      if (covered.empty() && !style.replace_background && style.fill.a <= 0.0F && style.border_width > 0) {
         // Inside both the corners and the inner edge of the border, the shader is transparent.
         const auto inset = std::max(style.radius, style.border_width);
 
@@ -162,7 +162,9 @@ namespace telar::gui::qt {
       // Keep a physical pixel around the cut so a fractional pane edge cannot reveal it.
       const auto cut = full.intersect(covered.inset(1, 1));
       if (cut.empty()) {
-        return {full, {}, {}, {}};
+        const Rect none;
+
+        return {full, none, none, none};
       }
 
       return {

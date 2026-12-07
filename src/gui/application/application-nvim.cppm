@@ -125,10 +125,10 @@ export namespace telar::gui::application::nvim {
   // beside the focused pane when the tab has none. False when neither could be done.
   bool edit(Session& session, std::uint64_t pane_id, const Place& place);
 
-  // Shows the files `paths` in the editor of the tab `pane_id` is in, where `in` says, which
+  // Shows the files `paths` in the editor of the tab `pane_id` is in, at the place `where` names, which
   // takes the focus; or opens one editor on all of them beside the focused pane when the tab has
   // none. False when neither could be done.
-  bool edit(Session& session, std::uint64_t pane_id, std::span<const std::string_view> paths, NvimOpenIn in);
+  bool edit(Session& session, std::uint64_t pane_id, std::span<const std::string_view> paths, NvimOpenIn where);
 
   // Whether the window is to read its clipboard for the pane, which giveClipboard answers: the
   // runtime executes a read the person allowed, or one its policy allows.
