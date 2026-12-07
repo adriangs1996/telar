@@ -8,10 +8,10 @@ antes de seguir.
 Se salda justo después de panes en la fase 5, antes de agents y workspaces, un commit por recurso
 (tachando casillas). Nada se difiere sin entrar aquí.
 
-- [ ] clipboard copy (CopySelection)
-- [ ] clipboard paste (PastePaneClipboard)
-- [ ] clipboard CompleteClipboardDesktop
-- [ ] clipboard expire_pending (OnInterval, hoy en `Runtime::publish`)
+- [x] clipboard copy (CopySelection): entrada `panes/copy` (lee el terminal, que solo panes escribe)
+- [x] clipboard paste (PastePaneClipboard): entrada `panes/paste` (escribe la entrada del pane)
+- [x] clipboard CompleteClipboardDesktop: `panes/paste`; el Runtime añade el interés de lectura (media)
+- [x] clipboard expire_pending: `OnInterval<100>`; el Runtime corre las entradas de intervalo en cada publish
 - [ ] files ChangeFiles: el paso del loop (avisar a los editores de los movimientos, `held_changes_`)
 - [ ] files open_explorer (CreateExplorerPane, KeepExplorer)
 - [ ] files release_held_changes (OnInterval)
@@ -178,6 +178,13 @@ workspaces.
   no construye).
 
 ## Decisiones que se desvían del brief
+
+- Copiar y pegar del portapapeles son entradas de panes (`panes/copy`, `panes/paste`), no de
+  clipboard: leen el terminal y escriben la entrada del pane, que solo panes escribe, y panes ya
+  llama a la política de clipboard (`Clipboard::configure`, `eligible`); al revés sería un ciclo de
+  targets. El grant `Calls<ConcurrentMemory>` presta el asignador del runtime al lector de texto.
+- Las entradas `OnInterval` corren en cada pasada de `publish` (como lo que sustituyen), y el loop
+  no duerme más que el intervalo más corto.
 
 - `history/delete` → `history/delete_entries`, `history/import` → `history/import_entries`,
   `worktrees/register` → `worktrees/add`: `delete` y `register` son palabras clave de C++ y

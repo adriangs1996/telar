@@ -797,6 +797,12 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<ConcurrentMemory>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.memory_;
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Counts<diagnostics::RuntimeCounters>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.model_.metrics;
@@ -959,11 +965,7 @@ export {
 
       void handle(std::uint64_t identity, const CompleteClipboardDesktop& message);
 
-      void handle(std::uint64_t identity, const PastePaneClipboard& message);
-
       void handle(std::uint64_t identity, const ReadPaneTheme& message);
-
-      void handle(std::uint64_t identity, const CopySelection& message);
 
       void handle(std::uint64_t identity, const SendPaneText& message);
 

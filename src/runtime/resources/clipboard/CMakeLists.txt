@@ -4,6 +4,5 @@ telar_add_domain(runtime resources/clipboard
     clipboard.cpp
   DEPS transport dispatch workers terminal state/memory)
 telar_add_entry(clipboard read)
-telar_add_entry(clipboard copy)
-telar_add_entry(clipboard paste)
+telar_add_entry(clipboard expire_pending)
 telar_add_entry(clipboard stage_attachment)

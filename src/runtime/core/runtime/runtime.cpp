@@ -30,6 +30,7 @@ import telar.runtime.resources.monitor;
 import telar.runtime.resources.clipboard;
 import telar.runtime.state.memory.geometry_lease;
 import telar.runtime.state.memory.workspace_notifications;
+import telar.runtime.resources.panes.paste;
 import telar.runtime.resources.panes.reap_exited;
 import telar.runtime.resources.panes.read_pty_output;
 import telar.runtime.resources.panes.search_text;
@@ -3584,22 +3585,12 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompleteClipboardDesktop& message) {
-    auto& sender = requireClient(clients_, identity);
-    if (const auto pane = resources::Clipboard::complete(model_.panes, sender, message)) {
-      panes_.flushInput(*pane);
-      media_.updateReadInterest(*pane);
-    } else {
-      // The editor is answered, and the read executed, on its next refresh.
-      static_cast<void>(resources::Clipboard::completeEditor(model_.panes, sender, message));
-    }
-  }
+    Lender lender{*this, identity};
 
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const PastePaneClipboard& message) {
-    resources::Clients clients{clients_};
-
-    panes_.pasteClipboard(model_.panes, clients, identity, message);
+    // How much more the terminal reads follows what its clients took of its frames.
+    dispatch::Entry<"panes", resources::panes::Paste>::run(lender, message, [this](PaneRef<TerminalBody> pane) {
+      media_.updateReadInterest(pane);
+    });
   }
 
   template <EventLoop Poller, typename Background>
@@ -3611,12 +3602,6 @@ namespace telar::runtime {
     const auto reply = Panes::readTheme(model_.panes, owner_colors, message);
 
     requireClient(clients_, identity).connection.send(reply);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CopySelection& message) {
-    panes_.copySelection(model_.panes, requireClient(clients_, identity), message);
   }
 
   template <EventLoop Poller, typename Background>
@@ -4115,14 +4100,19 @@ namespace telar::runtime {
   std::chrono::nanoseconds Runtime<Poller, Background>::publish(Clock::time_point now) {
     TELAR_TRACE("runtime.publish");
     admissions_.expire(now);
-    runtime_clipboard_.expire(clients_, now);
-    attachments_.expire(clients_, now);
+    // Periodic entries run on every wake, which comes at least as often as the nearest asks.
+    dispatch::Entries::intervals([&]<typename Entry> {
+      Lender lender{*this, 0};
+
+      Entry::run(lender, now);
+    });
+
     releaseChanges(now);
     media_.collect(model_, clients_, panes_);
     // The longest a wake waits, and how soon it comes again while executions run.
     constexpr auto idle_wait = std::chrono::milliseconds{100};
     constexpr auto execution_wait = std::chrono::milliseconds{10};
-    std::chrono::nanoseconds timeout = idle_wait;
+    std::chrono::nanoseconds timeout = std::chrono::milliseconds{std::min<std::int64_t>(idle_wait.count(), dispatch::Entries::nearest_interval)};
 
     // The listener's rest is shorter than the longest wait: the next publish ends it.
     if (listener_resting_ && listener_.waitDescriptor() >= 0) {

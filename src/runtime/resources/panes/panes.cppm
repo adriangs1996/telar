@@ -27,7 +27,6 @@ import telar.runtime.terminal.control;
 import telar.client;
 import telar.platform.events;
 import telar.runtime.host.stream_read_buffer;
-import telar.runtime.terminal.text_reader;
 import telar.sys.posix;
 import telar.config.runtime;
 import telar.runtime.history.event;
@@ -649,23 +648,6 @@ export {
         return control_policy_;
       }
 
-      inline void copySelection(PaneStore& panes, ClientSession& client, const CopySelection& request) {
-        if (client.attachment(request.pane_id) == nullptr) {
-          return;
-        }
-
-        auto pane = telar::runtime::requireTerminal(panes, request.pane_id);
-        constexpr std::size_t clipboard_limit = std::size_t{1024} * 1024;
-        TextReader reader{memory_, pane.body.terminal, clipboard_limit};
-
-        reader.copy(request);
-        if (reader.truncated()) {
-          throw RequestError{FailureCode::resource_limit, "Selection exceeds the clipboard limit"};
-        }
-
-        client.clipboard.replace(pane.core.id, reader.bytes());
-      }
-
       // Request `request_id` asked to type into a pane whose input queue holds its limit: the
       // program in it is not reading, which is its own state, not the runtime's capacity.
       inline static void refuseFullQueue(ClientSession& client, std::uint64_t request_id) {
@@ -702,38 +684,6 @@ export {
         pane.core.last_input = std::chrono::steady_clock::now();
         flushInput(pane);
         client.connection.send(RequestCompleted{.request_id = request.request_id});
-      }
-
-      inline void pasteClipboard(PaneStore& panes, resources::Clients& clients, std::uint64_t client_id, const PastePaneClipboard& request) {
-        auto pane = telar::runtime::requireTerminalGeneration(panes, request.pane_id, request.pane_generation);
-        const auto* client = clients.find(client_id);
-        if (client == nullptr || !resources::Clipboard::eligible(*client, pane) || pane.core.output_closed) {
-          throw RequestError{FailureCode::invalid_request, "Clipboard paste requires a live visible attachment"};
-        }
-
-        if (request.listing_only) {
-          // A listing begun before a mode reset completes without reading text.
-          if (pane.body.terminal.pasteEvents()) {
-            if (!pane.body.terminal.clipboardControl().paste({.client = client->id, .generation = client->generation}, request.primary, request.available)) {
-              throw RequestError{FailureCode::resource_limit, "Clipboard response is pending"};
-            }
-
-            pane.body.resumeControl();
-          }
-        } else if (!request.text.empty()) {
-          const bool bracketed = pane.body.terminal.mode(GHOSTTY_MODE_BRACKETED_PASTE);
-          if (!admitInput(pane, typedSize(bracketed, request.text, {}))) {
-            throw RequestError{FailureCode::resource_limit, "Paste exceeds available pane input capacity"};
-          }
-
-          paste(pane, request.text, bracketed);
-        }
-
-        clients.noteInput(client_id, request.pane_id);
-        flushInput(telar::runtime::requireTerminal(panes, request.pane_id));
-        if (auto* current = clients.find(client_id)) {
-          current->connection.send(RequestCompleted{.request_id = request.request_id});
-        }
       }
 
       // The theme a pane's programs read their colors from: that of the client owning its
