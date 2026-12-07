@@ -757,6 +757,11 @@ return {api_version = 2, client = {
       press(Qt::Key_Escape, QString{});
       QTRY_VERIFY2_WITH_TIMEOUT(shown().contains(QStringLiteral("TELAR <EDITOR> OK")), qPrintable(shown()), runtime_wait_ms);
 
+      press(Qt::Key_Space, QStringLiteral(" "));
+      QTRY_VERIFY_WITH_TIMEOUT(shown().contains(QStringLiteral("f  Find files")), runtime_wait_ms);
+      press(Qt::Key_Escape, QString{});
+      QTRY_VERIFY_WITH_TIMEOUT(!shown().contains(QStringLiteral("f  Find files")), runtime_wait_ms);
+
       // The cursor is a layer of its own: a step to the next cell is taken at once, a jump
       // along its row slides there, and both end on the cell Neovim's cursor is on.
       {
@@ -2471,11 +2476,6 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       client_->notifications()->activate(client_->notifications()->identity(card->id));
       QTRY_COMPARE_WITH_TIMEOUT(client_->tabs()->rows()->rowCount(), tabs + 1, runtime_wait_ms);
       reviewed(QStringLiteral("the notification's Review, from the agent's workspace: "));
-    }
-
-    [[qt::slot]] void editorAndExplorerKnowOfEachOther() {
-      // The whole program runs close to the time its test is given: this case runs when it is
-      // asked for by its name, as the test `gui-quick-explorer` asks.
       if (QTest::currentTestFailed()) {
         return;
       }
@@ -2561,6 +2561,11 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       // Go to agent: its pane takes the focus, in its own workspace.
       editorView()->goToAgent(agent.pane_id);
       QTRY_COMPARE_WITH_TIMEOUT(focusedPaneId(), agent.pane_id, runtime_wait_ms);
+    }
+
+    [[qt::slot]] void editorAndExplorerKnowOfEachOther() {
+      // The whole program runs close to the time its test is given: this case runs when it is
+      // asked for by its name, as the test `gui-quick-explorer` asks.
       if (!QCoreApplication::arguments().contains(QStringLiteral("editorAndExplorerKnowOfEachOther"))) {
         QSKIP("Runs when asked for by its name, as the test gui-quick-explorer does");
       }

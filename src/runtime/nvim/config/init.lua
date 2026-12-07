@@ -451,7 +451,7 @@ vim.api.nvim_create_autocmd("WinClosed", {
   end,
 })
 
--- The user's layer, last: what it sets wins. One that fails leaves the base working and says why.
+-- The user's layer overrides the base. One that fails leaves the base working and says why.
 local user = vim.fn.stdpath("config") .. "/init.lua"
 if vim.uv.fs_stat(user) then
   vim.env.MYVIMRC = user
@@ -460,5 +460,147 @@ if vim.uv.fs_stat(user) then
     vim.schedule(function()
       vim.notify("telar: " .. user .. " failed: " .. tostring(failure), vim.log.levels.ERROR)
     end)
+  end
+end
+
+local api = vim.api
+local leader = vim.fn.keytrans(api.nvim_replace_termcodes("<Leader>", true, true, true))
+
+local function keymap_tree(mode)
+  local root = { children = {} }
+  local function add(mappings)
+    for _, mapping in ipairs(mappings) do
+      local lhs = vim.fn.keytrans(mapping.lhsraw)
+      if lhs:sub(1, #leader) == leader and #lhs > #leader then
+        local node, rest = root, lhs:sub(#leader + 1)
+        while rest ~= "" do
+          local key = rest:match("^<[^>]+>") or vim.fn.strcharpart(rest, 0, 1)
+          node.children[key] = node.children[key] or { children = {} }
+          node, rest = node.children[key], rest:sub(#key + 1)
+        end
+        node.mapping = mapping
+      end
+    end
+  end
+
+  add(api.nvim_get_keymap(mode))
+  add(api.nvim_buf_get_keymap(0, mode))
+  return root
+end
+
+local function read_guide_key(node, prefix)
+  local lines = {}
+  if node.mapping and not node.children["<CR>"] then
+    lines[1] = "<Enter>  " .. vim.fn.strtrans(node.mapping.desc or node.mapping.rhs or "")
+  end
+  for _, key in ipairs(vim.fn.sort(vim.tbl_keys(node.children))) do
+    local child = node.children[key]
+    local label = child.mapping and (child.mapping.desc or child.mapping.rhs or "") or ""
+    if next(child.children) then
+      label = label ~= "" and (label .. " …") or "…"
+    end
+    lines[#lines + 1] = key .. "  " .. vim.fn.strtrans(label)
+  end
+
+  local height = vim.o.lines - vim.o.cmdheight - 3
+  if height < 1 or vim.o.columns < 4 then
+    return pcall(vim.fn.getcharstr, -1, { cursor = "keep" })
+  end
+
+  -- shortcut: mapped page keys take precedence, add another paging gesture if they hide entries.
+  local page = #lines > height and not (node.children["<PageUp>"] or node.children["<PageDown>"])
+  local footer = page and " PgUp/PgDn · Esc " or " Esc to close "
+  local width = math.max(vim.fn.strdisplaywidth(prefix) + 2, vim.fn.strdisplaywidth(footer))
+  for _, line in ipairs(lines) do
+    width = math.max(width, vim.fn.strdisplaywidth(line))
+  end
+  local buffer = api.nvim_create_buf(false, true)
+  vim.bo[buffer].bufhidden = "wipe"
+  local window = api.nvim_open_win(buffer, false, {
+    relative = "editor",
+    anchor = "SE",
+    row = vim.o.lines - vim.o.cmdheight - 1,
+    col = vim.o.columns,
+    width = math.min(width, vim.o.columns - 2),
+    height = math.min(#lines, height),
+    border = "rounded",
+    title = " " .. prefix .. " ",
+    title_pos = "center",
+    footer = footer,
+    footer_pos = "right",
+    style = "minimal",
+    focusable = false,
+    mouse = false,
+    noautocmd = true,
+  })
+  vim.wo[window].wrap = false
+
+  local first, ok, key = 1
+  repeat
+    api.nvim_buf_set_lines(buffer, 0, -1, false, vim.list_slice(lines, first, first + height - 1))
+    vim.cmd.redraw()
+    ok, key = pcall(vim.fn.getcharstr, -1, { cursor = "keep" })
+    local direction = ok and page and ({ ["<PageUp>"] = -1, ["<PageDown>"] = 1 })[vim.fn.keytrans(key)]
+    if not direction then
+      break
+    end
+    first = math.max(1, math.min(first + direction * height, #lines - height + 1))
+  until not api.nvim_win_is_valid(window)
+
+  if api.nvim_win_is_valid(window) then
+    api.nvim_win_close(window, true)
+  end
+  return ok, key
+end
+
+local function guide_keys(mode)
+  local count, register = vim.v.count, vim.v.register
+  local command = (register ~= '"' and ('"' .. register) or "") .. (count > 0 and tostring(count) or "")
+  local node = keymap_tree(mode)
+  if not next(node.children) then
+    api.nvim_feedkeys(api.nvim_replace_termcodes(command .. leader, true, true, true), "ni", false)
+    return
+  end
+
+  local prefix, title = leader, leader == "<Space>" and "Space" or leader
+  while true do
+    local key = vim.fn.getcharstr(0)
+    if key == "" then
+      local ok
+      ok, key = read_guide_key(node, title)
+      if not ok then
+        return
+      end
+    end
+
+    key = vim.fn.keytrans(key)
+    if key == "<Esc>" or key == "<C-C>" then
+      return
+    end
+    if key == "<CR>" and node.mapping and not node.children[key] then
+      break
+    end
+    node = node.children[key]
+    if not node then
+      return
+    end
+    prefix, title = prefix .. key, title .. " " .. key
+    if node.mapping and (node.mapping.nowait == 1 or not next(node.children)) then
+      break
+    end
+  end
+
+  -- Replay the whole mapping so Neovim still handles local precedence and remapping.
+  api.nvim_feedkeys(api.nvim_replace_termcodes(command .. prefix, true, true, true), "mit", false)
+end
+
+if vim.g.telar_key_guide ~= false then
+  for _, mode in ipairs({ "n", "x" }) do
+    if vim.fn.maparg(leader, mode) == "" then
+      -- A native mapping can complete before the leader fallback opens the guide.
+      vim.keymap.set(mode, leader, function()
+        guide_keys(mode)
+      end, { silent = true, desc = "Show leader keys" })
+    end
   end
 end

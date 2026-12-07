@@ -13,6 +13,8 @@ if(BUILD_TESTING)
   # The editor's side of a review, and its trust of a pull request's worktree, in a Neovim of its own when the machine has one.
   find_program(TELAR_NVIM nvim)
   if(TELAR_NVIM)
+    add_test(NAME runtime.nvim.keys.leader COMMAND "${TELAR_NVIM}" --headless --clean -l "${CMAKE_CURRENT_SOURCE_DIR}/tests/keys_spec.lua")
+    set_tests_properties(runtime.nvim.keys.leader PROPERTIES LABELS runtime.nvim TIMEOUT 10)
     add_test(NAME runtime.nvim.status COMMAND "${TELAR_NVIM}" --headless --clean -l "${CMAKE_CURRENT_SOURCE_DIR}/tests/status_spec.lua")
     set_tests_properties(runtime.nvim.status PROPERTIES LABELS runtime.nvim TIMEOUT 20)
     add_test(NAME runtime.nvim.files COMMAND "${TELAR_NVIM}" --headless --clean -l "${CMAKE_CURRENT_SOURCE_DIR}/tests/files_spec.lua")

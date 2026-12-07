@@ -496,6 +496,12 @@ installs nothing: no plugins and no language servers, and it fetches nothing. `<
 explorer at the file being edited. `<leader>f` waits `timeoutlen` for the `e` of
 `<leader>fe` before it opens the picker.
 
+Pause after `<leader>` in Normal or Visual mode to see the available keys and their
+descriptions, including buffer-local mappings. The guide opens after `timeoutlen` and then
+waits for the next key without a deadline. Escape closes it. If a sequence runs a command and
+also has longer mappings, press Enter in the guide to run the shorter command. Set
+`vim.g.telar_key_guide = false` in your editor layer to turn off the guide.
+
 Text is highlighted with tree-sitter. Neovim ships parsers for C, Lua, Markdown, Vim script
 and its help; telar brings the ones for Bash, C++, CSS, a diff, a Dockerfile, Go, HTML, Java,
 JavaScript, JSON, Make, Python, regular expressions, Ruby, Rust, TOML, TypeScript, TSX, YAML
