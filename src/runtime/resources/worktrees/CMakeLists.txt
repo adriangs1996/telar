@@ -7,6 +7,7 @@ telar_add_entry(worktrees add)
 telar_add_entry(worktrees launch)
 telar_add_entry(worktrees forget)
 telar_add_entry(worktrees list)
+telar_add_entry(worktrees observe)
 
 if(BUILD_TESTING)
   telar_add_domain_tests(resources/worktrees LINK telar::base telar::platform telar::vocabulary)

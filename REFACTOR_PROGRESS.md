@@ -15,9 +15,9 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [x] files ChangeFiles: `files/hold_changes` (loop) avisa a los editores por `resources::panes::Editors` y pasa la petición a `files/change_files` (workers, `OnPassed`)
 - [x] files KeepExplorer: `panes/keep_explorer`. CreateExplorerPane sigue en `files/open_explorer` vía Runtime: coloca un pane en un workspace, sale con workspaces
 - [x] files release_held_changes: `OnInterval<100>`, y también cuando un editor responde
-- [ ] worktrees launch (LaunchWorktree)
-- [ ] worktrees forget (ForgetWorktree)
-- [ ] worktrees: sondeo, refresco y detección por intervalo (hoy los llama `Runtime::publish`)
+- [ ] worktrees launch (LaunchWorktree): crea un workspace (`WorkspaceService`); sale con la interfaz de workspaces
+- [ ] worktrees forget (ForgetWorktree): cierra su workspace; sale con la interfaz de workspaces
+- [x] worktrees: sondeo, refresco y detección: `worktrees/observe` (`OnInterval<100>`). La detección guarda por ranura de la tabla de panes la revisión de cwd que miró (antes `Pane::worktree_checked_cwd`, que escribía en la tabla de panes); la sonda va a los workers por `Passes<WorktreeProbeRequest>`
 - [ ] editor send_input (NvimInput, NvimPaste, NvimMouse, NvimFocus)
 - [ ] editor navigate (NvimNavigate)
 - [ ] editor answer_prompts (NvimMenuSelect, NvimPromptReply)
@@ -209,8 +209,9 @@ Se quedan en su recurso aunque tocan panes: `files/hold_changes` (ChangeFiles) y
   clipboard: leen el terminal y escriben la entrada del pane, que solo panes escribe, y panes ya
   llama a la política de clipboard (`Clipboard::configure`, `eligible`); al revés sería un ciclo de
   targets. El grant `Calls<ConcurrentMemory>` presta el asignador del runtime al lector de texto.
-- Las entradas `OnInterval` corren en cada pasada de `publish` (como lo que sustituyen), y el loop
-  no duerme más que el intervalo más corto.
+- Las entradas `OnInterval` corren en cada pasada de `publish` (como lo que sustituyen), después de
+  recoger los procesos que salieron y antes de `reap_exited`, y el loop no duerme más que el
+  intervalo más corto.
 
 - `history/delete` → `history/delete_entries`, `history/import` → `history/import_entries`,
   `worktrees/register` → `worktrees/add`: `delete` y `register` son palabras clave de C++ y

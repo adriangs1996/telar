@@ -821,11 +821,25 @@ export {
         }
 
         template <typename Grant>
-          requires requires { Grant::passes; }
+          requires std::same_as<Grant, dispatch::Passes<ChangeFiles>>
         [[tbc::generic]] inline auto lend() {
-          return [&background = runtime.background_]<typename Request>(const ClientSession& client, const Request& request) {
+          return [&background = runtime.background_](const ClientSession& client, const ChangeFiles& request) {
             submitBackground(background, client, request);
           };
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Passes<resources::worktrees::WorktreeProbeRequest>>
+        [[tbc::generic]] inline auto lend() {
+          return [&background = runtime.background_](const resources::worktrees::WorktreeProbeRequest& request) {
+            return background.observeWorktree(request);
+          };
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::Worktrees>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.worktrees_;
         }
 
         template <typename Grant>

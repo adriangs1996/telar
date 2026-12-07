@@ -124,7 +124,7 @@ namespace {
 
     check(::poll(&completion, 1, 1000) == 1);
     for (unsigned attempt = 0; attempt < 1000; ++attempt) {
-      service.collect(model);
+      service.collect(model.worktrees, model.panes);
       if (::poll(&completion, 1, 0) == 0) {
         return;
       }
@@ -148,7 +148,7 @@ namespace {
     GatedWorktreeDetector probe;
     resources::worktrees::Detection<GatedWorktreeDetector&> service{probe};
 
-    service.tick(model);
+    service.tick(model.worktrees, model.panes);
     pane.core.cwd.assign("/tmp/changed");
     ++pane.core.cwd_revision;
     probe.release();
@@ -156,13 +156,13 @@ namespace {
     check(model.workspaces.size() == 0 && model.worktrees.containing("/tmp") == nullptr);
 
     probe.released = false;
-    service.tick(model);
+    service.tick(model.worktrees, model.panes);
     ++pane.core.generation;
     probe.release();
     collect(model, service);
     check(model.worktrees.containing(pane.core.cwd) == nullptr);
     ++pane.core.cwd_revision;
-    service.tick(model);
+    service.tick(model.worktrees, model.panes);
     collect(model, service);
     const auto* entry = model.worktrees.containing(pane.core.cwd);
 
@@ -170,7 +170,7 @@ namespace {
     const auto revision = model.workspaceRevision();
 
     ++pane.core.cwd_revision;
-    service.tick(model);
+    service.tick(model.worktrees, model.panes);
     check(model.workspaceRevision() == revision);
 
     for (unsigned index = 0; index < 47; ++index) {
@@ -181,7 +181,7 @@ namespace {
 
     pane.core.cwd.assign("/tmp/another");
     ++pane.core.cwd_revision;
-    service.tick(model);
+    service.tick(model.worktrees, model.panes);
     collect(model, service);
     check(model.worktrees.containing(pane.core.cwd) == nullptr);
     for (unsigned index = 0; index < 16; ++index) {
@@ -214,7 +214,7 @@ namespace {
     pane.core.cwd.assign("/repository-second");
     ++pane.core.cwd_revision;
     probe.release();
-    service.tick(model);
+    service.tick(model.worktrees, model.panes);
     collect(model, service);
     const auto* second = model.worktrees.containing("/repository-second");
 

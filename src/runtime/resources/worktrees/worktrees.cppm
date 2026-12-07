@@ -22,11 +22,11 @@ export namespace telar::runtime::resources {
     explicit Worktrees(Limits& limits);
 
     // Asks for what the git of the worktree checked longest ago says, once its interval passed,
-    // one worktree at a time. Kept here: the background is the runtime's pool. Not inlined:
+    // one worktree at a time: `pass` hands the probe to the workers, false when they are full. Not inlined:
     // publish() calls it on every wake, and its locals in publish()'s frame would span stack
     // pages that each cost a page fault after a pane's fork() (see Connection::read).
-    template <typename Background>
-    [[gnu::noinline]] [[tbc::generic]] inline void observe(const runtime::Worktrees& worktrees, Background& background) {
+    template <typename Pass>
+    [[gnu::noinline]] [[tbc::generic]] inline void observe(const runtime::Worktrees& worktrees, Pass& pass) {
         if (observing_) {
           return;
         }
@@ -58,7 +58,7 @@ export namespace telar::runtime::resources {
         request.identity = selected->id;
         request.path.assign(selected->path);
         request.base = selected->base;
-        if (background.observeWorktree(request)) {
+        if (pass(request)) {
           observing_ = selected->id;
         }
     }
@@ -70,10 +70,10 @@ export namespace telar::runtime::resources {
     static void refresh(runtime::Worktrees& worktrees, const PaneStore& panes, const WorkspaceStore& workspaces) noexcept;
 
     // Registers the checkouts the panes entered, which the detection's thread found.
-    void detect(RuntimeModel& model);
+    void detect(runtime::Worktrees& worktrees, const PaneStore& panes);
 
     // Registers what the detection's thread found since.
-    void collectDetected(RuntimeModel& model);
+    void collectDetected(runtime::Worktrees& worktrees, const PaneStore& panes);
 
     // What signals that the detection found a checkout.
     [[nodiscard]] int detectionDescriptor() const noexcept;

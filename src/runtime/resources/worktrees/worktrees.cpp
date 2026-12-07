@@ -105,12 +105,12 @@ namespace telar::runtime::resources {
     }
   }
 
-  void Worktrees::detect(RuntimeModel& model) {
-    detection_.tick(model);
+  void Worktrees::detect(runtime::Worktrees& worktrees, const PaneStore& panes) {
+    detection_.tick(worktrees, panes);
   }
 
-  void Worktrees::collectDetected(RuntimeModel& model) {
-    detection_.collect(model);
+  void Worktrees::collectDetected(runtime::Worktrees& worktrees, const PaneStore& panes) {
+    detection_.collect(worktrees, panes);
   }
 
   int Worktrees::detectionDescriptor() const noexcept {

@@ -1088,6 +1088,7 @@
     "src/runtime/resources/worktrees/git_probe/git_probe.cppm": "telar.runtime.resources.worktrees.git_probe",
     "src/runtime/resources/worktrees/launch/launch.cppm": "telar.runtime.resources.worktrees.launch",
     "src/runtime/resources/worktrees/list/list.cppm": "telar.runtime.resources.worktrees.list",
+    "src/runtime/resources/worktrees/observe/observe.cppm": "telar.runtime.resources.worktrees.observe",
     "src/runtime/resources/worktrees/worktrees.cppm": "telar.runtime.resources.worktrees",
     "src/runtime/server/config/loader/loader.cppm": "telar.runtime.server.config.loader",
     "src/runtime/server/server/server-tap.cppm": "telar.runtime.server.server:tap",

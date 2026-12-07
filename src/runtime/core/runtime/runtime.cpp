@@ -3651,7 +3651,7 @@ namespace telar::runtime {
       deliverShellWords({.client = result.client, .request = result.request}, result.words.view(), result.truncated);
     });
 
-    worktrees_.collectDetected(model_);
+    worktrees_.collectDetected(model_.worktrees, model_.panes);
     agent_files_.collect(agents_);
     descriptions_.collect(agents_);
     if (const auto failures = background_.takeHistoryFailures()) {
@@ -3926,7 +3926,6 @@ namespace telar::runtime {
       agents_.refresh(model_, panes_, clients_, client_layouts_);
       agent_files_.tick(agents_, now);
       descriptions_.tick(agents_);
-      worktrees_.detect(model_);
     } catch (const std::bad_alloc&) { // NOLINT(bugprone-empty-catch): a service that runs out of memory tries again on the next wake
     } catch (const RequestError&) {   // NOLINT(bugprone-empty-catch): a service that runs out of capacity tries again on the next wake
     }
@@ -4011,13 +4010,6 @@ namespace telar::runtime {
   std::chrono::nanoseconds Runtime<Poller, Background>::publish(Clock::time_point now) {
     TELAR_TRACE("runtime.publish");
     admissions_.expire(now);
-    // Periodic entries run on every wake, which comes at least as often as the nearest asks.
-    dispatch::Entries::intervals([&]<typename Entry> {
-      Lender lender{*this, 0};
-
-      Entry::run(lender, now);
-    });
-
     media_.collect(model_, clients_, panes_);
     // The longest a wake waits, and how soon it comes again while executions run.
     constexpr auto idle_wait = std::chrono::milliseconds{100};
@@ -4063,8 +4055,13 @@ namespace telar::runtime {
 
     refreshServices(now);
 
-    resources::Worktrees::refresh(model_.worktrees, model_.panes, model_.workspaces);
-    worktrees_.observe(model_.worktrees, background_);
+    // Periodic entries run on every wake, which comes at least as often as the nearest asks.
+    dispatch::Entries::intervals([&]<typename Entry> {
+      Lender lender{*this, 0};
+
+      Entry::run(lender, now);
+    });
+
     {
       Lender lender{*this, 0};
 

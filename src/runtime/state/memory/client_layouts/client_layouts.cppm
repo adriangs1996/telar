@@ -374,7 +374,6 @@ export {
       // When listening_ports were last read.
       std::chrono::steady_clock::time_point ports_checked;
       std::uint64_t git_revision = 0;
-      ds::Option<std::uint64_t> worktree_checked_cwd;
       ds::Option<std::chrono::steady_clock::time_point> last_input;
       TabLocation location;
       ds::String<ConcurrentMemory> cwd;
