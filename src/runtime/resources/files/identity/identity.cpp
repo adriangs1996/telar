@@ -1,11 +1,11 @@
-module telar.runtime.resources.files.entry;
+module telar.runtime.resources.files.identity;
 
 import std;
 import telar.sys.posix;
 import telar.platform.paths;
 import telar.wire.files;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::files {
 
   namespace {
 

@@ -3,7 +3,7 @@ module telar.runtime.resources.files.touches;
 import std;
 import telar.sys.posix;
 import telar.platform.primitives;
-import telar.runtime.resources.files.entry;
+import telar.runtime.resources.files.identity;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;
@@ -11,7 +11,7 @@ import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.base.text.utf8;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::files {
 
   namespace {
 
@@ -133,20 +133,20 @@ namespace telar::runtime {
 
   }
 
-  TouchIndex::Pending::Pending(ConcurrentMemory& memory)
+  Touches::Pending::Pending(ConcurrentMemory& memory)
       : text(memory),
         directory(memory) {}
 
-  TouchIndex::Touch::Touch(ConcurrentMemory& memory)
+  Touches::Touch::Touch(ConcurrentMemory& memory)
       : path(memory) {}
 
-  TouchIndex::TouchIndex(ConcurrentMemory& memory)
+  Touches::Touches(ConcurrentMemory& memory)
       : memory_(memory),
         pending_(memory),
         touches_(memory),
         path_(memory) {}
 
-  void TouchIndex::note(const TouchNote& note) noexcept {
+  void Touches::note(const TouchNote& note) noexcept {
     // A command as long as a path can be names no more files than its first words do.
     if (note.text.empty() || note.text.size() > FileLimits::path_bytes || !note.directory.starts_with('/') || note.directory.size() > FileLimits::path_bytes) {
       return;
@@ -171,7 +171,7 @@ namespace telar::runtime {
     }
   }
 
-  bool TouchIndex::keep(const Pending& note, const Mention& mention) {
+  bool Touches::keep(const Pending& note, const Mention& mention) {
     const auto verb = mention.verb;
     const auto candidate = mention.word;
 
@@ -217,7 +217,7 @@ namespace telar::runtime {
     return true;
   }
 
-  void TouchIndex::resolve() {
+  void Touches::resolve() {
     ds::Vec<Pending, ConcurrentMemory> notes{memory_};
 
     {
@@ -256,7 +256,7 @@ namespace telar::runtime {
     }
   }
 
-  void TouchIndex::answer(const QueryTouches& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Touches::answer(const QueryTouches& request, EncodedReply<ConcurrentMemory>& reply) {
     if (!request.path.starts_with('/')) {
       throw RequestError{FailureCode::invalid_request, "The touches of a directory need its absolute path"};
     }

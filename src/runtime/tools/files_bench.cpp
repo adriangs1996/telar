@@ -74,7 +74,7 @@ namespace {
     const auto payload = Codec::encode(request, std::span<Byte>{frame});
     Samples samples;
     std::size_t reply_bytes = 0;
-    std::optional<FileService> service;
+    std::optional<resources::Files> service;
 
     for (std::size_t iteration = 0; iteration < workload.iterations; ++iteration) {
       if (workload.fresh || !service) {
@@ -107,8 +107,8 @@ namespace {
     constexpr double mebibyte = 1024.0 * 1024.0;
     std::vector<Byte> frame(frame_bytes);
     std::vector<Byte> scratch(frame_bytes);
-    FileService from{memory};
-    FileService into{memory};
+    resources::Files from{memory};
+    resources::Files into{memory};
     Samples reads;
     Samples writes;
     std::string partial;

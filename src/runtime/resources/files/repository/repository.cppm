@@ -10,7 +10,7 @@ import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.tbc;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::files {
 
   // What a record of `git status --porcelain=v2` says of one path. None for a header, or for a
   // record that names no path.
@@ -66,7 +66,7 @@ export namespace telar::runtime {
 
   // Reads what git holds of a repository and of one of its paths, with the git the path index
   // runs: hardened, and ended when it takes too long. It runs on a worker's thread.
-  class RepositoryReader {
+  class Repository {
   public:
     static constexpr auto status_time = std::chrono::seconds{10};
     static constexpr auto inspection_time = std::chrono::seconds{5};
@@ -76,7 +76,7 @@ export namespace telar::runtime {
     // The repositories whose base is kept, the last ones asked about.
     static constexpr std::size_t kept_bases = 4;
 
-    explicit RepositoryReader(ConcurrentMemory& memory);
+    explicit Repository(ConcurrentMemory& memory);
 
     // Sends the RepositoryChanges of the repository `request.path` is in; one with an empty root
     // for a path outside any, or where git does not run.

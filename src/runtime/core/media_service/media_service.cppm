@@ -233,7 +233,7 @@ export {
 
       bool recordHistory(const HistoryEventView& event) noexcept;
       // Something a pane did that may have touched files, for the explorer's files to keep.
-      void noteTouch(const TouchNote& note) noexcept;
+      void noteTouch(const resources::files::TouchNote& note) noexcept;
 
       std::uint64_t takeHistoryFailures() noexcept;
 
@@ -267,8 +267,8 @@ export {
       RequestWorker<ConcurrentMemory, HistoryReadLane> history_reads_;
       RequestWorker<ConcurrentMemory, Editor> editor_;
       RequestWorker<ConcurrentMemory, Suggestions> suggestions_;
-      FileService file_service_;
-      RequestWorker<ConcurrentMemory, FileService> files_;
+      resources::Files file_service_;
+      RequestWorker<ConcurrentMemory, resources::Files> files_;
       ObservationWorker<Worktrees> worktrees_;
       std::atomic<std::uint64_t> history_submission_failures_{0};
     };

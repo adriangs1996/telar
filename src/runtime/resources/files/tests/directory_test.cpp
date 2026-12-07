@@ -17,6 +17,8 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources;
+  using namespace telar::runtime::resources::files;
 
   struct Listed {
     std::vector<std::string> names;
@@ -26,7 +28,7 @@ namespace {
   };
 
   Listed list(ConcurrentMemory& memory, std::string_view path, std::uint32_t skip = 0, std::uint16_t limit = FileLimits::maximum_entries) {
-    DirectoryReader reader{memory};
+    Directory reader{memory};
     EncodedReply reply{memory};
     std::vector<Byte> scratch(256 * 1024);
     DecodeStorage storage{scratch};
@@ -101,7 +103,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     TemporaryDirectory directory{"/tmp/telar-files-XXXXXX"};
     const std::string root{directory.path()};
-    DirectoryReader reader{memory};
+    Directory reader{memory};
     const auto page = [&](std::uint32_t skip) {
       EncodedReply reply{memory};
       std::vector<Byte> scratch(64 * 1024);
@@ -178,7 +180,7 @@ namespace {
     std::filesystem::create_hard_link(root + "/big/one", root + "/big/again");
 
     const std::atomic<bool> cancelled{false};
-    DirectoryReader reader{memory};
+    Directory reader{memory};
     EncodedReply reply{memory};
     std::vector<Byte> scratch(256 * 1024);
     DecodeStorage storage{scratch};
@@ -218,7 +220,7 @@ namespace {
     std::filesystem::create_hard_link(root + "/linked/deep/one", root + "/linked/deep/again");
 
     const std::atomic<bool> cancelled{false};
-    DirectoryReader reader{memory};
+    Directory reader{memory};
     EncodedReply reply{memory};
     std::vector<Byte> scratch(256 * 1024);
     DecodeStorage storage{scratch};

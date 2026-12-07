@@ -375,7 +375,7 @@ export {
 
       // Asks an editor to follow the files the last answered change moved, the `count` that
       // `moves` tells: a buffer that shows one shows it under its new name.
-      inline void followMoves(PaneRef<NvimBody> pane, const FileMoves& moves, std::size_t count) noexcept {
+      inline void followMoves(PaneRef<NvimBody> pane, const resources::files::Moves& moves, std::size_t count) noexcept {
         if (pane.core.close_requested || pane.core.output_closed) {
           return;
         }

@@ -9,7 +9,7 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::files {
 
   // Something a pane did that may have touched files: a command its shell finished, or the line
   // an agent reports of the tool it runs (`» Edit src/main.cpp`).
@@ -27,7 +27,7 @@ export namespace telar::runtime {
   // Who touched which file of this machine, lately: the files the commands of the panes and the
   // tools of their agents named. A note costs the runtime a copy: what it names is looked up when
   // an explorer asks, on the files worker, and never by reading a directory.
-  class TouchIndex {
+  class Touches {
   public:
     // The notes that wait for an explorer to ask, the touches kept, and how old one may be.
     static constexpr std::size_t pending_notes = 128;
@@ -36,7 +36,7 @@ export namespace telar::runtime {
     // The words of a command looked at for the files they name.
     static constexpr std::size_t command_words = 16;
 
-    explicit TouchIndex(ConcurrentMemory& memory);
+    explicit Touches(ConcurrentMemory& memory);
 
     // Keeps the note for the next answer. From any thread; a note that finds no room or no memory
     // is a touch not shown.

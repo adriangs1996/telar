@@ -6,7 +6,7 @@ import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::files {
 
   namespace {
 
@@ -19,23 +19,23 @@ namespace telar::runtime {
 
   }
 
-  FileMoves::Kept::Kept(ConcurrentMemory& memory)
+  Moves::Kept::Kept(ConcurrentMemory& memory)
       : from(memory),
         to(memory) {}
 
-  FileMoves::FileMoves(ConcurrentMemory& memory)
+  Moves::Moves(ConcurrentMemory& memory)
       : memory_(memory),
         kept_(memory),
         told_(memory) {}
 
-  void FileMoves::settle() {
+  void Moves::settle() {
     told_.clear();
     kept_.retain([](const Kept& kept) {
       return kept.state != State::undone && kept.state != State::gone;
     });
   }
 
-  void FileMoves::asked(std::uint64_t client, const ChangeFiles& request) {
+  void Moves::asked(std::uint64_t client, const ChangeFiles& request) {
     settle();
 
     if (!request.joins) {
@@ -70,11 +70,11 @@ namespace telar::runtime {
     }
   }
 
-  bool FileMoves::waiting() const noexcept {
+  bool Moves::waiting() const noexcept {
     return !kept_.empty();
   }
 
-  void FileMoves::change(std::uint64_t client, const FilesChanged& answer) {
+  void Moves::change(std::uint64_t client, const FilesChanged& answer) {
     for (auto& kept : kept_.viewMut()) {
       if (kept.client != client || kept.state != State::asked || kept.request != answer.request_id) {
         continue;
@@ -91,7 +91,7 @@ namespace telar::runtime {
     }
   }
 
-  void FileMoves::undo(std::uint64_t client, const FilesChanged& answer) {
+  void Moves::undo(std::uint64_t client, const FilesChanged& answer) {
     for (auto& kept : kept_.viewMut()) {
       if (kept.client != client || kept.state != State::done) {
         continue;
@@ -111,7 +111,7 @@ namespace telar::runtime {
     }
   }
 
-  void FileMoves::tell(State made) {
+  void Moves::tell(State made) {
     for (std::size_t index = 0; index < kept_.size(); ++index) {
       if (kept_[index].state == made) {
         told_.push(static_cast<std::uint32_t>(index));
@@ -119,7 +119,7 @@ namespace telar::runtime {
     }
   }
 
-  std::size_t FileMoves::answered(std::uint64_t client, std::span<const Byte> payload, bool undone) {
+  std::size_t Moves::answered(std::uint64_t client, std::span<const Byte> payload, bool undone) {
     settle();
 
     if (kept_.empty() || payload.empty() || payload.front() != static_cast<Byte>(ServerTag::files_changed)) {
@@ -145,7 +145,7 @@ namespace telar::runtime {
     return told_.size();
   }
 
-  FileMove FileMoves::told(std::size_t index) const noexcept {
+  Move Moves::told(std::size_t index) const noexcept {
     if (index >= told_.size() || told_[index] >= kept_.size()) {
       return {};
     }

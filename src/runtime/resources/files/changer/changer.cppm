@@ -1,4 +1,4 @@
-export module telar.runtime.resources.files.operations;
+export module telar.runtime.resources.files.changer;
 
 import std;
 
@@ -7,7 +7,7 @@ import telar.wire.files;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::files {
 
   // The name beside `path` an operation takes when `path` exists: `name-1.ext`, then `name-2.ext`.
   // `attempt` counts from one.
@@ -16,13 +16,13 @@ export namespace telar::runtime {
   // Changes the files of the machine as a client's plan says, and takes its last changes back.
   // Nothing it does removes a file for good: what a change replaces or deletes goes to the trash
   // of the account, which is how it is taken back. It runs on a worker's thread.
-  class FileChanger {
+  class Changer {
   public:
     static constexpr auto git_time = std::chrono::seconds{30};
     // The names an operation tries beside a target that exists.
     static constexpr unsigned beside_attempts = 99;
 
-    explicit FileChanger(ConcurrentMemory& memory);
+    explicit Changer(ConcurrentMemory& memory);
 
     // Applies the operations of `request` in order and sends its FilesChanged. An operation that
     // fails leaves the ones after it to run; once `cancelled` is set, the rest fail.

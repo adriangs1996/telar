@@ -17,6 +17,8 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources;
+  using namespace telar::runtime::resources::files;
 
   struct Seen {
     std::string path;
@@ -32,7 +34,7 @@ namespace {
     bool truncated = false;
   };
 
-  Answer ask(ConcurrentMemory& memory, TouchIndex& index, std::string_view path) {
+  Answer ask(ConcurrentMemory& memory, Touches& index, std::string_view path) {
     EncodedReply reply{memory};
     std::vector<Byte> scratch(std::size_t{1024} * 1024);
     DecodeStorage storage{scratch};
@@ -63,7 +65,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     const TemporaryDirectory directory{"/tmp/telar-touches-XXXXXX"};
     const std::string root{directory.path()};
-    TouchIndex index{memory};
+    Touches index{memory};
 
     std::filesystem::create_directories(root + "/docs/guides");
     write(root + "/docs/usage.md");
@@ -98,7 +100,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     const TemporaryDirectory directory{"/tmp/telar-touches-XXXXXX"};
     const std::string root{directory.path()};
-    TouchIndex index{memory};
+    Touches index{memory};
 
     std::filesystem::create_directories(root + "/src");
     write(root + "/src/main one.cpp");
@@ -131,16 +133,16 @@ namespace {
     ConcurrentMemory& memory = adapter;
     const TemporaryDirectory directory{"/tmp/telar-touches-XXXXXX"};
     const std::string root{directory.path()};
-    TouchIndex index{memory};
+    Touches index{memory};
 
     write(root + "/old.md");
     write(root + "/new.md");
-    index.note({.pane = 1, .text = "cat old.md", .directory = root, .seconds = now() - TouchIndex::kept_seconds - 60});
+    index.note({.pane = 1, .text = "cat old.md", .directory = root, .seconds = now() - Touches::kept_seconds - 60});
     index.note({.pane = 1, .text = "cat new.md", .directory = root, .seconds = now()});
     check(ask(memory, index, root).touches.size() == 1 && ask(memory, index, root).touches[0].path == root + "/new.md", "a touch older than a day is gone");
 
     // More notes than wait at once: the oldest give way, and nothing grows past its bound.
-    for (std::size_t note = 0; note < TouchIndex::pending_notes + 40; ++note) {
+    for (std::size_t note = 0; note < Touches::pending_notes + 40; ++note) {
       index.note({.pane = note + 10, .text = "cat new.md", .directory = root, .seconds = now()});
     }
 

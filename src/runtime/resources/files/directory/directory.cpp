@@ -4,14 +4,14 @@ import std;
 import telar.sys.posix;
 import telar.platform.fs;
 import telar.platform.primitives;
-import telar.runtime.resources.files.entry;
+import telar.runtime.resources.files.identity;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::files {
 
   namespace {
 
@@ -60,22 +60,22 @@ namespace telar::runtime {
     return folded == 0 ? left < right : folded < 0;
   }
 
-  DirectoryReader::DirectoryReader(ConcurrentMemory& memory)
+  Directory::Directory(ConcurrentMemory& memory)
       : path_(memory),
         names_(memory),
         items_(memory),
         counted_(memory),
         sizes_(memory) {}
 
-  void DirectoryReader::forget() noexcept {
+  void Directory::forget() noexcept {
     sizes_.clear();
   }
 
-  std::string_view DirectoryReader::nameOf(const Item& item) const {
+  std::string_view Directory::nameOf(const Item& item) const {
     return std::string_view{names_.data(), names_.size()}.substr(item.name, item.name_size);
   }
 
-  void DirectoryReader::read(std::string_view path, bool continued) {
+  void Directory::read(std::string_view path, bool continued) {
     if (!path.starts_with('/')) {
       throw RequestError{FailureCode::invalid_request, "A listing needs an absolute directory"};
     }
@@ -155,7 +155,7 @@ namespace telar::runtime {
     read_ = identity;
   }
 
-  void DirectoryReader::list(const ListDirectory& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Directory::list(const ListDirectory& request, EncodedReply<ConcurrentMemory>& reply) {
     // The first page reads the directory as it is now, which is what reading it again asks for.
     read(request.path, request.skip != 0);
 
@@ -172,7 +172,7 @@ namespace telar::runtime {
     reply.send(DirectoryContents{.request_id = request.request_id, .path = request.path, .skip = static_cast<std::uint32_t>(first), .total = total_, .entries = entries.view().first(count)});
   }
 
-  void DirectoryReader::add(int parent, std::string_view name, std::size_t depth, Measure& measure) { // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
+  void Directory::add(int parent, std::string_view name, std::size_t depth, Measure& measure) { // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
     FileDescriptor directory{openAtPath(parent, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
     if (!directory) {
       // One this account may not open is counted as what its entry takes, which its parent added.
@@ -222,7 +222,7 @@ namespace telar::runtime {
     }
   }
 
-  void DirectoryReader::addSized(int parent, std::string_view name, const Seen& seen, std::size_t depth, Measure& measure) { // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
+  void Directory::addSized(int parent, std::string_view name, const Seen& seen, std::size_t depth, Measure& measure) { // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
     const auto now = Clock::now();
 
     if (const auto* kept = sizes_.find(seen.inode); kept != nullptr && kept->seen == seen && now - kept->measured < remembered_time) {
@@ -247,7 +247,7 @@ namespace telar::runtime {
     static_cast<void>(sizes_.assign(seen.inode, Sized{.seen = seen, .bytes = measure.bytes - before, .measured = now}));
   }
 
-  void DirectoryReader::measure(const MeasureDirectory& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+  void Directory::measure(const MeasureDirectory& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
     // Told to end before it began, it reads nothing: the listing held is left for whoever
     // asked for it.
     if (cancelled.load(std::memory_order_relaxed)) {

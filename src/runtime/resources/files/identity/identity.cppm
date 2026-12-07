@@ -1,10 +1,10 @@
-export module telar.runtime.resources.files.entry;
+export module telar.runtime.resources.files.identity;
 
 import std;
 import telar.sys.posix;
 import telar.wire.files;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::files {
 
   // What tells the file `status` describes from another that takes its name later.
   [[nodiscard]] FileIdentity identityOf(const struct stat& status) noexcept;

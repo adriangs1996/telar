@@ -2482,7 +2482,7 @@ namespace telar::runtime {
     const auto provider = agents_.report(model_, requireClient(clients_, identity), message);
 
     // The line of a tool names what the agent touches: the explorer's files keep it for who asks.
-    if constexpr (requires(Background& background, const TouchNote& note) { background.noteTouch(note); }) {
+    if constexpr (requires(Background& background, const resources::files::TouchNote& note) { background.noteTouch(note); }) {
       if (const auto pane = asTerminal(model_.panes.find(message.pane_id)); pane && message.event.starts_with(agent_tool_mark)) {
         background_.noteTouch({.pane = message.pane_id, .actor = TouchActor::agent, .provider = provider, .text = message.event, .directory = std::string_view{pane->core.cwd}, .seconds = secondsNow()});
       }

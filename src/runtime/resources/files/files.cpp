@@ -1,14 +1,14 @@
 module telar.runtime.resources.files;
 
 import std;
-import telar.runtime.resources.files.entry;
+import telar.runtime.resources.files.identity;
 import telar.runtime.transport.connection;
 import telar.runtime.workers.background_executor;
 import telar.wire.files;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 
-namespace telar::runtime {
+namespace telar::runtime::resources {
 
   namespace {
 
@@ -17,7 +17,7 @@ namespace telar::runtime {
 
   }
 
-  FileService::FileService(ConcurrentMemory& memory)
+  Files::Files(ConcurrentMemory& memory)
       : directory_(memory),
         content_(memory),
         repository_(memory),
@@ -27,11 +27,11 @@ namespace telar::runtime {
     decode_.resize(decode_bytes);
   }
 
-  TouchIndex& FileService::touches() noexcept {
+  files::Touches& Files::touches() noexcept {
     return touches_;
   }
 
-  void FileService::process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+  void Files::process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
     static const std::atomic<bool> never{false};
     const auto& cancelled = context.cancelled == nullptr ? never : *context.cancelled;
     DecodeStorage storage{decode_.viewMut()};
@@ -72,7 +72,7 @@ namespace telar::runtime {
     } else if (tag == ClientTag::query_touches) {
       touches_.answer(Codec::decode<QueryTouches>(payload, storage), reply);
     } else if (tag == ClientTag::locate_home) {
-      reply.send(HomeLocated{.request_id = Codec::decode<LocateHome>(payload, storage).request_id, .path = accountHome()});
+      reply.send(HomeLocated{.request_id = Codec::decode<LocateHome>(payload, storage).request_id, .path = files::accountHome()});
     } else {
       throw RequestError{FailureCode::invalid_request, "Not a request on files"};
     }

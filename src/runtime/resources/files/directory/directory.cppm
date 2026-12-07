@@ -7,7 +7,7 @@ import telar.wire.files;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::files {
 
   // The order a listing has: directories first, then each group by name without regard to case,
   // and by its bytes where two names differ only in case.
@@ -16,7 +16,7 @@ export namespace telar::runtime {
   // Reads one directory, never what is below it, and measures what its directories hold. It runs
   // on a worker's thread: a directory of any size is read whole there, and only the page asked
   // for crosses to the client.
-  class DirectoryReader {
+  class Directory {
   public:
     // The entries of a directory it keeps to order them; one with more lists these.
     static constexpr std::size_t kept_entries = std::size_t{32} * 1024;
@@ -29,7 +29,7 @@ export namespace telar::runtime {
     static constexpr std::size_t remembered_sizes = std::size_t{16} * 1024;
     static constexpr auto remembered_time = std::chrono::seconds{30};
 
-    explicit DirectoryReader(ConcurrentMemory& memory);
+    explicit Directory(ConcurrentMemory& memory);
 
     // Sends the DirectoryContents of `request`. Throws RequestError for a path that is not an
     // absolute directory this account may read.

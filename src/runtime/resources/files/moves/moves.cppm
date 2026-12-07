@@ -8,10 +8,10 @@ import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::files {
 
   // A file a change moved: where it was, and where it is; nowhere, `to` empty, for one it deleted.
-  struct FileMove {
+  struct Move {
     std::string_view from;
     std::string_view to;
   };
@@ -19,13 +19,13 @@ export namespace telar::runtime {
   // The moves and deletions the clients asked the files worker for, kept from a request until
   // its answer says which of them were done, so the runtime can tell what shows those files, its
   // editors, where they went. The runtime's thread owns it: the worker answers as it did, and never sees it.
-  class FileMoves {
+  class Moves {
   public:
     // The moves kept, waiting for their answer or for the undo that takes them back. One that
     // finds no room takes the place of the oldest.
     static constexpr std::size_t kept_moves = 256;
 
-    explicit FileMoves(ConcurrentMemory& memory);
+    explicit Moves(ConcurrentMemory& memory);
 
     // Keeps what `request` moves. One that does not join the change before it starts a change:
     // an undo no longer takes back what the client moved before.
@@ -40,7 +40,7 @@ export namespace telar::runtime {
     [[nodiscard]] std::size_t answered(std::uint64_t client, std::span<const Byte> payload, bool undone);
 
     // One of the moves the last answer told, until the next call.
-    [[nodiscard]] FileMove told(std::size_t index) const noexcept;
+    [[nodiscard]] Move told(std::size_t index) const noexcept;
 
   private:
     enum class State : std::uint8_t {

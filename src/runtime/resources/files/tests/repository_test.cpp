@@ -17,6 +17,8 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources;
+  using namespace telar::runtime::resources::files;
 
   struct Change {
     std::string path;
@@ -80,7 +82,7 @@ namespace {
     write(root + "/out/built", "x\n");
 
     const std::atomic<bool> cancelled{false};
-    RepositoryReader reader{memory};
+    Repository reader{memory};
     EncodedReply reply{memory};
     std::vector<Byte> scratch(512 * 1024);
     DecodeStorage storage{scratch};
@@ -124,7 +126,7 @@ namespace {
     TemporaryDirectory directory{"/tmp/telar-base-XXXXXX"};
     const std::string root{directory.path()};
     const std::atomic<bool> cancelled{false};
-    RepositoryReader reader{memory};
+    Repository reader{memory};
     EncodedReply reply{memory};
     std::vector<Byte> scratch(64 * 1024);
     DecodeStorage storage{scratch};
@@ -177,7 +179,7 @@ namespace {
     std::filesystem::create_symlink("usage.md", root + "/link");
 
     const std::atomic<bool> cancelled{false};
-    RepositoryReader reader{memory};
+    Repository reader{memory};
     EncodedReply reply{memory};
     std::vector<Byte> scratch(512 * 1024);
     DecodeStorage storage{scratch};
@@ -237,7 +239,7 @@ namespace {
     std::filesystem::remove_all(gone);
 
     const std::atomic<bool> cancelled{false};
-    RepositoryReader reader{memory};
+    Repository reader{memory};
     EncodedReply reply{memory};
     std::vector<Byte> scratch(64 * 1024);
     DecodeStorage storage{scratch};

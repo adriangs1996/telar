@@ -1,11 +1,11 @@
 telar_add_domain(runtime resources/files
   SOURCES
+    changer/changer.cpp
     content/content.cpp
     directory/directory.cpp
-    entry/entry.cpp
     files.cpp
+    identity/identity.cpp
     moves/moves.cpp
-    operations/operations.cpp
     repository/repository.cpp
     touches/touches.cpp
   DEPS dispatch transport workers workspaces)

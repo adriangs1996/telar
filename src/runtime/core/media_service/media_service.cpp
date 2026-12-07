@@ -89,7 +89,7 @@ namespace telar::runtime {
   }
 
   template <typename History, typename Paths, typename Editor, typename Suggestions, typename Worktrees>
-  void BackgroundPool<History, Paths, Editor, Suggestions, Worktrees>::noteTouch(const TouchNote& note) noexcept {
+  void BackgroundPool<History, Paths, Editor, Suggestions, Worktrees>::noteTouch(const resources::files::TouchNote& note) noexcept {
     file_service_.touches().note(note);
   }
 

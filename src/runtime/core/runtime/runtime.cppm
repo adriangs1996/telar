@@ -1105,9 +1105,9 @@ export {
       WorktreeDetectionService<WorktreeDetectionProbe> worktree_detection_;
       AgentFileService<ConcurrentMemory, Agents> agent_files_;
       // What the changes of the explorers move, from their request to their answer.
-      FileMoves file_moves_;
+      resources::files::Moves file_moves_;
       // The changes that move files, until the editors were told what they move.
-      HeldChanges held_changes_;
+      resources::files::HeldChanges held_changes_;
       DescriptionService<ConcurrentMemory, Agents, Background> descriptions_;
       ReviewWorker reviews_;
       [[no_unique_address]] diagnostics::RuntimeTelemetry telemetry_;

@@ -1,4 +1,4 @@
-module telar.runtime.resources.files.operations;
+module telar.runtime.resources.files.changer;
 
 import std;
 import telar.tbc;
@@ -8,14 +8,14 @@ import telar.platform.fs;
 import telar.platform.paths;
 import telar.platform.primitives;
 import telar.platform.process;
-import telar.runtime.resources.files.entry;
+import telar.runtime.resources.files.identity;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::files {
 
   namespace {
 
@@ -412,7 +412,7 @@ namespace telar::runtime {
       const Path wanted{memory, kept.view()};
       const std::atomic<bool> never{false};
 
-      for (unsigned attempt = 0; attempt <= FileChanger::beside_attempts; ++attempt) {
+      for (unsigned attempt = 0; attempt <= Changer::beside_attempts; ++attempt) {
         if (attempt != 0) {
           besideName(kept, wanted.view(), attempt);
         }
@@ -439,17 +439,17 @@ namespace telar::runtime {
 
   }
 
-  FileChanger::FileChanger(ConcurrentMemory& memory)
+  Changer::Changer(ConcurrentMemory& memory)
       : memory_(memory),
         arriving_(memory),
         journal_(memory),
         output_(memory) {}
 
-  void FileChanger::remember(Step step, std::string_view first, std::string_view second, std::uint64_t inode) {
+  void Changer::remember(Step step, std::string_view first, std::string_view second, std::uint64_t inode) {
     journal_.push({.step = step, .first = Path{memory_, first}, .second = Path{memory_, second}, .inode = inode});
   }
 
-  ds::Option<FileChanger::Path> FileChanger::trash(std::string_view path, bool copy) const {
+  ds::Option<Changer::Path> Changer::trash(std::string_view path, bool copy) const {
     const Path source{memory_, path};
     const auto status = statOf(source);
     if (!status || accountHome().empty()) {
@@ -487,7 +487,7 @@ namespace telar::runtime {
     return ds::none;
   }
 
-  bool FileChanger::clear(Path& target, bool overwrite, bool& renamed) {
+  bool Changer::clear(Path& target, bool overwrite, bool& renamed) {
     if (overwrite) {
       const auto kept = trash(target.view(), false);
       if (!kept) {
@@ -511,7 +511,7 @@ namespace telar::runtime {
     return false;
   }
 
-  int FileChanger::git(std::string_view directory, std::span<const std::string_view> arguments, const std::atomic<bool>& cancelled) {
+  int Changer::git(std::string_view directory, std::span<const std::string_view> arguments, const std::atomic<bool>& cancelled) {
     constexpr std::size_t maximum_words = 8;
     ds::Array<char, PATH_MAX> found{};
     // Kept: what looks a program up may read the environment again.
@@ -541,7 +541,7 @@ namespace telar::runtime {
     }
   }
 
-  FileChanger::Applied FileChanger::create(const FileOperation& operation, bool overwrite) {
+  Changer::Applied Changer::create(const FileOperation& operation, bool overwrite) {
     Applied applied{.path = Path{memory_, trimmed(operation.target)}};
     bool renamed = false;
     if (!acceptable(operation.target) || (statOf(applied.path) && !clear(applied.path, overwrite, renamed))) {
@@ -578,7 +578,7 @@ namespace telar::runtime {
     return applied;
   }
 
-  FileChanger::Applied FileChanger::transfer(const FileOperation& operation, bool overwrite) {
+  Changer::Applied Changer::transfer(const FileOperation& operation, bool overwrite) {
     const Path source{memory_, trimmed(operation.source)};
     Applied applied{.path = Path{memory_, trimmed(operation.target)}};
     const auto status = acceptable(operation.source) ? statOf(source) : ds::none;
@@ -648,7 +648,7 @@ namespace telar::runtime {
     return applied;
   }
 
-  FileChanger::Applied FileChanger::discard(const FileOperation& operation, const std::atomic<bool>& cancelled) {
+  Changer::Applied Changer::discard(const FileOperation& operation, const std::atomic<bool>& cancelled) {
     Applied applied{.path = Path{memory_, trimmed(operation.source)}};
     const auto status = acceptable(operation.source) ? statOf(applied.path) : ds::none;
 
@@ -680,7 +680,7 @@ namespace telar::runtime {
     return applied;
   }
 
-  FileChanger::Applied FileChanger::index(const FileOperation& operation, const std::atomic<bool>& cancelled) {
+  Changer::Applied Changer::index(const FileOperation& operation, const std::atomic<bool>& cancelled) {
     Applied applied{.path = Path{memory_, trimmed(operation.source)}};
 
     if (!acceptable(operation.source)) {
@@ -697,7 +697,7 @@ namespace telar::runtime {
     return applied;
   }
 
-  FileChanger::Applied FileChanger::apply(const FileOperation& operation, bool overwrite, const std::atomic<bool>& cancelled) {
+  Changer::Applied Changer::apply(const FileOperation& operation, bool overwrite, const std::atomic<bool>& cancelled) {
     if (cancelled.load(std::memory_order_relaxed)) {
       // A link's source is what it says, and no path: its result is of its target.
       const bool made = operation.source.empty() || operation.kind == FileOperationKind::link;
@@ -746,7 +746,7 @@ namespace telar::runtime {
     return applied;
   }
 
-  void FileChanger::change(const ChangeFiles& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+  void Changer::change(const ChangeFiles& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
     if (!request.joins) {
       journal_.clear();
     }
@@ -776,7 +776,7 @@ namespace telar::runtime {
     reply.send(FilesChanged{.request_id = request.request_id, .undoable = !journal_.empty(), .results = results.view().first(applied.size())});
   }
 
-  FileOutcome FileChanger::revert(const Record& record) const {
+  FileOutcome Changer::revert(const Record& record) const {
     const auto first = statOf(record.first);
     const auto second = record.second.empty() ? ds::none : statOf(record.second);
 
@@ -829,7 +829,7 @@ namespace telar::runtime {
     return FileOutcome::done;
   }
 
-  void FileChanger::undo(const UndoFileChanges& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Changer::undo(const UndoFileChanges& request, EncodedReply<ConcurrentMemory>& reply) {
     ds::Array<FileResult, FileLimits::maximum_results> results{};
     const auto count = std::min<std::size_t>(journal_.size(), results.size());
 
@@ -876,7 +876,7 @@ namespace telar::runtime {
 
   }
 
-  void FileChanger::write(const WriteFile& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Changer::write(const WriteFile& request, EncodedReply<ConcurrentMemory>& reply) {
     if (!acceptable(request.target) || nameOf(request.target).size() > FileLimits::name_bytes) {
       throw RequestError{FailureCode::invalid_request, "A file arrives at a plain absolute path"};
     }
@@ -939,7 +939,7 @@ namespace telar::runtime {
     reply.send(FileWritten{.request_id = request.request_id, .partial = partial.view(), .size = request.offset + request.bytes.size()});
   }
 
-  std::size_t FileChanger::abandon(std::chrono::milliseconds idle) {
+  std::size_t Changer::abandon(std::chrono::milliseconds idle) {
     const auto now = Clock::now();
     const auto before = arriving_.size();
 
@@ -955,7 +955,7 @@ namespace telar::runtime {
     return before - arriving_.size();
   }
 
-  void FileChanger::end(const EndFileWrite& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Changer::end(const EndFileWrite& request, EncodedReply<ConcurrentMemory>& reply) {
     if (!acceptable(request.target) || !partialOf(request.partial, request.target)) {
       throw RequestError{FailureCode::invalid_request, "That is no file arriving at this target"};
     }
@@ -1003,7 +1003,7 @@ namespace telar::runtime {
     reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = renamed ? FileOutcome::renamed : FileOutcome::done, .path = target.view()});
   }
 
-  void FileChanger::commit(const CommitChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+  void Changer::commit(const CommitChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
     if (!request.path.starts_with('/')) {
       throw RequestError{FailureCode::invalid_request, "A commit needs an absolute directory"};
     }

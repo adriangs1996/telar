@@ -8,7 +8,7 @@ import telar.base.memory.allocators;
 import telar.platform.fs;
 import telar.runtime.resources.files.content;
 import telar.runtime.resources.files.directory;
-import telar.runtime.resources.files.operations;
+import telar.runtime.resources.files.changer;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;
@@ -19,6 +19,8 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources;
+  using namespace telar::runtime::resources::files;
 
   FileIdentity identityOf(const std::string& path) {
     struct stat status{};
@@ -64,7 +66,7 @@ namespace {
     bool end = false;
   };
 
-  Chunk chunk(FileContent& content, ConcurrentMemory& memory, const ReadFile& request) {
+  Chunk chunk(Content& content, ConcurrentMemory& memory, const ReadFile& request) {
     EncodedReply reply{memory};
     std::vector<Byte> scratch(1024);
     DecodeStorage storage{scratch};
@@ -83,7 +85,7 @@ namespace {
     const TemporaryDirectory directory{"/tmp/telar-transfer-XXXXXX"};
     const std::string root{directory.path()};
     const auto path = root + "/notes.txt";
-    FileContent content{memory};
+    Content content{memory};
 
     write(path, "0123456789");
 
@@ -124,7 +126,7 @@ namespace {
     std::uint64_t size = 0;
   };
 
-  Arrived arrive(FileChanger& changer, ConcurrentMemory& memory, const WriteFile& request) {
+  Arrived arrive(Changer& changer, ConcurrentMemory& memory, const WriteFile& request) {
     EncodedReply reply{memory};
     std::vector<Byte> scratch(8192);
     DecodeStorage storage{scratch};
@@ -141,7 +143,7 @@ namespace {
     std::string path;
   };
 
-  Ended finish(FileChanger& changer, ConcurrentMemory& memory, const EndFileWrite& request) {
+  Ended finish(Changer& changer, ConcurrentMemory& memory, const EndFileWrite& request) {
     EncodedReply reply{memory};
     std::vector<Byte> scratch(8192);
     DecodeStorage storage{scratch};
@@ -159,7 +161,7 @@ namespace {
     const TemporaryDirectory directory{"/tmp/telar-transfer-XXXXXX"};
     const std::string root{directory.path()};
     const auto target = root + "/in/deep/report.txt";
-    FileChanger changer{memory};
+    Changer changer{memory};
 
     check(refused([&] {
       static_cast<void>(arrive(changer, memory, {.request_id = 1, .target = target, .offset = 0, .bytes = bytes("ab")}));
@@ -207,7 +209,7 @@ namespace {
     const TemporaryDirectory directory{"/tmp/telar-transfer-XXXXXX"};
     const std::string root{directory.path()};
     const auto target = root + "/report.txt";
-    FileChanger changer{memory};
+    Changer changer{memory};
     const auto arrived = arrive(changer, memory, {.request_id = 1, .target = target, .offset = 0, .bytes = bytes("new")});
 
     check(finish(changer, memory, {.request_id = 2, .partial = arrived.partial, .target = target, .keep = true}).outcome == FileOutcome::done);
@@ -253,11 +255,11 @@ namespace {
     const TemporaryDirectory directory{"/tmp/telar-transfer-XXXXXX"};
     const std::string root{directory.path()};
     const auto target = root + "/report.txt";
-    FileChanger changer{memory};
+    Changer changer{memory};
     const auto arrived = arrive(changer, memory, {.request_id = 1, .target = target, .offset = 0, .bytes = bytes("half")});
 
     // While it arrives no listing shows it.
-    DirectoryReader reader{memory};
+    Directory reader{memory};
     EncodedReply reply{memory};
     std::vector<Byte> scratch(8192);
     DecodeStorage storage{scratch};
@@ -289,7 +291,7 @@ namespace {
     const TemporaryDirectory directory{"/tmp/telar-transfer-XXXXXX"};
     const std::string root{directory.path()};
     const auto link = root + "/current";
-    FileContent content{memory};
+    Content content{memory};
 
     write(root + "/notes.txt", "0123456789");
     // What it says is kept as it is: a relative text, and one that points nowhere.

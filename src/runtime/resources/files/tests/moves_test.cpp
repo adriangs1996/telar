@@ -13,6 +13,8 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources;
+  using namespace telar::runtime::resources::files;
 
   std::vector<Byte> answer(ConcurrentMemory& memory, std::uint64_t request, std::span<const FileResult> results) {
     EncodedReply reply{memory};
@@ -22,7 +24,7 @@ namespace {
   }
 
   // The moves an answer told, each as `from>to;`.
-  std::string told(const FileMoves& moves, std::size_t count) {
+  std::string told(const Moves& moves, std::size_t count) {
     std::string text;
 
     for (std::size_t index = 0; index < count; ++index) {
@@ -39,7 +41,7 @@ namespace {
   void movesDoneAreTold() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    FileMoves moves{memory};
+    Moves moves{memory};
     const std::array operations{
         FileOperation{.kind = FileOperationKind::move, .source = "/work/a.txt", .target = "/work/b.txt"},
         FileOperation{.kind = FileOperationKind::trash, .source = "/work/old.txt"},
@@ -69,7 +71,7 @@ namespace {
   void movesUndoneAreToldBack() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    FileMoves moves{memory};
+    Moves moves{memory};
     const std::array operations{
         FileOperation{.kind = FileOperationKind::move, .source = "/work/a.txt", .target = "/work/b.txt"},
         FileOperation{.kind = FileOperationKind::move, .source = "/work/c.txt", .target = "/work/d.txt"},
@@ -100,7 +102,7 @@ namespace {
   void movesKeptAreBounded() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    FileMoves moves{memory};
+    Moves moves{memory};
     const std::array first{FileOperation{.kind = FileOperationKind::move, .source = "/work/a.txt", .target = "/work/b.txt"}};
     const std::array second{FileOperation{.kind = FileOperationKind::move, .source = "/work/c.txt", .target = "/work/d.txt"}};
     const std::array first_done{FileResult{.outcome = FileOutcome::done, .path = "/work/b.txt"}};
@@ -123,13 +125,13 @@ namespace {
     check(moves.answered(7, answer(memory, 7, second_done), false) == 1);
     check(moves.answered(7, answer(memory, 8, undone), true) == 2);
 
-    for (std::uint64_t request = 100; request < 100 + 2 * FileMoves::kept_moves; ++request) {
+    for (std::uint64_t request = 100; request < 100 + 2 * Moves::kept_moves; ++request) {
       moves.asked(7, ChangeFiles{.request_id = request, .operations = first, .joins = true});
     }
 
     // The oldest gave way: the first request's answer finds nothing, the last one's its move.
     check(moves.answered(7, answer(memory, 100, first_done), false) == 0);
-    check(moves.answered(7, answer(memory, 99 + 2 * FileMoves::kept_moves, first_done), false) == 1);
+    check(moves.answered(7, answer(memory, 99 + 2 * Moves::kept_moves, first_done), false) == 1);
   }
 
   // A change is held, a copy of its own, until every editor it waits for answered or is gone,

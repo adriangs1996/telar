@@ -7,8 +7,8 @@ import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.platform.fs;
-import telar.runtime.resources.files.entry;
-import telar.runtime.resources.files.operations;
+import telar.runtime.resources.files.identity;
+import telar.runtime.resources.files.changer;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;
@@ -19,6 +19,8 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources;
+  using namespace telar::runtime::resources::files;
 
   struct Result {
     FileOutcome outcome;
@@ -76,7 +78,7 @@ namespace {
     return result;
   }
 
-  Changed change(FileChanger& changer, ConcurrentMemory& memory, std::vector<FileOperation> operations, bool overwrite = false) {
+  Changed change(Changer& changer, ConcurrentMemory& memory, std::vector<FileOperation> operations, bool overwrite = false) {
     const std::atomic<bool> cancelled{false};
     EncodedReply reply{memory};
 
@@ -84,7 +86,7 @@ namespace {
     return decode(reply, 3);
   }
 
-  Changed undo(FileChanger& changer, ConcurrentMemory& memory) {
+  Changed undo(Changer& changer, ConcurrentMemory& memory) {
     EncodedReply reply{memory};
 
     changer.undo(UndoFileChanges{.request_id = 5}, reply);
@@ -112,7 +114,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const Home home;
-    FileChanger changer{memory};
+    Changer changer{memory};
 
     write(home.work("a.txt"), "alpha");
     write(home.work("b.txt"), "beta");
@@ -161,7 +163,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const Home home;
-    FileChanger changer{memory};
+    Changer changer{memory};
     const auto file = home.work("edited.txt");
 
     write(file, "as listed");
@@ -193,7 +195,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const Home home;
-    FileChanger changer{memory};
+    Changer changer{memory};
     const auto source = home.work("new.md");
     const auto target = home.work("notes.md");
 
@@ -244,7 +246,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const Home home;
-    FileChanger changer{memory};
+    Changer changer{memory};
     const auto link = home.work("current");
 
     write(home.work("notes.txt"), "notes\n");

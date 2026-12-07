@@ -3,20 +3,20 @@ module telar.runtime.resources.files.content;
 import std;
 import telar.sys.posix;
 import telar.platform.primitives;
-import telar.runtime.resources.files.entry;
+import telar.runtime.resources.files.identity;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::files {
 
-  FileContent::FileContent(ConcurrentMemory& memory)
+  Content::Content(ConcurrentMemory& memory)
       : chunk_(memory),
         path_(memory) {}
 
-  void FileContent::read(const ReadFile& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Content::read(const ReadFile& request, EncodedReply<ConcurrentMemory>& reply) {
     if (!request.path.starts_with('/')) {
       throw RequestError{FailureCode::invalid_request, "A file is read by its absolute path"};
     }
@@ -76,7 +76,7 @@ namespace telar::runtime {
     });
   }
 
-  void FileContent::readLink(const ReadFile& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Content::readLink(const ReadFile& request, EncodedReply<ConcurrentMemory>& reply) {
     struct stat status{};
 
     if (lstatPath(path_.view(), status) != 0 || kindOf(status.st_mode) != FileKind::link) {

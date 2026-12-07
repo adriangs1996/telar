@@ -4,7 +4,7 @@ import std;
 import telar.sys.posix;
 import telar.platform.error;
 import telar.platform.primitives;
-import telar.runtime.resources.files.entry;
+import telar.runtime.resources.files.identity;
 import telar.runtime.transport.connection;
 import telar.runtime.workspaces.git_status;
 import telar.wire.files;
@@ -15,7 +15,7 @@ import telar.base.text;
 import telar.base.text.utf8;
 import telar.tbc;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::files {
 
   namespace {
 
@@ -200,7 +200,7 @@ namespace telar::runtime {
     }
   }
 
-  RepositoryReader::RepositoryReader(ConcurrentMemory& memory)
+  Repository::Repository(ConcurrentMemory& memory)
       : memory_(memory),
         record_(memory),
         text_(memory),
@@ -215,18 +215,18 @@ namespace telar::runtime {
         head_(memory),
         diff_(memory) {}
 
-  RepositoryReader::Based::Based(ConcurrentMemory& memory)
+  Repository::Based::Based(ConcurrentMemory& memory)
       : root(memory),
         commit(memory),
         upstream(memory),
         name(memory) {}
 
-  std::string_view RepositoryReader::pathOf(const Change& change) const {
+  std::string_view Repository::pathOf(const Change& change) const {
     return std::string_view{text_.data(), text_.size()}.substr(change.path, change.path_size);
   }
 
   template <typename Record>
-  bool RepositoryReader::feed(std::span<const Byte> bytes, const Record& record) {
+  bool Repository::feed(std::span<const Byte> bytes, const Record& record) {
     // Every byte is taken unless a record asks for no more.
     return std::ranges::all_of(bytes, [&](Byte byte) {
       const auto character = static_cast<char>(byte);
@@ -249,7 +249,7 @@ namespace telar::runtime {
     });
   }
 
-  bool RepositoryReader::keep(std::string_view record) {
+  bool Repository::keep(std::string_view record) {
     constexpr std::string_view commit = "# branch.oid ";
     constexpr std::string_view head = "# branch.head ";
     constexpr std::string_view upstream = "# branch.upstream ";
@@ -307,7 +307,7 @@ namespace telar::runtime {
     return true;
   }
 
-  void RepositoryReader::count(std::string_view record) {
+  void Repository::count(std::string_view record) {
     // `added TAB removed TAB path`; a binary file's counts are `-`.
     const auto first = record.find('\t');
     const auto second = first == std::string_view::npos ? first : record.find('\t', first + 1);
@@ -335,7 +335,7 @@ namespace telar::runtime {
     }
   }
 
-  void RepositoryReader::readBase(GitRepository& git) {
+  void Repository::readBase(GitRepository& git) {
     // The remote is the one the branch follows, as git wrote it, and `origin` for a branch
     // that follows none.
     const auto followed = upstream_.view();
@@ -369,7 +369,7 @@ namespace telar::runtime {
     }
   }
 
-  void RepositoryReader::measureBase(GitRepository& git) {
+  void Repository::measureBase(GitRepository& git) {
     base_.clear();
     ahead_ = 0;
     if (commit_.empty()) {
@@ -412,7 +412,7 @@ namespace telar::runtime {
     kept.read = now;
   }
 
-  void RepositoryReader::changes(const QueryChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+  void Repository::changes(const QueryChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
     if (!request.path.starts_with('/')) {
       throw RequestError{FailureCode::invalid_request, "A repository's changes need an absolute directory"};
     }
@@ -603,7 +603,7 @@ namespace telar::runtime {
     }
   }
 
-  void RepositoryReader::worktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+  void Repository::worktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
     if (!request.path.starts_with('/')) {
       throw RequestError{FailureCode::invalid_request, "A repository's worktrees need an absolute directory"};
     }
@@ -645,7 +645,7 @@ namespace telar::runtime {
     });
   }
 
-  void RepositoryReader::inspect(const InspectFile& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+  void Repository::inspect(const InspectFile& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
     if (!request.path.starts_with('/') || request.path.size() < 2) {
       throw RequestError{FailureCode::invalid_request, "A preview needs an absolute path"};
     }
