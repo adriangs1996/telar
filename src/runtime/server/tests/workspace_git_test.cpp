@@ -31,7 +31,7 @@ import telar.wire.runtime;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
-import telar.runtime.workspaces.git_probe;
+import telar.runtime.git.git_probe;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 

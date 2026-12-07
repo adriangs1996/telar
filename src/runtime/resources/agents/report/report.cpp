@@ -1,6 +1,6 @@
 module telar.runtime.resources.agents.report;
 
-import telar.runtime.agents.snapshot;
+import telar.runtime.agent_observation.snapshot;
 import telar.base.diagnostics;
 
 namespace telar::runtime::resources::agents {

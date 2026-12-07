@@ -20,7 +20,7 @@ import telar.runtime.resources.clients.delivery;
 import telar.runtime.resources.panes;
 import telar.runtime.resources.agents;
 
-import telar.runtime.agents.description_generator;
+import telar.runtime.agent_observation.description_generator;
 import telar.runtime.state.disk.saved_session;
 import telar.config.runtime;
 
@@ -62,7 +62,7 @@ import telar.runtime.resources.completion.shell_words;
 import telar.config.core;
 import telar.base.diagnostics;
 import telar.base.memory.allocators;
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 import telar.runtime.host.event_loop;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.dispatch;
@@ -77,7 +77,7 @@ import telar.runtime.traffic.proxy.client_configuration;
 import telar.runtime.terminal.shell_integration.git_context;
 import telar.runtime.transport.connection;
 import telar.runtime.traffic.tap.protocol;
-import telar.runtime.workspaces.git_probe;
+import telar.runtime.git.git_probe;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.monitor;

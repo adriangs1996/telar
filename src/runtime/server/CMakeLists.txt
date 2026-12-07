@@ -5,7 +5,7 @@ telar_add_domain(runtime server
     server/server.cpp
     telemetry/telemetry.cpp
     workers/workers.cpp
-  DEPS diagnostics transport dispatch server/config host traffic/proxy/client_configuration workers resources/completion/suggestions terminal/shell_integration resources/completion/shell_words workspaces terminal history agents traffic/tap state/memory resources/monitor resources/limits resources/clipboard resources/clients resources/history resources/panes resources/files resources/worktrees resources/completion resources/search resources/editor resources/agents resources/workspaces resources/review dispatch/entry_table traffic/exchange_capture traffic/redirect state/disk
+  DEPS diagnostics transport dispatch server/config host traffic/proxy/client_configuration workers resources/completion/suggestions terminal/shell_integration resources/completion/shell_words git terminal shell_events agent_observation traffic/tap state/memory resources/monitor resources/limits resources/clipboard resources/clients resources/history resources/panes resources/files resources/worktrees resources/completion resources/search resources/editor resources/agents resources/workspaces resources/review dispatch/entry_table traffic/exchange_capture traffic/redirect state/disk
        traffic traffic/proxy plugins)
 
 if(BUILD_TESTING)

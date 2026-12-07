@@ -65,7 +65,7 @@ import telar.wire.agents;
 import telar.wire.vocabulary;
 import telar.wire.worktrees;
 import telar.wire.files;
-import telar.runtime.agents.snapshot;
+import telar.runtime.agent_observation.snapshot;
 import telar.runtime.state.memory.slot_store;
 import telar.platform.process;
 import telar.runtime.state.memory.client_layouts;

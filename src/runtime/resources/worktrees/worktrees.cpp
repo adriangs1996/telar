@@ -3,7 +3,7 @@ module telar.runtime.resources.worktrees;
 import telar.base.text.utf8;
 import telar.wire.worktrees;
 import telar.base.diagnostics;
-import telar.runtime.workspaces.git_status;
+import telar.runtime.git.git_status;
 
 namespace telar::runtime::resources {
 

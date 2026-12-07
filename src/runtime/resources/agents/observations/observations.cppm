@@ -6,7 +6,7 @@ export module telar.runtime.resources.agents.observations;
 import std;
 import telar.tbc;
 
-import telar.runtime.agents.snapshot;
+import telar.runtime.agent_observation.snapshot;
 import telar.runtime.workers.request_worker;
 
 import telar.runtime.state.memory.client_layouts;
@@ -18,7 +18,7 @@ import telar.runtime.host.process_table;
 import telar.sys.process;
 import telar.wire.monitor;
 
-import telar.runtime.agents.observation.processor;
+import telar.runtime.agent_observation.observation.processor;
 
 import telar.wire.vocabulary;
 import telar.platform.primitives;
@@ -28,8 +28,8 @@ import telar.base.diagnostics;
 import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.platform.events;
-import telar.runtime.agents.description_generator;
-import telar.runtime.history.event;
+import telar.runtime.agent_observation.description_generator;
+import telar.runtime.shell_events.event;
 import telar.platform.process;
 
 namespace telar::runtime {

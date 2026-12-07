@@ -12,7 +12,7 @@ import telar.platform.primitives;
 import telar.runtime.terminal.control;
 
 import telar.platform.events;
-import telar.runtime.history.command;
+import telar.runtime.shell_events.command;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.terminal.shell_integration.token;
 import telar.runtime.terminal.text_reader;

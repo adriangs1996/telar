@@ -8,7 +8,7 @@ import telar.runtime.dispatch;
 import telar.runtime.sqlite;
 import telar.runtime.workers.background_executor;
 
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 import telar.runtime.resources.history.database.index;
 import telar.runtime.resources.history.database.matcher;
 import telar.runtime.resources.history.database.directory_keys;
@@ -24,7 +24,7 @@ import telar.wire.vocabulary;
 import telar.wire.agents;
 import telar.wire.history;
 import telar.platform.primitives;
-import telar.runtime.history.command;
+import telar.runtime.shell_events.command;
 import telar.base.ds;
 
 // The database's units name the modules below it unqualified; importers do not see this.

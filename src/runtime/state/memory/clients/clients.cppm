@@ -5,7 +5,7 @@ export module telar.runtime.state.memory.clients;
 
 import std;
 import telar.runtime.dispatch;
-import telar.runtime.agents.description_generator;
+import telar.runtime.agent_observation.description_generator;
 import telar.runtime.terminal.graphics.synchronizer;
 import telar.runtime.host.process_probe;
 import telar.runtime.terminal.osc_scanner;

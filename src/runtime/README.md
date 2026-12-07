@@ -289,11 +289,11 @@ configuration and compilation errors fail the command. No fixes are applied.
 | `terminal/graphics/` | Image projection, PNG decoding, transfers, shared-memory leases and credit. |
 | `terminal/command_capture/` | Command zones, blocks and the text of what ran. |
 | `terminal/shell_integration/` | The shell scripts a pane loads, Git context and completion words. |
-| `agents/` | Provider identity, lifecycle transitions, screen evidence, progress and prompt budgets; `agents/observation/` reads a pane's processes. |
-| `history/` | The history's events and commands, which the panes and the agents record. |
+| `agent_observation/` | What telar sees of an agent on a pane's screen: provider identity, lifecycle transitions, screen evidence, progress and prompt budgets; `agent_observation/observation/` replays a pane's output into its observer. |
+| `shell_events/` | What a pane's shell did, as history records it: a finished command, a session and its title, a launch that failed. |
 | `resources/history/` | SQLite ownership, migrations, command persistence, imports and queries. |
 | `resources/review/` | The review of a change set: git's diff read into hunks with stable ids, the viewed hunks and comments in `review.db`, and the worker that answers the editor and the clients. |
-| `workspaces/` | Git status and typed background requests for root Git branch and dirty state. |
+| `git/` | Git status and typed background requests for root Git branch and dirty state. |
 | `resources/worktrees/` | Linked-worktree discovery and Git status/base-distance observation. |
 | `resources/editor/remote_editor/` | Existing Neovim, Vim and Emacs endpoint discovery and process validation. |
 | `resources/search/paths/` | Bounded path indexes, filesystem/Git discovery and highlights; `fuzzy_match/` ranks them. |

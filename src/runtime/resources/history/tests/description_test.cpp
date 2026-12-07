@@ -16,13 +16,13 @@ import telar.base.memory.allocators;
 import telar.base.text.utf8;
 import telar.platform.primitives;
 import telar.testing;
-import telar.runtime.agents.description_generator;
+import telar.runtime.agent_observation.description_generator;
 import telar.runtime.resources.history.database;
 import telar.runtime.sqlite;
 import telar.runtime.workers.request_worker;
 import telar.wire.vocabulary;
 import telar.platform.process;
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 import telar.base.ds;
 
 namespace {

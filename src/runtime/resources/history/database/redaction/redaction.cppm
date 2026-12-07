@@ -4,7 +4,7 @@ import std;
 import telar.tbc;
 import telar.config.runtime;
 import telar.base.memory.allocators;
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 import telar.base.ds;
 
 // What the history writes of what it is given: the configured filters applied to a command and

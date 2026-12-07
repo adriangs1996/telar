@@ -6,7 +6,7 @@ import telar.platform.error;
 import telar.platform.primitives;
 import telar.runtime.resources.files.identity;
 import telar.runtime.transport.connection;
-import telar.runtime.workspaces.git_status;
+import telar.runtime.git.git_status;
 import telar.wire.files;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;

@@ -22,7 +22,7 @@ import telar.runtime.terminal.control;
 import telar.client;
 import telar.clipboard;
 import telar.base.memory.allocators;
-import telar.runtime.agents.description_generator;
+import telar.runtime.agent_observation.description_generator;
 import telar.runtime.host.host_metrics;
 import telar.base.ds;
 

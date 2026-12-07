@@ -8,7 +8,7 @@ import std;
 import telar.runtime.dispatch;
 import telar.tbc;
 
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 import telar.runtime.workers.request_worker;
 
 import telar.runtime.resources.history;
@@ -16,7 +16,7 @@ import telar.wire.vocabulary;
 #if (TELAR_DIAGNOSTICS)
 #endif
 
-import telar.runtime.agents.description_generator;
+import telar.runtime.agent_observation.description_generator;
 
 import telar.base.memory.allocators;
 import telar.runtime.state.memory.client_layouts;

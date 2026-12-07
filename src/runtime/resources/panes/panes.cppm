@@ -30,7 +30,7 @@ import telar.client;
 import telar.platform.events;
 import telar.sys.posix;
 import telar.config.runtime;
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.nvim.editor;
 import telar.base.ds;

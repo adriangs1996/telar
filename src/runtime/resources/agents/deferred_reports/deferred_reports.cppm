@@ -6,7 +6,7 @@ export module telar.runtime.resources.agents.deferred_reports;
 import std;
 import telar.tbc;
 
-import telar.runtime.agents.snapshot;
+import telar.runtime.agent_observation.snapshot;
 
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
@@ -22,7 +22,7 @@ import telar.clipboard;
 import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.platform.events;
-import telar.runtime.agents.description_generator;
+import telar.runtime.agent_observation.description_generator;
 import telar.base.ds;
 
 namespace telar::runtime {

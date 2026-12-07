@@ -150,15 +150,15 @@
       "terminal/shell_integration",
       "resources/completion/words",
       "resources/completion/shell_words",
-      "workspaces",
+      "git",
       "nvim",
       "terminal",
-      "history",
+      "shell_events",
       "terminal/command_capture",
       "terminal/graphics",
-      "agents",
+      "agent_observation",
       "traffic/tap",
-      "agents/observation",
+      "agent_observation/observation",
       "state/memory",
       "resources/monitor",
       "resources/limits",
@@ -916,17 +916,17 @@
     "src/gui/ui/kit/timing/timing-deadline_timer.cppm": "telar.gui.ui.kit.timing:deadline_timer",
     "src/gui/ui/kit/timing/timing-window_frame_pacer.cppm": "telar.gui.ui.kit.timing:window_frame_pacer",
     "src/gui/ui/kit/timing/timing.cppm": "telar.gui.ui.kit.timing",
-    "src/runtime/agents/description_generator/description_generator.cppm": "telar.runtime.agents.description_generator",
-    "src/runtime/agents/observation/processor/processor.cppm": "telar.runtime.agents.observation.processor",
-    "src/runtime/agents/screen_inference/screen_inference.cppm": "telar.runtime.agents.screen_inference",
-    "src/runtime/agents/snapshot/snapshot.cppm": "telar.runtime.agents.snapshot",
+    "src/runtime/agent_observation/description_generator/description_generator.cppm": "telar.runtime.agent_observation.description_generator",
+    "src/runtime/agent_observation/observation/processor/processor.cppm": "telar.runtime.agent_observation.observation.processor",
+    "src/runtime/agent_observation/screen_inference/screen_inference.cppm": "telar.runtime.agent_observation.screen_inference",
+    "src/runtime/agent_observation/snapshot/snapshot.cppm": "telar.runtime.agent_observation.snapshot",
     "src/runtime/diagnostics/line/line.cppm": "telar.runtime.diagnostics.line",
     "src/runtime/diagnostics/operation/operation.cppm": "telar.runtime.diagnostics.operation",
     "src/runtime/diagnostics/runtime_counters/runtime_counters.cppm": "telar.runtime.diagnostics.runtime_counters",
     "src/runtime/dispatch/dispatch.cppm": "telar.runtime.dispatch",
     "src/runtime/fuzzy_match/fuzzy_match.cppm": "telar.runtime.fuzzy_match",
-    "src/runtime/history/command/command.cppm": "telar.runtime.history.command",
-    "src/runtime/history/event/event.cppm": "telar.runtime.history.event",
+    "src/runtime/shell_events/command/command.cppm": "telar.runtime.shell_events.command",
+    "src/runtime/shell_events/event/event.cppm": "telar.runtime.shell_events.event",
     "src/runtime/host/descriptor_path/descriptor_path.cppm": "telar.runtime.host.descriptor_path",
     "src/runtime/host/event_loop/event_loop.cppm": "telar.runtime.host.event_loop",
     "src/runtime/host/frameworks/frameworks.cppm": "telar.runtime.host.frameworks",
@@ -1076,8 +1076,8 @@
     "src/runtime/transport/connection/connection.cppm": "telar.runtime.transport.connection",
     "src/runtime/workers/background_executor/background_executor.cppm": "telar.runtime.workers.background_executor",
     "src/runtime/workers/request_worker/request_worker.cppm": "telar.runtime.workers.request_worker",
-    "src/runtime/workspaces/git_probe/git_probe.cppm": "telar.runtime.workspaces.git_probe",
-    "src/runtime/workspaces/git_status/git_status.cppm": "telar.runtime.workspaces.git_status"
+    "src/runtime/git/git_probe/git_probe.cppm": "telar.runtime.git.git_probe",
+    "src/runtime/git/git_status/git_status.cppm": "telar.runtime.git.git_status"
   },
   "textual_boundaries": {
     "lib/base/include/telar_base/diagnostics/config.hpp": "Project macro header: TELAR_DIAGNOSTIC, TELAR_DIAGNOSTICS and TELAR_ASSERT; includes nothing",
@@ -1555,11 +1555,11 @@
       "telar.gui.ui.app",
       "telar.gui.ui.kit.fonts"
     ],
-    "src/runtime/agents": [
-      "telar.runtime.agents.description_generator",
-      "telar.runtime.agents.observation.processor",
-      "telar.runtime.agents.screen_inference",
-      "telar.runtime.agents.snapshot"
+    "src/runtime/agent_observation": [
+      "telar.runtime.agent_observation.description_generator",
+      "telar.runtime.agent_observation.observation.processor",
+      "telar.runtime.agent_observation.screen_inference",
+      "telar.runtime.agent_observation.snapshot"
     ],
     "src/runtime/diagnostics": [
       "telar.runtime.diagnostics.line",
@@ -1573,9 +1573,9 @@
     "src/runtime/fuzzy_match": [
       "telar.runtime.fuzzy_match"
     ],
-    "src/runtime/history": [
-      "telar.runtime.history.command",
-      "telar.runtime.history.event"
+    "src/runtime/shell_events": [
+      "telar.runtime.shell_events.command",
+      "telar.runtime.shell_events.event"
     ],
     "src/runtime/host": [
       "telar.runtime.host.descriptor_path",
@@ -1699,9 +1699,9 @@
       "telar.runtime.workers.background_executor",
       "telar.runtime.workers.request_worker"
     ],
-    "src/runtime/workspaces": [
-      "telar.runtime.workspaces.git_probe",
-      "telar.runtime.workspaces.git_status"
+    "src/runtime/git": [
+      "telar.runtime.git.git_probe",
+      "telar.runtime.git.git_status"
     ]
   },
   "typed_folders": [

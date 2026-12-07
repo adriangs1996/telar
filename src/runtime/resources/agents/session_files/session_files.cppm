@@ -6,7 +6,7 @@ export module telar.runtime.resources.agents.session_files;
 import std;
 import telar.tbc;
 
-import telar.runtime.agents.snapshot;
+import telar.runtime.agent_observation.snapshot;
 import telar.runtime.workers.request_worker;
 
 import telar.runtime.state.memory.client_layouts;

@@ -10,7 +10,7 @@ import telar.runtime.workers.request_worker;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.wire.monitor;
-import telar.runtime.agents.observation.processor;
+import telar.runtime.agent_observation.observation.processor;
 import telar.runtime.resources.worktrees.git_probe;
 import telar.wire.vocabulary;
 import telar.wire.worktrees;

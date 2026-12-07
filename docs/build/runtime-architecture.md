@@ -12,7 +12,7 @@ en `deliveryLane` (`transport/connection`), que no compila sin él.
 | dispatch | `src/runtime/dispatch/` | Las declaraciones (disparadores, hilo, `Access`, eventos), la tabla de entradas que escribe el configure (`entry_table`), el bucle (`dispatch::Loop`) y los tokens del poller (`dispatch::Polled`). No conoce ningún recurso por su nombre |
 | resources | `src/runtime/resources/<r>/` | Un recurso por carpeta, cada entrada en `<r>/<entrada>/`; sellada en `public_modules` |
 | state | `src/runtime/state/memory/`, `state/disk/saved_session/` | Las tablas en memoria que leen varios recursos, con los eventos que describen sus cambios, y la sesión que sobrevive a un reinicio |
-| dominios | `terminal/`, `traffic/`, `plugins/`, `agents/`, `history/`, `host/`, `transport/`, `workers/`, `diagnostics/`… | Código sin estado de un recurso, usado por varios; cada uno con su nombre |
+| dominios | `terminal/`, `traffic/`, `plugins/`, `agent_observation/`, `shell_events/`, `git/`, `host/`, `transport/`, `workers/`, `diagnostics/`… | Código sin estado de un recurso, usado por varios; cada uno con su nombre |
 | server | `src/runtime/server/` | `main`, la composición (`server/composition`), que construye cada estado y presta a cada entrada lo que declara, y el carril de los workers |
 
 ## Una entrada

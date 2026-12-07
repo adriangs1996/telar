@@ -14,7 +14,7 @@ import telar.wire.vocabulary;
 
 import telar.runtime.diagnostics.operation;
 import telar.runtime.dispatch;
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 import telar.runtime.host.signals;
 import telar.runtime.transport.connection;
 import telar.runtime.workers.background_executor;

@@ -24,7 +24,7 @@
 import std;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 import telar.runtime.resources.history.database;
 import telar.runtime.transport.connection;
 import telar.wire.history;

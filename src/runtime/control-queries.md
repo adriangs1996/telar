@@ -464,7 +464,7 @@ for the other.
 
 | Field | Meaning |
 | --- | --- |
-| `query`, `match` | Up to 1024 bytes. `fuzzy`, `substring`, `prefix` use the matcher of `lib/base/history` (fzf V2 and its extended syntax, smart case, Unicode simple folding); `regex` is the runtime's linear-time engine (`src/runtime/history/regex`), at most 4096 instructions, refused with `invalid_request` when malformed. `fts` is the old name of `substring`. |
+| `query`, `match` | Up to 1024 bytes. `fuzzy`, `substring`, `prefix` use the matcher of `lib/base/history` (fzf V2 and its extended syntax, smart case, Unicode simple folding); `regex` is the runtime's linear-time engine (`src/runtime/shell_events/regex`), at most 4096 instructions, refused with `invalid_request` when malformed. `fts` is the old name of `substring`. |
 | `sort` | `automatic` (rank for a non-empty fuzzy query, else time), `rank`, `time`. Rank is the match score times bounded priors: recency, run count, same directory, workspace, pane, a recent failure, what followed the asking pane's previous command, how often it was chosen. |
 | `distinct` | Each command text once, as its newest run that passes the filters. |
 | `scope`, `scope_value`, `preload` | Global, cwd, workspace (by the directory's real path) or pane; with pane and `preload`, also every run started before the pane started (session preload). |

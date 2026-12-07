@@ -1,7 +1,7 @@
 telar_add_domain(runtime resources/agents
   SOURCES
     agents.cpp
-  DEPS diagnostics transport dispatch host workers terminal history agents agents/observation state/memory resources/monitor resources/limits resources/clients resources/history resources/panes resources/worktrees)
+  DEPS diagnostics transport dispatch host workers terminal shell_events agent_observation agent_observation/observation state/memory resources/monitor resources/limits resources/clients resources/history resources/panes resources/worktrees)
 telar_add_entry(agents report)
 telar_add_entry(agents interrupt)
 telar_add_entry(agents acknowledge)

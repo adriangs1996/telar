@@ -8,7 +8,7 @@ import std;
 import telar.sys.posix;
 import telar.tbc;
 
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 
 import telar.runtime.workers.request_worker;
 import telar.wire.runtime;

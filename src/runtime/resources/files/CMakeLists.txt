@@ -8,7 +8,7 @@ telar_add_domain(runtime resources/files
     moves/moves.cpp
     repository/repository.cpp
     touches/touches.cpp
-  DEPS transport dispatch workers workspaces state/memory resources/panes)
+  DEPS transport dispatch workers git state/memory resources/panes)
 telar_add_entry(files browse)
 telar_add_entry(files read_and_write)
 telar_add_entry(files change_files)

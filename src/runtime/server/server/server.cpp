@@ -15,7 +15,7 @@ import telar.platform.primitives;
 import telar.platform.process;
 import telar.runtime.server.config.loader;
 import telar.runtime.terminal.kitty;
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 import telar.runtime.plugins.service;
 import telar.runtime.plugins.tap_configuration;
 import telar.runtime.traffic.proxy.runtime;

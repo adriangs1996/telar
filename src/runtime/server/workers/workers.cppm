@@ -9,7 +9,7 @@ import telar.runtime.dispatch;
 import telar.runtime.dispatch.entry_table;
 import telar.tbc;
 
-import telar.runtime.history.event;
+import telar.runtime.shell_events.event;
 import telar.runtime.workers.request_worker;
 import telar.runtime.resources.worktrees.git_probe;
 
