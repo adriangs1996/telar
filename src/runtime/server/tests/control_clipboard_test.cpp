@@ -78,6 +78,13 @@ namespace telar::runtime {
 
 namespace {
 
+  // Paste paces a terminal's reading by its media only once it resumed one: these tests paste.
+  struct UnpacedMedia {
+    void updateReadInterest(const auto& /*pane*/) const noexcept {}
+  };
+
+  constexpr UnpacedMedia paced{};
+
   using telar::testing::check;
 
   // The pane a completion was for; null when it was for none.
@@ -543,7 +550,7 @@ namespace {
 
       resources::Clients inputs{clients};
 
-      resources::panes::Paste::run(panes, model.panes, inputs, client.session(), PastePaneClipboard{.request_id = 4242, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .listing_only = true, .text = {}, .available = available});
+      resources::panes::Paste::run(panes, model.panes, inputs, paced, client.session(), PastePaneClipboard{.request_id = 4242, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .listing_only = true, .text = {}, .available = available});
       check(client.template receive<RequestCompleted>().request_id == 4242);
       const auto listing = ptyUntil(pane.body.process->descriptor(), "\x1b\\", "status=DONE:pw=");
       constexpr std::string_view prefix = "\x1b]5522;type=read:status=OK:pw=";
@@ -607,7 +614,7 @@ namespace {
       PastePaneClipboard paste{.request_id = 41, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .listing_only = true, .text = bytes("must-not-be-pasted"), .available = available};
 
       pane.body.terminal.feed(bytes("\x1b[?5522h"), *pane.body.media);
-      resources::panes::Paste::run(panes, model.panes, inputs, second.session(), paste);
+      resources::panes::Paste::run(panes, model.panes, inputs, paced, second.session(), paste);
       check(second.receive<RequestCompleted>().request_id == paste.request_id);
       const auto event = ptyUntil(descriptor, "\x1b\\", "status=DONE:pw=");
 
@@ -657,24 +664,24 @@ namespace {
 
       pane.body.terminal.feed(bytes("\x1b[?5522l"), *pane.body.media);
       ++paste.request_id;
-      resources::panes::Paste::run(panes, model.panes, inputs, second.session(), paste);
+      resources::panes::Paste::run(panes, model.panes, inputs, paced, second.session(), paste);
       check(second.receive<RequestCompleted>().request_id == paste.request_id);
       check(pane.body.input.empty() && pane.body.terminal.responses().empty());
       pane.body.terminal.feed(bytes("\x1b[?5522h\x1b[?2004h"), *pane.body.media);
       ++paste.request_id;
       paste.listing_only = false;
       paste.text = {};
-      resources::panes::Paste::run(panes, model.panes, inputs, second.session(), paste);
+      resources::panes::Paste::run(panes, model.panes, inputs, paced, second.session(), paste);
       check(second.receive<RequestCompleted>().request_id == paste.request_id);
       ++paste.request_id;
       paste.text = bytes("ordinary text");
-      resources::panes::Paste::run(panes, model.panes, inputs, second.session(), paste);
+      resources::panes::Paste::run(panes, model.panes, inputs, paced, second.session(), paste);
       check(second.receive<RequestCompleted>().request_id == paste.request_id);
       check(ptyUntil(descriptor, "\x1b[201~") == "\x1b[200~ordinary text\x1b[201~");
       // A terminator in the clipboard cannot close the frame and run its tail.
       ++paste.request_id;
       paste.text = bytes("safe\x1b[201~touch pwned\r");
-      resources::panes::Paste::run(panes, model.panes, inputs, second.session(), paste);
+      resources::panes::Paste::run(panes, model.panes, inputs, paced, second.session(), paste);
       check(second.receive<RequestCompleted>().request_id == paste.request_id);
       check(ptyUntil(descriptor, "\x1b[201~") == "\x1b[200~safe [201~touch pwned\r\x1b[201~");
       panes.remove(model, clients, pane.core.id);

@@ -76,9 +76,9 @@ namespace telar::runtime::resources {
     client.connection.defer(request);
   }
 
-  void Limits::deliver(RuntimeModel& model, state::memory::Clients& clients) noexcept {
+  void Limits::deliver(state::memory::Limits& recorded_limits, state::memory::Clients& clients) noexcept {
     for (const auto& reached : std::span{reached_}.first(reports_)) {
-      const auto recorded = model.limits.runtime.record({.name = reached.name.view(), .noun = reached.noun.view(), .value = reached.value, .requested = reached.requested, .route = reached.route.view()}, 1);
+      const auto recorded = recorded_limits.runtime.record({.name = reached.name.view(), .noun = reached.noun.view(), .value = reached.value, .requested = reached.requested, .route = reached.route.view()}, 1);
       if (recorded.show) {
         queueShow(Ledger::runtime, recorded.slot);
       }
@@ -86,12 +86,12 @@ namespace telar::runtime::resources {
 
     reports_ = 0;
     if (dropped_ != 0) {
-      model.limits.refused_reports = saturatedAdd(model.limits.refused_reports, dropped_);
+      recorded_limits.refused_reports = saturatedAdd(recorded_limits.refused_reports, dropped_);
       dropped_ = 0;
     }
 
     for (const auto& [ledger, slot] : std::span{shown_}.first(shows_)) {
-      const auto rows = (ledger == Ledger::clients ? model.limits.clients : model.limits.runtime).rows();
+      const auto rows = (ledger == Ledger::clients ? recorded_limits.clients : recorded_limits.runtime).rows();
       if (slot < rows.size()) {
         show(clients, rows[slot]);
       }

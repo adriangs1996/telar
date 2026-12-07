@@ -10,7 +10,7 @@ export namespace telar::runtime::resources::clipboard {
 
   // Drops the runtime clipboard reads and the staged attachments nobody claimed in time.
   struct ExpirePending {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<HostClipboard<>>, dispatch::Writes<AttachmentStaging>, dispatch::Reads<state::memory::Clients>>;
 

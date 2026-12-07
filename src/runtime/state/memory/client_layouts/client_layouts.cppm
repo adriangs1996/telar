@@ -769,6 +769,20 @@ export {
       std::uint64_t client = 0;
     };
 
+    // An editor heard `count` more of the changes it was told of: the changes held for its answer
+    // may go.
+    struct EditorHeard {
+      std::uint64_t pane = 0;
+      std::uint32_t count = 0;
+    };
+
+    // An editor asked for a review of `text`, a JSON request, about the directory `path`.
+    struct EditorReviewAsked {
+      std::uint64_t pane = 0;
+      std::string_view text;
+      std::string_view path;
+    };
+
     // A client is being let go: what a resource keeps for it goes now, while its session, already
     // closing, is still in the table.
     struct ClientDropped {

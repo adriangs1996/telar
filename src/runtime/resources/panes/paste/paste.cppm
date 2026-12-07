@@ -4,6 +4,7 @@ import std;
 import telar.tbc;
 import telar.ghostty.vt;
 import telar.runtime.dispatch;
+import telar.runtime.resources.panes.media;
 import telar.runtime.resources.clients;
 import telar.runtime.resources.clipboard;
 import telar.runtime.resources.panes;
@@ -22,12 +23,12 @@ export namespace telar::runtime::resources::panes {
   struct Paste {
     using Triggers = dispatch::Triggers<dispatch::OnRequest<telar::PastePaneClipboard, telar::CompleteClipboardDesktop>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::Panes>>, dispatch::Writes<state::memory::Panes>, dispatch::Calls<resources::Clients>, dispatch::RequestingClient<state::memory::ClientSession>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::Panes>>, dispatch::Writes<state::memory::Panes>, dispatch::Calls<resources::Clients>, dispatch::Calls<dispatch::Of<MediaWork>>, dispatch::RequestingClient<state::memory::ClientSession>>;
 
     // Only to a live pane the client shows; a listing tells the program which kinds the clipboard
     // holds, without text.
-    template <typename Resource>
-    [[tbc::generic]] inline static void run(Resource& resource, state::memory::Panes& panes, resources::Clients& clients, const state::memory::ClientSession& requester, const telar::PastePaneClipboard& request) {
+    template <typename Resource, typename Media>
+    [[tbc::generic]] inline static void run(Resource& resource, state::memory::Panes& panes, resources::Clients& clients, Media& /*media*/, const state::memory::ClientSession& requester, const telar::PastePaneClipboard& request) {
       auto pane = telar::runtime::requireTerminalGeneration(panes, request.pane_id, request.pane_generation);
       const auto* client = clients.find(requester.id);
       if (client == nullptr || !resources::Clipboard::eligible(*client, pane) || pane.core.output_closed) {
@@ -59,13 +60,14 @@ export namespace telar::runtime::resources::panes {
       }
     }
 
-    // The desktop's answer to a program's clipboard read. A terminal that waited reads again, and
-    // `resumed` follows it; an editor is answered, and the read executed, on its next refresh.
-    template <typename Resource, typename Resumed>
-    [[tbc::generic]] inline static void run(Resource& resource, state::memory::Panes& panes, resources::Clients& /*clients*/, state::memory::ClientSession& sender, const telar::CompleteClipboardDesktop& completion, const Resumed& resumed) {
+    // The desktop's answer to a program's clipboard read. A terminal that waited reads again, as
+    // much more as its clients took of its frames; an editor is answered, and the read executed,
+    // on its next refresh.
+    template <typename Resource, typename Media>
+    [[tbc::generic]] inline static void run(Resource& resource, state::memory::Panes& panes, resources::Clients& /*clients*/, Media& media, state::memory::ClientSession& sender, const telar::CompleteClipboardDesktop& completion) {
       if (const auto pane = resources::Clipboard::complete(panes, sender, completion)) {
         resource.flushInput(*pane);
-        resumed(*pane);
+        media.updateReadInterest(*pane);
       } else {
         static_cast<void>(resources::Clipboard::completeEditor(panes, sender, completion));
       }

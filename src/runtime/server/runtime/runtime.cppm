@@ -307,10 +307,6 @@ export {
       // Lets a client go, as clients/drop_unreachable does.
       void dropClient(std::uint64_t identity) noexcept;
 
-      // Cross-client effects the services queued while a client was borrowed reach their clients before
-      // the clients are written.
-      void deliverQueued() noexcept;
-
       template <typename Entry, typename Message>
       void request(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage);
 
@@ -499,6 +495,12 @@ export {
           requires std::same_as<Grant, dispatch::Calls<dispatch::Of<WorkspaceGitService>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.workspace_git_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<resources::LimitsDelivery>>
+        [[tbc::generic]] inline auto lend() {
+          return resources::LimitsDelivery{runtime.limits_, runtime.model_.limits};
         }
 
         template <typename Grant>
@@ -841,21 +843,6 @@ export {
       // A command's completion spec, for a command the pane's shell runs. A remote shell's
       // commands are its host's, which this runtime cannot tell.
 
-      // What a completion asks for, from the PATH and shell of the pane's shell where its
-      // integration reported them, this runtime's PATH otherwise.
-      // The request shares the names the pane's shell reported, region `a`.
-      // The review: an editor's, an older window's measure, which does nothing, a window's clicks, and the CLI's.
-      // The explorer's requests on files, each answered on the files worker.
-      // What an editor told the runtime besides what it drew, to the client that drives it.
-      void relay(PaneRef<NvimBody> pane);
-      void readClipboard(PaneRef<NvimBody> pane, bool asked);
-      // Answers a client's question about an editor's buffers with the ones its query matches.
-      void answerBuffers(PaneRef<NvimBody> pane);
-      // Tells every window the files an editor wrote, which it lists again.
-      void tellWritten(PaneRef<NvimBody> pane);
-
-      void handle(std::uint64_t identity, const CompleteClipboardDesktop& message);
-
       void deliverHistoryChanges();
 
       template <typename Message>
@@ -882,25 +869,7 @@ export {
       // pane it was asked from.
       static void deliverEditorReply(const PaneStore& panes, ClientSession& client, std::span<const Byte> payload);
 
-      // The repository of the directory a pane's shell is at.
-      static void followRepository(PaneRef<TerminalBody> pane, ShellGitService& shell_git);
-
-      // Not inlined: inside publish, its body costs every frame about 1% more instructions
-      // (runtime-probe, full screens), which the call does not.
-      [[gnu::noinline]] void refreshPane(PaneRef<TerminalBody> pane, Clock::time_point now, bool poll_panes);
-      [[gnu::noinline]] void refreshPane(PaneRef<NvimBody> pane, Clock::time_point now, bool poll_panes);
-      // An explorer has nothing to follow between events.
-      void refreshPane(PaneRef<ExplorerBody> pane, Clock::time_point now, bool poll_panes) noexcept;
-
-      void refreshServices(Clock::time_point now);
-
-      void addMonitorRoots(resources::MonitorWork& work) const;
-
       std::chrono::nanoseconds publish(Clock::time_point now);
-
-      // A due report runs as its client's next request, its payload and the client's frames held apart
-      // from the client meanwhile.
-      void answerDeferredReports();
 
       void stop() noexcept;
 
@@ -948,10 +917,6 @@ export {
       DescriptionService<ConcurrentMemory, Agents, Background> descriptions_;
       resources::Review review_;
       [[no_unique_address]] diagnostics::RuntimeTelemetry telemetry_;
-      static constexpr auto pane_poll_interval = std::chrono::milliseconds{100};
-      Clock::time_point next_pane_poll_;
-      // Set when SIGCHLD arrives; true at first so a child that exited before the loop is reaped.
-      bool children_exited_ = true;
     };
 
     template <EventLoop Poller, typename Background>

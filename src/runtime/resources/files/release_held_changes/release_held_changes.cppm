@@ -14,9 +14,19 @@ export namespace telar::runtime::resources::files {
   // Passes on to the workers each held change whose editors all answered or are gone, or whose
   // patience ran out, the oldest first.
   struct ReleaseHeldChanges {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>, dispatch::OnEvent<state::memory::events::EditorHeard>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<ConcurrentMemory>, dispatch::Writes<HeldChanges>, dispatch::Reads<state::memory::Panes>, dispatch::Reads<state::memory::Clients>, dispatch::Passes<telar::ChangeFiles>>;
+
+    // An editor heard more of the changes it was told of: those that waited for it go now.
+    template <typename Pass>
+    [[tbc::generic]] inline static void run(ConcurrentMemory& memory, HeldChanges& held, const state::memory::Panes& panes, const state::memory::Clients& clients, Pass& pass, const state::memory::events::EditorHeard& heard) {
+      for (std::uint32_t count = 0; count < heard.count; ++count) {
+        held.heard(heard.pane);
+      }
+
+      run(memory, held, panes, clients, pass, HeldChanges::Clock::now());
+    }
 
     template <typename Pass>
     [[tbc::generic]] inline static void run(ConcurrentMemory& memory, HeldChanges& held, const state::memory::Panes& panes, const state::memory::Clients& clients, Pass& pass, HeldChanges::Clock::time_point now) {

@@ -339,6 +339,11 @@ export namespace telar::runtime::resources::panes {
     inline void start() {
       media.start(model, clients, panes);
     }
+
+    // How much more a terminal reads follows what its clients took of its frames.
+    inline void updateReadInterest(PaneRef<TerminalBody> pane) {
+      media.updateReadInterest(pane);
+    }
   };
 
 }

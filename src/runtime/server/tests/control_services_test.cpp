@@ -84,7 +84,7 @@ namespace {
     const ReportLimit report{.reach = {.name = "test.capacity", .noun = "items", .value = 10, .requested = 11, .route = "testing"}, .hits = 3};
 
     limits.receive(model.limits, reporter.session(), report);
-    limits.deliver(model, clients);
+    limits.deliver(model.limits, clients);
     check(observer.receive<Notification>().message == "test.capacity: 11 items; limit 10 (3 times)");
     for (unsigned index = 0; index < 32; ++index) {
       limits.receive(model.limits, reporter.session(), report);

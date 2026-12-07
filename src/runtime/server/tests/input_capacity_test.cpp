@@ -111,7 +111,7 @@ namespace {
     const ds::Array<Byte, 3> rejected{'b', 'a', 'd'};
 
     resources::panes::SendInput::run(panes, model.panes, inputs, owner.session(), PaneInput{pane.core.id, rejected}, sent);
-    limits.deliver(model, clients);
+    limits.deliver(model.limits, clients);
     owner.receive<Notification>();
     check(pane.body.input.readable().size() == retained.size() && std::equal(retained.begin(), retained.end(), pane.body.input.readable().begin()));
     check(observations == 0 && !pane.core.last_input);
@@ -126,7 +126,7 @@ namespace {
     check(failure.request_id == 2 && failure.code == FailureCode::resource_limit);
     check(pane.core.input_revision == revision && observations == 0 && pane.body.input.size() == retained.size());
 
-    limits.deliver(model, clients);
+    limits.deliver(model.limits, clients);
     resources::Limits::query(control.session(), QueryLimits{.request_id = 3});
     const auto listed = control.receive<LimitList>();
 

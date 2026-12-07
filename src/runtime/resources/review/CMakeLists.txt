@@ -14,6 +14,9 @@ telar_add_entry(review act_on_cards)
 telar_add_entry(review note_writes)
 telar_add_entry(review deliver_results)
 telar_add_entry(review collect_reviews)
+telar_add_entry(review ask_finished_turns)
+telar_add_entry(review tell_editors)
+telar_add_entry(review ask_from_editor)
 
 if(BUILD_TESTING)
   telar_add_domain_tests(resources/review LINK telar::base telar::platform telar::wire telar::render

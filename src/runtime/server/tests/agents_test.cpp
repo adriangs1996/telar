@@ -236,7 +236,7 @@ namespace {
     agents.interrupt(model.manifests, terminals, reporter.session(), InterruptAgent{4, pane.core.id, pane.core.generation}, false);
     check(reporter.receive<RequestCompleted>().request_id == 4);
     check(pane.body.input.size() == blocked_input.size());
-    limits.deliver(model, clients);
+    limits.deliver(model.limits, clients);
     check(model.limits.runtime.rows().size() == 1 && model.limits.runtime.rows().front().reach().name == "panes.input_queue_capacity");
 #if TELAR_DIAGNOSTICS
     check(pane.body.input_dropped_bytes > 0);

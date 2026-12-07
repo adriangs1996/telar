@@ -153,7 +153,7 @@ namespace {
     check(target.session().connection.responseDepth() == 128);
     check(!requester.session().pending_command);
     limits.report(LimitReach{.name = "runtime.request_capacity", .route = "request"});
-    limits.deliver(model, clients);
+    limits.deliver(model.limits, clients);
     check(!target.session().connection.flags().closing && target.session().connection.droppedResponses() == 1);
   }
 
@@ -398,14 +398,14 @@ namespace {
 
     events.counters.dropped_queue = 1;
     delivery.collect(clients, events);
-    limits.deliver(model, clients);
+    limits.deliver(model.limits, clients);
     check(target.receive<Notification>().title == "Limit reached");
     delivery.collect(clients, events);
-    limits.deliver(model, clients);
+    limits.deliver(model.limits, clients);
     check(!target.session().connection.hasOutput());
     events.counters.dropped_queue = 2;
     delivery.collect(clients, events);
-    limits.deliver(model, clients);
+    limits.deliver(model.limits, clients);
     limits.query(requester.session(), QueryLimits{.request_id = 1});
     const auto recorded = requester.receive<LimitList>();
 

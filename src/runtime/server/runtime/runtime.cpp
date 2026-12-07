@@ -7,12 +7,9 @@ module telar.runtime.server.runtime;
 import telar.runtime.resources.clients.delivery;
 
 import telar.runtime.resources.workspaces.open_editor;
-import telar.platform.events;
 import telar.wire.clients;
 import telar.runtime.nvim.editor;
-import telar.runtime.nvim.frames;
 import telar.runtime.resources.history.watch;
-import telar.runtime.resources.search.path_index;
 import telar.sys.process;
 import telar.platform.process;
 import telar.platform.error;
@@ -25,9 +22,6 @@ import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.monitor;
 import telar.runtime.resources.clipboard;
-import telar.runtime.resources.panes.paste;
-import telar.runtime.resources.files.release_held_changes;
-import telar.runtime.resources.panes.reap_exited;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -166,13 +160,13 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   bool Runtime<Poller, Background>::route(const Event& event) {
     if (event.kind == EventKind::signal) {
-      if (event.descriptor == SIGCHLD) {
-        children_exited_ = true;
-        return true;
-      }
+      dispatch::Entries::signaled(event.descriptor, [&]<typename Entry> {
+        Lender lender{*this, 0};
 
-      shutdown_.requested = true;
-      return false;
+        Entry::run(lender);
+      });
+
+      return !shutdown_.requested;
     }
 
     if (dispatch::Entries::finished(event.token)) {
@@ -203,20 +197,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::dropClient(std::uint64_t identity) noexcept {
     announce(state::memory::events::ClientUnreachable{.client = identity});
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::deliverQueued() noexcept {
-    limits_.deliver(model_, clients_);
-    agents_.deliverSounds(clients_);
-    workspaces_.deliverNotices(clients_);
-    try {
-      resources::panes::Editors<decltype(panes_)> editors{panes_, model_.panes};
-
-      review_.tellEditorsAgents(reviewSight(), model_.workspaceRevision(), editors);
-    } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): an editor not told shows the agents it last heard of, and is told with the next change
-    }
   }
 
   template <EventLoop Poller, typename Background>
@@ -350,247 +330,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   resources::Review::Sight Runtime<Poller, Background>::reviewSight() const noexcept {
     return {.panes = model_.panes, .agents = agents_, .manifests = model_.manifests, .worktrees = model_.worktrees};
-  }
-
-  // A client's editor configuration replaces this machine's: the window brings its own to each
-  // machine it connects to. It is small and comes once a connection, so it is written here.
-  namespace {
-
-    // Takes the reply to an editor's read of the clipboard as a terminal's response queue does.
-    struct ClipboardAnswer {
-      NvimEditor& editor;
-
-      bool tryPush(std::span<const std::uint8_t> bytes) {
-        return editor.answerClipboard(bytes);
-      }
-
-      template <typename Owner>
-      bool tryPushOwned(std::span<const std::uint8_t> bytes, const Owner& /*owner*/) {
-        return editor.answerClipboard(bytes);
-      }
-    };
-
-  }
-
-  // Neovim put a clipboard register, and waits: the driver's clipboard is read as the policy
-  // lets a terminal's program read it, and Neovim is answered with what was read, or with nothing
-  // once nothing is under way.
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::readClipboard(PaneRef<NvimBody> pane, bool asked) {
-    auto& clipboard = pane.body.clipboard;
-    if (!asked && !pane.body.clipboard_read && !clipboard.cancellation()) {
-      return;
-    }
-
-    resources::Clipboard::advance(clients_, pane, Clock::now());
-    if (asked) {
-      pane.body.clipboard_read = true;
-      clipboard.traditional("c;?", panes_.controlPolicy());
-      resources::Clipboard::advance(clients_, pane, Clock::now());
-    }
-
-    if (!pane.body.clipboard_read) {
-      return;
-    }
-
-    if (clipboard.hasReply()) {
-      ClipboardAnswer answer{pane.body.editor};
-
-      pane.body.clipboard_read = !clipboard.publish(answer);
-    } else if (!clipboard.route()) {
-      pane.body.clipboard_read = !pane.body.editor.answerClipboard({});
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::relay(PaneRef<NvimBody> pane) {
-    const auto pulse = pane.body.editor.takePulse();
-    if (pulse.listed) {
-      answerBuffers(pane);
-    }
-
-    readClipboard(pane, pulse.clipboard_read);
-    if (pulse.review) {
-      pane.body.editor.takeReviews([&](std::string_view json) {
-        resources::review::ReviewRequest request{memory_};
-
-        request.kind = resources::review::ReviewRequestKind::editor;
-        request.pane = pane.core.id;
-        request.text.assign(json);
-        request.path.assign(pane.core.cwd.view());
-        askReview(std::move(request));
-      });
-    }
-
-    // Every window lists the files of the machine, whether it shows the editor or not.
-    if (pulse.written) {
-      tellWritten(pane);
-    }
-
-    // Every client marks the files of every editor, whatever tab it shows.
-    const auto tell_clients = [&](const NvimOpenFiles& message) {
-      for (auto* client : clients_.items()) {
-        if (client != nullptr && client->role == ClientRole::interactive) {
-          client->connection.send(message);
-        }
-      }
-    };
-
-    if (pulse.files) {
-      tellOpenFiles(pane.core.id, pane.body.editor.screen().files(), tell_clients);
-    }
-
-    for (std::uint32_t heard = 0; heard < pulse.heard; ++heard) {
-      held_changes_.heard(pane.core.id);
-    }
-
-    if (pulse.heard != 0) {
-      Lender lender{*this, 0};
-
-      dispatch::Entry<"files", resources::files::ReleaseHeldChanges>::run(lender, Clock::now());
-    }
-
-    auto* driver = clients_.find(pane.body.driver);
-    if (driver == nullptr || driver->attachment(pane.core.id) == nullptr) {
-      return;
-    }
-
-    // What is yanked to a clipboard register is copied where the user types when the runtime's
-    // policy lets programs write the clipboard. What runs in Neovim may yank without the person,
-    // so `ask` holds it back as it holds back a terminal's program while no client can ask.
-    if (pulse.copied && panes_.controlPolicy().clipboard_write == control::Access::allow) {
-      driver->clipboard.replace(pane.core.id, byteView(pane.body.editor.clipboard()));
-    }
-
-    if (pulse.navigated) {
-      driver->connection.send(NvimNavigated{.pane_id = pane.core.id, .direction = *pulse.navigated});
-    }
-
-    if (pulse.pick) {
-      driver->connection.send(NvimPick{.pane_id = pane.core.id, .source = *pulse.pick});
-    }
-
-    if (pulse.opened) {
-      driver->connection.send(NvimLink{.pane_id = pane.core.id, .uri = pane.body.editor.link()});
-    }
-
-    if (pulse.explore) {
-      driver->connection.send(NvimExplore{.pane_id = pane.core.id, .path = pane.body.editor.explored()});
-    }
-
-    // Only a pane the runtime has: the window finds it in any tab.
-    if (pulse.focus && model_.panes.find(*pulse.focus) != nullptr) {
-      driver->connection.send(NvimGoTo{.pane_id = pane.core.id, .target = *pulse.focus});
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::tellWritten(PaneRef<NvimBody> pane) {
-    const auto& written = pane.body.editor.written();
-    const std::string_view text{written.text.data(), written.text.size()};
-    ds::Array<std::string_view, max_nvim_open_files> paths{};
-    std::size_t count = 0;
-
-    for (const auto& slice : written.paths) {
-      paths.atMut(count++) = slice.of(text);
-    }
-
-    const NvimFilesWritten message{.pane_id = pane.core.id, .paths = paths.view().first(count)};
-
-    for (auto* client : clients_.items()) {
-      if (client != nullptr && client->role == ClientRole::interactive) {
-        client->connection.send(message);
-      }
-    }
-
-    pane.body.editor.forgetWritten();
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::answerBuffers(PaneRef<NvimBody> pane) {
-    const auto& listed = pane.body.editor.buffers();
-    // An answer to a query asked before the one waiting leaves that one waiting for its own.
-    if (!pane.body.buffer_query || pane.body.buffer_query->request_id != listed.token) {
-      return;
-    }
-
-    const auto query = std::exchange(pane.body.buffer_query, ds::none);
-    auto* client = clients_.find(query->client);
-    if (client == nullptr || pane.core.cwd.view().empty()) {
-      return;
-    }
-
-    struct Ranked {
-      std::int32_t score = 0;
-      std::uint32_t name = 0;
-    };
-
-    const std::string_view text{listed.text.data(), listed.text.size()};
-    const auto wanted = query->query.view();
-    const auto limit = std::min<std::size_t>(query->limit, FindPaths::maximum_limit);
-    resources::search::FuzzyMatch<ConcurrentMemory> matcher{memory_};
-    ds::Array<Ranked, FindPaths::maximum_limit> ranked{};
-    std::size_t count = 0;
-    bool truncated = false;
-
-    for (std::uint32_t index = 0; index < listed.names.size(); ++index) {
-      // Without a query the names stay as Neovim gave them, the most recently used first.
-      const auto score = wanted.empty() ? ds::Option<std::int32_t>{-static_cast<std::int32_t>(index)} : matcher.score(listed.names[index].of(text), wanted);
-      if (!score) {
-        continue;
-      }
-
-      auto place = std::min(count, limit);
-
-      while (place > 0 && ranked[place - 1].score < *score) {
-        --place;
-      }
-
-      if (place == limit) {
-        truncated = true;
-        continue;
-      }
-
-      truncated = truncated || count == limit;
-      count = std::min(count + 1, limit);
-      std::ranges::move_backward(ranked.viewMut().subspan(place, count - place - 1), ranked.viewMut().subspan(place + 1, count - place - 1).end());
-      ranked.atMut(place) = {.score = *score, .name = index};
-    }
-
-    // A match marks at most one place for each byte of the query.
-    constexpr std::size_t positions_each = FindPaths::maximum_query_bytes;
-    ds::Array<std::uint16_t, FindPaths::maximum_limit * positions_each> positions{};
-    ds::Array<PathMatch, FindPaths::maximum_limit> matches{};
-    // Lent once: each match views its own piece of it.
-    const auto marked = positions.viewMut();
-
-    for (std::size_t index = 0; index < count; ++index) {
-      const auto name = listed.names[ranked[index].name].of(text);
-      const auto marks = marked.subspan(index * positions_each, std::min<std::size_t>(wanted.size(), positions_each));
-
-      if (!wanted.empty()) {
-        static_cast<void>(matcher.score(name, wanted, marks));
-      }
-
-      matches.atMut(index) = {.path = name, .kind = PathKind::file, .positions = wanted.empty() ? std::span<const std::uint16_t>{} : std::span<const std::uint16_t>{marks}};
-    }
-
-    client->connection.send(PathResults{.request_id = query->request_id, .root = pane.core.cwd.view(), .scanned = static_cast<std::uint32_t>(listed.names.size()), .complete = true, .truncated = truncated, .matches = matches.view().first(count)});
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompleteClipboardDesktop& message) {
-    Lender lender{*this, identity};
-
-    // How much more the terminal reads follows what its clients took of its frames.
-    dispatch::Entry<"panes", resources::panes::Paste>::run(lender, message, [this](PaneRef<TerminalBody> pane) {
-      media_.updateReadInterest(pane);
-    });
   }
 
   template <EventLoop Poller, typename Background>
@@ -735,253 +474,21 @@ namespace telar::runtime {
     client.connection.send(reply);
   }
 
-  // What a terminal needs between events: its clipboard requests advanced, its shell observed
-  // when it changes the terminal without printing, its repository followed and its exit recorded.
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::refreshPane(PaneRef<TerminalBody> pane, Clock::time_point now, bool poll_panes) {
-    try {
-      if (resources::Clipboard::advance(clients_, pane, now) && !pane.core.output_closed) {
-        panes_.flushInput(pane);
-        media_.updateReadInterest(pane);
-      }
-    } catch (const std::exception&) {
-      panes_.failOutput(pane);
-    }
-
-    // A program can change the terminal without printing, as `read -s` does; one that
-    // prints is observed as it reads.
-    if (poll_panes && !pane.core.exit_status && pane.body.shell_state.phase != ShellPhase::prompt) {
-      pane.body.observeShell();
-    }
-
-    followRepository(pane, shell_git_);
-    if (pane.core.exit_status && pane.core.output_closed && !pane.core.exit_observed) {
-      pane.body.observer->shellExit(*pane.core.exitCode());
-      pane.core.exit_observed = true;
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::refreshPane(PaneRef<ExplorerBody> /*pane*/, Clock::time_point /*now*/, bool /*poll_panes*/) noexcept {}
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::refreshPane(PaneRef<NvimBody> pane, Clock::time_point /*now*/, bool /*poll_panes*/) {
-    relay(pane);
-    // What the editor queued outside a request of a client, as its theme is, is written now.
-    if (pane.body.hasInput()) {
-      panes_.flushEditor(pane);
-    }
-
-    const auto& screen = pane.body.editor.screen();
-
-    // The pane's directory is the one Neovim last said it works in.
-    if (pane.body.directory_at != screen.directoryAt()) {
-      pane.body.directory_at = screen.directoryAt();
-      if (!screen.directory().empty() && pane.core.cwd.view() != screen.directory()) {
-        pane.core.cwd.assign(screen.directory());
-        ++pane.core.cwd_revision;
-      }
-    }
-
-    // A Neovim the editor could not attach to has nothing to show: its pane ends.
-    if (pane.body.editor.state() == NvimState::failed && !pane.core.close_requested) {
-      panes_.failEditor(pane);
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::followRepository(PaneRef<TerminalBody> pane, ShellGitService& shell_git) {
-    // A remote shell's repository is not on this host: forget the local one it left.
-    if (pane.body.shell_state.remote && (pane.core.git.repository || !pane.core.git_directory.view().empty())) {
-      pane.core.git = {};
-      pane.core.git_directory.assign(std::string_view{});
-      ++pane.core.git_revision;
-    }
-
-    // Back at the prompt after a command, or in another directory: read its repository.
-    if (!pane.body.shell_zones || pane.body.shell_state.remote || pane.body.shell_state.phase != ShellPhase::prompt) {
-      return;
-    }
-
-    // The zones are read and the repository's directory written apart, as Rust splits a borrow of a pane.
-    const auto& zones = *pane.body.shell_zones;
-    auto& git_directory = pane.core.git_directory;
-    const auto directory = zones.directory();
-    if (pane.core.git_commands != pane.body.shell_state.commands || git_directory.view() != directory) {
-      pane.core.git_commands = pane.body.shell_state.commands;
-      git_directory.assign(directory);
-      shell_git.request(pane.core.id, pane.core.generation, directory);
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::refreshServices(Clock::time_point now) {
-    try {
-      observations_.refresh(model_, agents_);
-      answerDeferredReports();
-      resources::panes::Terminals<decltype(panes_)> terminals{panes_, model_.panes};
-
-      agents_.refresh(terminals, clients_, client_layouts_);
-      agent_files_.tick(agents_, now);
-      descriptions_.tick(agents_);
-    } catch (const std::bad_alloc&) { // NOLINT(bugprone-empty-catch): a service that runs out of memory tries again on the next wake
-    } catch (const RequestError&) {   // NOLINT(bugprone-empty-catch): a service that runs out of capacity tries again on the next wake
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::addMonitorRoots(resources::MonitorWork& work) const {
-    // Each pane's shell, and whether an agent runs in the pane now.
-    for (const auto* pane : model_.panes.items()) {
-      if (work.root_count == work.roots.size()) {
-        break;
-      }
-
-      if (pane == nullptr || pane->exit_status || pane->process_id <= 0) {
-        continue;
-      }
-
-      const auto* agent = agents_.find(pane->id, pane->generation);
-      const auto working = agent != nullptr && agent->status != AgentStatus::done && agent->status != AgentStatus::failed;
-
-      work.roots.atMut(work.root_count++) = {.process = pane->process_id, .pane_id = pane->id, .agent = working};
-    }
-
-    // The windows and commands connected to the runtime are telar's processes too.
-    for (const auto* client : clients_.items()) {
-      if (work.client_count == work.clients.size()) {
-        break;
-      }
-
-      if (client != nullptr && client->peer_identity) {
-        work.clients.atMut(work.client_count++) = client->peer_identity->pid;
-      }
-    }
-  }
-
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   std::chrono::nanoseconds Runtime<Poller, Background>::publish(Clock::time_point now) {
     TELAR_TRACE("runtime.publish");
-    admissions_.expire(now);
-    // The longest a wake waits, and how soon it comes again while executions run.
+    // The longest a wake waits.
     constexpr auto idle_wait = std::chrono::milliseconds{100};
-    constexpr auto execution_wait = std::chrono::milliseconds{10};
     std::chrono::nanoseconds timeout = std::chrono::milliseconds{std::min<std::int64_t>(idle_wait.count(), dispatch::Entries::nearest_interval)};
 
     timeout = std::min(timeout, wake<dispatch::Phase::gather>(now));
-
-    // Panes are polled for what changes without a sound on a beat, not on every wake: output
-    // from any pane wakes the loop, and asking each of them would cost syscalls per pane.
-    const bool poll_panes = now >= next_pane_poll_;
-    if (poll_panes) {
-      next_pane_poll_ = now + pane_poll_interval;
-    }
-
-    timeout = std::min(timeout, std::chrono::duration_cast<std::chrono::nanoseconds>(next_pane_poll_ - now));
-    const bool reap = std::exchange(children_exited_, false) || poll_panes;
-
-    for (auto* stored : model_.panes.items()) {
-      if (stored == nullptr) {
-        continue;
-      }
-
-      // SIGCHLD says a child exited; a closed output usually means it did. The beat catches a
-      // child whose signal went to no one, such as one reaped while a test drives the loop.
-      if (!stored->exit_status && (reap || stored->output_closed)) {
-        stored->exit_status = reapProcess(*stored);
-        model_.panes.revision += static_cast<std::uint64_t>(stored->exit_status.hasValue());
-      }
-
-      visitPaneAs(*stored, [&](auto kind) {
-        refreshPane(kind, now, poll_panes);
-      });
-    }
-
-    if (executions_.refresh(model_)) {
-      timeout = std::min(timeout, std::chrono::nanoseconds{execution_wait});
-    }
-
-    refreshServices(now);
-
-    // Periodic entries run on every wake, which comes at least as often as the nearest asks.
     timeout = std::min(timeout, wake<dispatch::Phase::refresh>(now));
-
-    {
-      Lender lender{*this, 0};
-
-      dispatch::Entry<"panes", resources::panes::ReapExited>::run(lender, announcer());
-    }
-
-    timeout = std::min(timeout, session_.tick(model_, client_layouts_, agents_, now));
-    timeout = std::min(timeout, metrics_.tick(now));
-    timeout = std::min(timeout, monitor_.tick(now, [this](resources::MonitorWork& work) {
-      addMonitorRoots(work);
-    }));
-
-    timeout = std::min(timeout, workspace_git_.tick(model_, now));
-    {
-      resources::panes::Editors<decltype(panes_)> editors{panes_, model_.panes};
-
-      review_.askFinishedTurns(reviewSight(), editors, clients_);
-    }
-
-    deliverQueued();
+    timeout = std::min(timeout, wake<dispatch::Phase::settle>(now));
     timeout = std::min(timeout, wake<dispatch::Phase::deliver>(now));
     timeout = std::min(timeout, wake<dispatch::Phase::serve>(now));
     timeout = std::min(timeout, wake<dispatch::Phase::start>(now));
-    return timeout;
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::answerDeferredReports() {
-    const auto due = deferred_reports_.due(clients_, model_.panes, agents_, ObservationTime::now());
-
-    for (const auto identity : due.ids()) {
-      auto* client = clients_.find(identity);
-      if (client == nullptr) {
-        continue;
-      }
-
-      ds::Vec<Byte, ConcurrentMemory> payload{memory_};
-
-      deferred_reports_.open(*client, payload);
-      Frames frames{memory_};
-
-      client->connection.exchange(frames);
-      bool answered = false;
-      bool failed_dispatch = false;
-
-      try {
-        if (!client->connection.flags().closing) {
-          DecodeStorage storage{frames.decode.viewMut()};
-
-          dispatch(identity, std::span<const Byte>{payload}, storage);
-          answered = true;
-        }
-      } catch (...) {
-        failed_dispatch = true;
-      }
-
-      if (auto* current = clients_.find(identity)) {
-        if (failed_dispatch) {
-          current->connection.closeImmediately();
-        }
-
-        current->connection.exchange(frames);
-        DeferredReports<Agents>::close(*current, payload);
-        if (answered) {
-          admissions_.follow(*current);
-        }
-      }
-    }
+    return std::min(timeout, session_.tick(model_, client_layouts_, agents_, now));
   }
 
   template <EventLoop Poller, typename Background>

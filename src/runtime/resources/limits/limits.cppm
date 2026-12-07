@@ -45,7 +45,7 @@ export {
       static void query(ClientSession& client, const QueryLimits& request);
 
       // Records the reported limits and shows those that are due.
-      void deliver(RuntimeModel& model, state::memory::Clients& clients) noexcept;
+      void deliver(state::memory::Limits& recorded_limits, state::memory::Clients& clients) noexcept;
 
     private:
       enum class Ledger : std::uint8_t {
@@ -77,6 +77,13 @@ export {
       std::uint64_t dropped_ = 0;
       ds::Array<std::pair<Ledger, std::size_t>, held_shows> shown_{};
       std::size_t shows_ = 0;
+    };
+
+    // The limits as clients/deliver_limits calls them, with the ledger the composition binds:
+    // what reached a limit is recorded there, and shown to the clients.
+    struct LimitsDelivery {
+      tbc::mut_a<Limits> limits;
+      tbc::mut_a<state::memory::Limits> ledger;
     };
 
   }

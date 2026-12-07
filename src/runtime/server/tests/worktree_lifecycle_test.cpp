@@ -138,13 +138,13 @@ namespace {
 
     pane.core.output_closed = true;
     pane.core.exit_status = SIGKILL;
-    resources::panes::ReapExited::run(model.panes, [&](const state::memory::events::PaneExited& exited) {
+    resources::panes::ReapExited::run(model.panes, std::chrono::steady_clock::now(), [&](const state::memory::events::PaneExited& exited) {
       workspaces.closeExited(model, panes, clients, exited.pane);
     });
     check(model.panes.find(opened.pane_id) != nullptr);
     panes.release(model, clients, {.client = owner.session().id, .pane = opened.pane_id});
     panes.release(model, clients, {.client = observer.session().id, .pane = opened.pane_id});
-    resources::panes::ReapExited::run(model.panes, [&](const state::memory::events::PaneExited& exited) {
+    resources::panes::ReapExited::run(model.panes, std::chrono::steady_clock::now(), [&](const state::memory::events::PaneExited& exited) {
       workspaces.closeExited(model, panes, clients, exited.pane);
     });
     check(model.panes.find(opened.pane_id) == nullptr);

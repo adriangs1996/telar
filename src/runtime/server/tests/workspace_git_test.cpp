@@ -212,7 +212,7 @@ namespace {
 
     ClientPeer client{memory, model, clients, ClientRole::control};
 
-    limits.deliver(model, clients);
+    limits.deliver(model.limits, clients);
     limits.query(client.session(), QueryLimits{.request_id = 1});
     auto recorded = client.receive<LimitList>();
 
@@ -229,7 +229,7 @@ namespace {
     now += GitService::probe_interval;
     service.tick(model, now);
     collect(model, service, now);
-    limits.deliver(model, clients);
+    limits.deliver(model.limits, clients);
     limits.query(client.session(), QueryLimits{.request_id = 2});
     recorded = client.receive<LimitList>();
     check(recorded.entries.size() == 1 && recorded.entries[0].hits == 2);

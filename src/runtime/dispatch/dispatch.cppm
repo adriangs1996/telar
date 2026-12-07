@@ -56,11 +56,13 @@ export namespace telar::runtime::dispatch {
   struct OnSignal {};
 
   // When on each wake periodic work runs: what the workers and the panes gathered first, then
-  // what follows from it, then what reaches the clients, the clients served, and last what
-  // starts for the next wake.
+  // what follows from it, then what settles once all of it did (panes that exited let go, the
+  // workers given their next job), then what reaches the clients, the clients served, and last
+  // what starts for the next wake.
   enum class Phase : std::uint8_t {
     gather,
     refresh,
+    settle,
     deliver,
     serve,
     start,
@@ -158,6 +160,7 @@ export namespace telar::runtime::dispatch {
       using Passed = std::tuple<>;
       using Sources = std::tuple<>;
       using Events = std::tuple<>;
+      using Signals = std::tuple<>;
       static constexpr std::int64_t interval = 0;
       static constexpr Phase phase = Phase::refresh;
     };
@@ -180,6 +183,7 @@ export namespace telar::runtime::dispatch {
       using Passed = std::tuple<>;
       using Sources = std::tuple<>;
       using Events = std::tuple<>;
+      using Signals = std::tuple<>;
       static constexpr std::int64_t interval = 0;
       static constexpr Phase phase = Phase::gather;
     };
@@ -209,6 +213,11 @@ export namespace telar::runtime::dispatch {
       using Events = std::tuple<Result>;
     };
 
+    template <int Signal>
+    struct Of<OnSignal<Signal>> : Of<void> {
+      using Signals = std::tuple<std::integral_constant<int, Signal>>;
+    };
+
     template <std::int64_t Milliseconds, Phase When>
     struct Of<OnInterval<Milliseconds, When>> : Of<void> {
       static constexpr std::int64_t interval = Milliseconds;
@@ -224,6 +233,7 @@ export namespace telar::runtime::dispatch {
       using Passed = Joined<typename Of<List>::Passed...>;
       using Sources = Joined<typename Of<List>::Sources...>;
       using Events = Joined<typename Of<List>::Events...>;
+      using Signals = Joined<typename Of<List>::Signals...>;
       static constexpr std::int64_t interval = std::max({std::int64_t{0}, Of<List>::interval...});
       // An entry has one interval: the phase is its.
       static constexpr Phase phase = std::max({Phase::gather, Of<List>::phase...});
@@ -284,6 +294,7 @@ export namespace telar::runtime::dispatch {
     using Passed = typename detail::Lists<typename Declaration::Triggers>::Passed;
     using Sources = typename detail::Lists<typename Declaration::Triggers>::Sources;
     using Events = typename detail::Lists<typename Declaration::Triggers>::Events;
+    using Signals = typename detail::Lists<typename Declaration::Triggers>::Signals;
     using Grants = typename detail::GrantsOf<Declaration>::List;
     static constexpr std::int64_t interval = detail::Lists<typename Declaration::Triggers>::interval;
     static constexpr Phase phase = detail::Lists<typename Declaration::Triggers>::phase;
@@ -460,6 +471,13 @@ export namespace telar::runtime::dispatch {
       return (readableOf<Entries>(id, index, consume) || ...);
     }
 
+    // ---- Signals: the process received one; each entry that waits for it runs.
+
+    template <typename Consumer>
+    [[gnu::always_inline]] inline static void signaled(int signal, Consumer&& consume) {
+      (signaledOf<Entries>(signal, consume), ...);
+    }
+
     // ---- Events: delivered in place, with a fold over the entries that listen.
 
     template <typename Event, typename Consumer>
@@ -506,6 +524,17 @@ export namespace telar::runtime::dispatch {
       return [&]<typename... Sources>(std::tuple<Sources...>*) {
         return ((id == index++ && (consume.template operator()<Entry, Sources>(), true)) || ...);
       }(static_cast<typename Entry::Sources*>(nullptr));
+    }
+
+    template <typename Entry, typename Consumer>
+    [[gnu::always_inline]] inline static void signaledOf(int signal, Consumer& consume) {
+      if constexpr (detail::size<typename Entry::Signals> != 0) {
+        [&]<typename... Signals>(std::tuple<Signals...>*) {
+          if (((signal == Signals::value) || ...)) {
+            consume.template operator()<Entry>();
+          }
+        }(static_cast<typename Entry::Signals*>(nullptr));
+      }
     }
 
     template <typename Entry, typename Event, typename Consumer>

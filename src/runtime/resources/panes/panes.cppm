@@ -628,6 +628,30 @@ export {
         return control_policy_;
       }
 
+      // SIGCHLD said a child exited: the next refresh reaps the panes.
+      inline void noteExits() noexcept {
+        children_exited_ = true;
+      }
+
+      // Whether this wake polls the panes for what changes without a sound, whether it reaps
+      // them, and how soon the next beat comes.
+      struct Beat {
+        bool poll = false;
+        bool reap = false;
+        std::chrono::nanoseconds next{};
+      };
+
+      // Panes are polled on a beat, not on every wake: output from any pane wakes the loop, and
+      // asking each of them would cost syscalls per pane.
+      inline Beat beat(std::chrono::steady_clock::time_point now) noexcept {
+        const bool poll = now >= next_poll_;
+        if (poll) {
+          next_poll_ = now + poll_interval;
+        }
+
+        return {.poll = poll, .reap = std::exchange(children_exited_, false) || poll, .next = std::chrono::duration_cast<std::chrono::nanoseconds>(next_poll_ - now)};
+      }
+
       // Request `request_id` asked to type into a pane whose input queue holds its limit: the
       // program in it is not reading, which is its own state, not the runtime's capacity.
       inline static void refuseFullQueue(ClientSession& client, std::uint64_t request_id) {
@@ -862,6 +886,10 @@ export {
       control::Policy control_policy_;
       tbc::val_a<ShellIntegration<ConcurrentMemory>> shell_integration_;
       bool agent_plans_;
+      static constexpr auto poll_interval = std::chrono::milliseconds{100};
+      std::chrono::steady_clock::time_point next_poll_;
+      // True at first, so a child that exited before the loop is reaped.
+      bool children_exited_ = true;
     };
 
     // The editor panes as another resource calls them: the panes, which write to an editor, lent
@@ -880,6 +908,24 @@ export {
           return std::ranges::any_of(panes_.items(), [](const Pane* stored) {
             return static_cast<bool>(asNvim(stored));
           });
+        }
+
+        // Visits each editor pane, by slot.
+        template <typename Visit>
+        inline void each(Visit&& visit) {
+          for (std::size_t slot = 0; slot < panes_.items().size(); ++slot) {
+            if (const auto editor = asNvim(panes_.items()[slot])) {
+              visit(*editor);
+            }
+          }
+        }
+
+        [[nodiscard]] inline bool has(std::uint64_t pane) const noexcept {
+          return panes_.find(pane) != nullptr;
+        }
+
+        [[nodiscard]] inline const control::Policy& controlPolicy() const noexcept {
+          return resource_.controlPolicy();
         }
 
         // Reads what the Neovim of the editor pane `handle` names said on the pipe `event` is
