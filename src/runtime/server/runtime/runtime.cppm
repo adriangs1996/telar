@@ -16,6 +16,7 @@ import telar.runtime.resources.panes.media;
 import telar.runtime.resources.workspaces.git;
 import telar.runtime.resources.workspaces.executions;
 import telar.runtime.resources.clients.admission;
+import telar.runtime.resources.clients.delivery;
 import telar.runtime.resources.panes;
 import telar.runtime.resources.agents;
 
@@ -34,7 +35,6 @@ import telar.runtime.resources.clients;
 import telar.runtime.state.memory.limits;
 import telar.runtime.state.memory.shutdown;
 
-import telar.runtime.host.local_listener;
 import telar.runtime.resources.worktrees.git_probe;
 
 import telar.runtime.server.telemetry;
@@ -67,7 +67,6 @@ import telar.runtime.history.event;
 import telar.runtime.host.event_loop;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.dispatch;
-import telar.runtime.resources.clients.drop_unreachable;
 import telar.runtime.resources.review;
 import telar.runtime.resources.files.touches;
 import telar.runtime.resources.editor.opening;
@@ -304,25 +303,13 @@ export {
       bool route(const Event& event);
 
       // The sources whose entries still run here, as the runtime's own until their resource takes them.
-      void read(resources::clients::Listener source, std::uint64_t identity, const Event& event);
-      void read(resources::clients::Handshake source, std::uint64_t identity, const Event& event);
-      void read(resources::clients::Connection source, std::uint64_t identity, const Event& event);
 
-      void accept();
-
-      void admitClient(FileDescriptor descriptor);
-
+      // Lets a client go, as clients/drop_unreachable does.
       void dropClient(std::uint64_t identity) noexcept;
 
       // Cross-client effects the services queued while a client was borrowed reach their clients before
       // the clients are written.
       void deliverQueued() noexcept;
-
-      void clientEvent(std::uint64_t handle, const Event& event);
-
-      // The client's frames leave its connection while their requests run, so a request can change any
-      // client, its own included, without touching the bytes it was decoded from.
-      void receive(std::uint64_t identity);
 
       template <typename Entry, typename Message>
       void request(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage);
@@ -336,6 +323,10 @@ export {
             Lender lender{*this, 0};
 
             Entry::run(lender, event);
+          } else if constexpr (Entry::template runs_with<Lender, const Event&, decltype(announcer())>) {
+            Lender lender{*this, 0};
+
+            Entry::run(lender, event, announcer());
           } else {
             on(typename Entry::Type{}, event);
           }
@@ -350,7 +341,41 @@ export {
       }
 
       void on(resources::agents::ObservePanes listener, const state::memory::events::PtyServiced& event);
-      void on(resources::clients::DropUnreachable listener, const state::memory::events::ClientUnreachable& event);
+
+      // The requests clients send, run by their entries, for clients/serve.
+      struct Requests {
+        Runtime& runtime;
+
+        [[tbc::generic]] inline void run(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage) {
+          runtime.dispatch(identity, payload, storage);
+        }
+      };
+
+      // Runs the periodic entries of a phase of the wake; the soonest one of them needs the loop
+      // again.
+      template <dispatch::Phase When>
+      [[tbc::generic]] inline std::chrono::nanoseconds wake(std::chrono::steady_clock::time_point now) {
+        auto timeout = std::chrono::nanoseconds::max();
+
+        dispatch::Entries::intervals<When>([&]<typename Entry> {
+          Lender lender{*this, 0};
+          const auto next = [&] {
+            if constexpr (Entry::template runs_with<Lender, std::chrono::steady_clock::time_point, decltype(announcer())>) {
+              return Entry::run(lender, now, announcer());
+            } else {
+              return Entry::run(lender, now);
+            }
+          };
+
+          if constexpr (std::same_as<decltype(next()), void>) {
+            next();
+          } else {
+            timeout = std::min(timeout, next());
+          }
+        });
+
+        return timeout;
+      }
 
       // The state an entry of the loop borrows for the request of one client
       // (dispatch::Access asks for each grant).
@@ -410,6 +435,36 @@ export {
           requires std::same_as<Grant, dispatch::Writes<resources::Completion>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.completion_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<ClientWriter>>>
+        [[tbc::generic]] inline auto lend() {
+          return ClientWriter{runtime.memory_, runtime.model_, StateProjection{runtime.workspaces_, runtime.agents_, runtime.metrics_, runtime.client_layouts_, runtime.proxy_}, runtime.panes_};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Requests>>
+        [[tbc::generic]] inline auto lend() {
+          return Requests{runtime};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<ClientAdmission>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.admissions_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Workers>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.background_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<DeferredReports>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.deferred_reports_;
         }
 
         template <typename Grant>
@@ -777,14 +832,7 @@ export {
 
       void addMonitorRoots(resources::MonitorWork& work) const;
 
-      // Reads, answers and writes the client in a slot; how soon it needs the loop again.
-      std::chrono::nanoseconds serveClient(std::size_t slot, Clock::time_point now);
-
       std::chrono::nanoseconds publish(Clock::time_point now);
-
-      std::chrono::nanoseconds writeClient(std::uint64_t identity, Clock::time_point now);
-
-      static void updateWriteInterest(Polled& poller, ClientSession& client);
 
       // A due report runs as its client's next request, its payload and the client's frames held apart
       // from the client meanwhile.
@@ -796,7 +844,6 @@ export {
       Poller& poller_;
       Background& background_;
       ProxyClientConfiguration proxy_;
-      LocalListener listener_;
       RuntimeModel model_;
       state::memory::Shutdown shutdown_;
       Clients clients_;
@@ -839,8 +886,6 @@ export {
       [[no_unique_address]] diagnostics::RuntimeTelemetry telemetry_;
       static constexpr auto pane_poll_interval = std::chrono::milliseconds{100};
       Clock::time_point next_pane_poll_;
-      // Whether the listener's read interest is off while it rests after running out of descriptors.
-      bool listener_resting_ = false;
       // Set when SIGCHLD arrives; true at first so a child that exited before the loop is reaped.
       bool children_exited_ = true;
     };

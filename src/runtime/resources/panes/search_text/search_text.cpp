@@ -35,23 +35,4 @@ namespace telar::runtime::resources::panes {
     start(panes, client, request);
   }
 
-  bool SearchText::advance(state::memory::Panes& panes, state::memory::ClientSession& client) {
-    if (!client.search) {
-      return false;
-    }
-
-    try {
-      const auto pane = telar::runtime::requireTerminal(panes, client.search->paneId());
-      if (client.search.getMut().advance(pane.body.terminal.handle(), pane.body.terminal.contentRevision())) {
-        client.connection.send(client.search.getMut().result());
-        client.search.reset();
-      }
-    } catch (const std::exception&) {
-      client.connection.send(RequestFailed{.request_id = client.search->requestId(), .code = FailureCode::resource_limit, .message = "Pane search stopped; retry"});
-      client.search.reset();
-    }
-
-    return client.search.hasValue();
-  }
-
 }

@@ -32,7 +32,9 @@ namespace {
   };
 
   struct PtyOutput {};
+
   struct PipeOutput {};
+
   struct PipeError {};
 
   struct Search {
@@ -47,7 +49,7 @@ namespace {
   };
 
   struct Read {
-    using Triggers = dispatch::Triggers<dispatch::OnReadable<PtyOutput>, dispatch::OnEvent<Typed>, dispatch::OnInterval<100>>;
+    using Triggers = dispatch::Triggers<dispatch::OnReadable<PtyOutput>, dispatch::OnEvent<Typed>, dispatch::OnInterval<100, dispatch::Phase::serve>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<Table>>;
   };
@@ -163,11 +165,16 @@ namespace {
     check(heard == 11);
     int beats = 0;
 
-    List::intervals([&]<typename Entry> {
-      beats += static_cast<int>(Entry::interval);
+    // Each phase runs its own entries: the refresh before the serve.
+    List::intervals<dispatch::Phase::refresh>([&]<typename Entry> {
+      beats = (beats * 1000) + static_cast<int>(Entry::interval);
     });
 
-    check(beats == 110);
+    List::intervals<dispatch::Phase::serve>([&]<typename Entry> {
+      beats = (beats * 1000) + static_cast<int>(Entry::interval);
+    });
+
+    check(beats == 10100);
   }
 
   // A resource the composition instantiates over a type it picks.

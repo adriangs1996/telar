@@ -55,9 +55,24 @@ export namespace telar::runtime::dispatch {
   template <int Signal>
   struct OnSignal {};
 
-  // Periodic work, at most this far apart. The loop sleeps until the nearest one.
-  template <std::int64_t Milliseconds>
+  // When on each wake periodic work runs: what the workers and the panes gathered first, then
+  // what follows from it, then what reaches the clients, the clients served, and last what
+  // starts for the next wake.
+  enum class Phase : std::uint8_t {
+    gather,
+    refresh,
+    deliver,
+    serve,
+    start,
+  };
+
+  // Periodic work, at most this far apart, in its phase of every wake. The loop sleeps until the
+  // nearest one, or until the soonest an entry's run returns.
+  template <std::int64_t Milliseconds, Phase When = Phase::refresh>
   struct OnInterval {};
+
+  // The requests clients send, each run by its entry: lent to what reads a client's frames.
+  struct Requests {};
 
   // A job of another thread finished with this result.
   template <typename Result>
@@ -118,6 +133,9 @@ export namespace telar::runtime::dispatch {
   template <template <typename...> typename Resource>
   struct Of {};
 
+  // The workers' queues: lent to let go of what a client that left still waits for there.
+  struct Workers {};
+
   // The session of the client that sent the request, which its entry may write (a subscription).
   template <typename Session>
   struct RequestingClient {};
@@ -140,6 +158,7 @@ export namespace telar::runtime::dispatch {
       using Sources = std::tuple<>;
       using Events = std::tuple<>;
       static constexpr std::int64_t interval = 0;
+      static constexpr Phase phase = Phase::refresh;
     };
 
     template <typename Message>
@@ -161,6 +180,7 @@ export namespace telar::runtime::dispatch {
       using Sources = std::tuple<>;
       using Events = std::tuple<>;
       static constexpr std::int64_t interval = 0;
+      static constexpr Phase phase = Phase::gather;
     };
 
     template <typename... Requests>
@@ -183,9 +203,10 @@ export namespace telar::runtime::dispatch {
       using Events = std::tuple<Event>;
     };
 
-    template <std::int64_t Milliseconds>
-    struct Of<OnInterval<Milliseconds>> : Of<void> {
+    template <std::int64_t Milliseconds, Phase When>
+    struct Of<OnInterval<Milliseconds, When>> : Of<void> {
       static constexpr std::int64_t interval = Milliseconds;
+      static constexpr Phase phase = When;
     };
 
     template <typename... Tuples>
@@ -198,6 +219,8 @@ export namespace telar::runtime::dispatch {
       using Sources = Joined<typename Of<List>::Sources...>;
       using Events = Joined<typename Of<List>::Events...>;
       static constexpr std::int64_t interval = std::max({std::int64_t{0}, Of<List>::interval...});
+      // An entry has one interval: the phase is its.
+      static constexpr Phase phase = std::max({Phase::gather, Of<List>::phase...});
     };
 
     template <typename Grants>
@@ -257,6 +280,7 @@ export namespace telar::runtime::dispatch {
     using Events = typename detail::Lists<typename Declaration::Triggers>::Events;
     using Grants = typename detail::GrantsOf<Declaration>::List;
     static constexpr std::int64_t interval = detail::Lists<typename Declaration::Triggers>::interval;
+    static constexpr Phase phase = detail::Lists<typename Declaration::Triggers>::phase;
 
     // Whether the entry runs with the grants `World` lends and these arguments.
     template <typename World, typename... Arguments>
@@ -449,9 +473,10 @@ export namespace telar::runtime::dispatch {
       return nearest;
     }();
 
-    template <typename Consumer>
+    // The periodic entries of one phase, in the order of the table.
+    template <Phase When, typename Consumer>
     [[gnu::always_inline]] inline static void intervals(Consumer&& consume) {
-      (intervalOf<Entries>(consume), ...);
+      (intervalOf<Entries, When>(consume), ...);
     }
 
   private:
@@ -484,9 +509,9 @@ export namespace telar::runtime::dispatch {
       }
     }
 
-    template <typename Entry, typename Consumer>
+    template <typename Entry, Phase When, typename Consumer>
     [[gnu::always_inline]] inline static void intervalOf(Consumer& consume) {
-      if constexpr (Entry::interval > 0) {
+      if constexpr (Entry::interval > 0 && Entry::phase == When) {
         consume.template operator()<Entry>();
       }
     }

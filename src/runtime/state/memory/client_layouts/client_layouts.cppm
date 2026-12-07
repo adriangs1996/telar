@@ -769,6 +769,12 @@ export {
       std::uint64_t client = 0;
     };
 
+    // A client is being let go: what a resource keeps for it goes now, while its session, already
+    // closing, is still in the table.
+    struct ClientDropped {
+      std::uint64_t client = 0;
+    };
+
   }
 
   namespace telar::runtime {

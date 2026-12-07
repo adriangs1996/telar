@@ -14,6 +14,7 @@ telar_add_entry(editor open_from_pane)
 telar_add_entry(editor find_editors)
 telar_add_entry(editor prepare)
 telar_add_entry(editor read_nvim_output)
+telar_add_entry(editor forget_client)
 
 if(BUILD_TESTING)
   telar_add_domain_tests(resources/editor LINK telar::base telar::config telar::msgpack telar::platform telar::wire)

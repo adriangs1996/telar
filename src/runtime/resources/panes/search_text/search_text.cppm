@@ -7,8 +7,8 @@ import telar.wire.content;
 
 export namespace telar::runtime::resources::panes {
 
-  // Searches a pane's text: a request starts the search, and each turn of the loop advances it
-  // a step until it answers, so a long scrollback never holds the loop.
+  // Searches a pane's text: a request starts the search, and panes/advance_searches advances it
+  // a step on each wake until it answers, so a long scrollback never holds the loop.
   struct SearchText {
     using Triggers = dispatch::Triggers<dispatch::OnRequest<dispatch::Control<telar::SearchPane>, dispatch::Control<telar::SearchPaneRows>>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
@@ -19,9 +19,6 @@ export namespace telar::runtime::resources::panes {
 
     // A search of some rows of it.
     static void run(state::memory::Panes& panes, state::memory::ClientSession& client, const telar::SearchPaneRows& request);
-
-    // A step of the client's search; whether it has more to do.
-    static bool advance(state::memory::Panes& panes, state::memory::ClientSession& client);
   };
 
 }

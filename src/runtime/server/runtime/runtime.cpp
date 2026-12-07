@@ -28,11 +28,9 @@ import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.monitor;
 import telar.runtime.resources.clipboard;
-import telar.runtime.state.memory.geometry_lease;
 import telar.runtime.resources.panes.paste;
 import telar.runtime.resources.files.release_held_changes;
 import telar.runtime.resources.panes.reap_exited;
-import telar.runtime.resources.panes.search_text;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -91,18 +89,17 @@ namespace telar::runtime {
         poller_(poller),
         background_(background),
         proxy_(proxy),
+        model_(memory, options.graphics),
+        clients_(memory),
+        attachments_(options.attachments),
         // A fresh start sets the previous session aside once it owns the socket, so a start that finds
         // a runtime running leaves that runtime's session alone, and before it listens, so a client
         // that finds the socket finds the session set aside.
-        listener_(options.socket, [&memory, &options] {
+        admissions_(poller_, limits_, options.socket, [&memory, &options] {
           if (options.fresh && !options.session.path.empty()) {
             checkpoint::FileStore<ConcurrentMemory>::setAside(memory, options.session.path);
           }
         }),
-        model_(memory, options.graphics),
-        clients_(memory),
-        attachments_(options.attachments),
-        admissions_(poller_, limits_),
         client_layouts_(memory),
         panes_(memory, poller_, limits_, resources::panes::LaunchOptions{.socket = options.socket, .proxy = proxy, .control_policy = options.control_policy, .shell_integration = options.shell_integration, .ssh_integration = options.ssh_integration, .ssh_control = options.ssh_control, .agent_plans = options.agent_plans}, background),
         workspaces_(memory),
@@ -132,7 +129,6 @@ namespace telar::runtime {
     model_.manifests = manifestsOf(options);
     agents_.enableDescriptions(descriptions_.enabled());
     session_.configure(model_, panes_, client_layouts_, options.session);
-    poller_.watch(listener_.descriptor(), Polled::template token<resources::clients::Listener>(0));
     for (const int descriptor : background_.descriptors()) {
       poller_.watch(descriptor, Polled::template token<dispatch::Finished>(0));
     }
@@ -208,106 +204,8 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::read(resources::clients::Listener /*source*/, std::uint64_t /*identity*/, const Event& /*event*/) {
-    accept();
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::read(resources::clients::Handshake /*source*/, std::uint64_t identity, const Event& event) {
-    admissions_.event(identity, event, [this](FileDescriptor descriptor) {
-      admitClient(std::move(descriptor));
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::read(resources::clients::Connection /*source*/, std::uint64_t identity, const Event& event) {
-    clientEvent(identity, event);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::accept() {
-    constexpr unsigned accept_batch = 16;
-
-    for (unsigned index = 0; index < accept_batch; ++index) {
-      FileDescriptor descriptor;
-
-      // A connection the runtime cannot take is no reason to stop it, and every pane with it.
-      try {
-        descriptor = listener_.accept();
-      } catch (const SystemError&) {
-        return;
-      }
-
-      if (!descriptor) {
-        // Out of descriptors or memory, the listener rests until publish takes it back.
-        if (listener_.waitDescriptor() < 0) {
-          poller_.readInterest(listener_.descriptor(), Polled::template token<resources::clients::Listener>(0), false);
-          listener_resting_ = true;
-        }
-
-        return;
-      }
-
-      try {
-        admissions_.begin(clients_.size(), std::move(descriptor));
-      } catch (const std::exception&) {
-        return;
-      }
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::admitClient(FileDescriptor descriptor) {
-    const auto identity = clients_.nextId();
-    auto client = ds::makeBox<ClientSession>(memory_, memory_, identity, std::move(descriptor));
-
-    client.getMut().connection.flagsMut().negotiated = true;
-    client.getMut().peer_identity = process_inspector_.peer(client->connection.descriptor());
-    const auto handle = clients_.insert(identity, std::move(client));
-    auto& admitted = requireClient(clients_, identity);
-
-    admitted.event_identity = handle;
-    try {
-      if (handle > Polled::maximum_identity) {
-        throw std::bad_alloc{};
-      }
-
-      poller_.watch(admitted.connection.descriptor(), Polled::template token<resources::clients::Connection>(handle));
-    } catch (...) {
-      dropClient(identity);
-      throw;
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::dropClient(std::uint64_t identity) noexcept {
-    auto* client = clients_.find(identity);
-    if (client == nullptr) {
-      return;
-    }
-
-    try {
-      executions_.disconnect(identity);
-    } catch (...) { // NOLINT(bugprone-empty-catch): the client's executions are let go best effort; dropping the client goes on
-    }
-
-    background_.cancel(identity);
-    editor_opening_.forget(identity);
-    deferred_reports_.cancel(*client);
-    client->connection.flagsMut().closing = true;
-    const int descriptor = client->connection.descriptor();
-
-    panes_.detachAll(model_, clients_, identity);
-    workspaces_.releaseHeldTabs(model_, panes_, clients_, identity);
-    releaseAllGeometry(model_.workspaces, clients_, identity);
-    Control::abandon(clients_, identity);
-    poller_.remove(descriptor);
-    clients_.erase(identity);
+    announce(state::memory::events::ClientUnreachable{.client = identity});
   }
 
   template <EventLoop Poller, typename Background>
@@ -321,77 +219,6 @@ namespace telar::runtime {
 
       review_.tellEditorsAgents(reviewSight(), model_.workspaceRevision(), editors);
     } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): an editor not told shows the agents it last heard of, and is told with the next change
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::clientEvent(std::uint64_t handle, const Event& event) {
-    auto* client = clients_.findHandle(handle);
-    if (client == nullptr || client->connection.descriptor() != event.descriptor) {
-      TELAR_DIAGNOSTIC(diagnostics::accumulate(model_.metrics.stale_client_messages));
-      return;
-    }
-
-    const auto identity = client->id;
-
-    try {
-      if (event.kind == EventKind::readable) {
-        if (client->connection.flags().read_paused) {
-          return;
-        }
-
-        if (!client->connection.read()) {
-          dropClient(identity);
-          return;
-        }
-
-        receive(identity);
-      } else {
-        writeClient(identity, Clock::now());
-      }
-
-      if (auto* current = clients_.find(identity)) {
-        updateWriteInterest(poller_, *current);
-      }
-    } catch (const std::exception&) {
-      dropClient(identity);
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::receive(std::uint64_t identity) {
-    Frames frames{memory_};
-
-    requireClient(clients_, identity).connection.exchange(frames);
-    bool remaining = false;
-
-    try {
-      remaining = Connection<ConcurrentMemory>::dispatch(
-          frames,
-          [&] {
-            const auto* client = clients_.find(identity);
-
-            return client != nullptr && !client->connection.flags().read_paused;
-          },
-          [&](std::span<const Byte> payload, DecodeStorage& storage) {
-            if (!requireClient(clients_, identity).connection.flags().closing) {
-              dispatch(identity, payload, storage);
-            }
-          }
-      );
-    } catch (...) {
-      if (auto* client = clients_.find(identity)) {
-        client->connection.exchange(frames);
-      }
-
-      throw;
-    }
-
-    if (auto* client = clients_.find(identity)) {
-      client->connection.exchange(frames);
-      client->connection.flagsMut().buffered_requests = remaining;
     }
   }
 
@@ -512,12 +339,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::on(resources::agents::ObservePanes /*listener*/, const state::memory::events::PtyServiced& event) {
     observations_.observe(model_, agents_, event.pane);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::on(resources::clients::DropUnreachable /*listener*/, const state::memory::events::ClientUnreachable& event) {
-    dropClient(event.client);
   }
 
   template <EventLoop Poller, typename Background>
@@ -941,7 +762,7 @@ namespace telar::runtime {
         }
       }
 
-      updateWriteInterest(poller_, *client);
+      admissions_.follow(*client);
     } catch (...) {
       dropClient(client_id);
     }
@@ -1097,49 +918,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  std::chrono::nanoseconds Runtime<Poller, Background>::serveClient(std::size_t slot, Clock::time_point now) {
-    auto timeout = std::chrono::nanoseconds::max();
-    const auto* listed = clients_.items()[slot];
-    if (listed == nullptr) {
-      return timeout;
-    }
-
-    const auto identity = listed->id;
-
-    if (listed->connection.flags().closing && !listed->connection.hasOutput()) {
-      dropClient(identity);
-      return timeout;
-    }
-
-    try {
-      if (listed->connection.flags().closing) {
-        auto& closing = requireClient(clients_, identity);
-
-        closing.connection.write(ResponseProjection{memory_, model_});
-        updateWriteInterest(poller_, closing);
-        return timeout;
-      }
-
-      if (listed->connection.flags().buffered_requests && !listed->connection.flags().read_paused) {
-        receive(identity);
-        timeout = std::chrono::nanoseconds::zero();
-      }
-
-      if (resources::panes::SearchText::advance(model_.panes, requireClient(clients_, identity))) {
-        timeout = std::chrono::nanoseconds::zero();
-      }
-
-      timeout = std::min(timeout, writeClient(identity, now));
-      updateWriteInterest(poller_, requireClient(clients_, identity));
-    } catch (const std::exception&) {
-      dropClient(identity);
-    }
-
-    return timeout;
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   std::chrono::nanoseconds Runtime<Poller, Background>::publish(Clock::time_point now) {
     TELAR_TRACE("runtime.publish");
     admissions_.expire(now);
@@ -1148,12 +926,6 @@ namespace telar::runtime {
     constexpr auto idle_wait = std::chrono::milliseconds{100};
     constexpr auto execution_wait = std::chrono::milliseconds{10};
     std::chrono::nanoseconds timeout = std::chrono::milliseconds{std::min<std::int64_t>(idle_wait.count(), dispatch::Entries::nearest_interval)};
-
-    // The listener's rest is shorter than the longest wait: the next publish ends it.
-    if (listener_resting_ && listener_.waitDescriptor() >= 0) {
-      poller_.readInterest(listener_.descriptor(), Polled::template token<resources::clients::Listener>(0), true);
-      listener_resting_ = false;
-    }
 
     // Panes are polled for what changes without a sound on a beat, not on every wake: output
     // from any pane wakes the loop, and asking each of them would cost syscalls per pane.
@@ -1189,11 +961,7 @@ namespace telar::runtime {
     refreshServices(now);
 
     // Periodic entries run on every wake, which comes at least as often as the nearest asks.
-    dispatch::Entries::intervals([&]<typename Entry> {
-      Lender lender{*this, 0};
-
-      Entry::run(lender, now);
-    });
+    timeout = std::min(timeout, wake<dispatch::Phase::refresh>(now));
 
     {
       Lender lender{*this, 0};
@@ -1215,41 +983,11 @@ namespace telar::runtime {
     }
 
     deliverQueued();
-
-    for (std::size_t slot = 0; slot < clients_.items().size(); ++slot) {
-      timeout = std::min(timeout, serveClient(slot, now));
-    }
+    timeout = std::min(timeout, wake<dispatch::Phase::deliver>(now));
+    timeout = std::min(timeout, wake<dispatch::Phase::serve>(now));
 
     media_.start(model_, clients_, panes_);
     return timeout;
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  std::chrono::nanoseconds Runtime<Poller, Background>::writeClient(std::uint64_t identity, Clock::time_point now) {
-    StateProjection state{workspaces_, agents_, metrics_, client_layouts_, proxy_};
-    const auto result = ClientDelivery{memory_, model_}.write(requireClient(clients_, identity), state, now);
-    if (result.detach_pane) {
-      panes_.release(model_, clients_, {.client = identity, .pane = *result.detach_pane});
-    }
-
-    return result.timeout;
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::updateWriteInterest(Polled& poller, ClientSession& client) {
-    const bool enabled = client.connection.hasOutput();
-    if (enabled != client.connection.flags().write_interest) {
-      poller.writeInterest(client.connection.descriptor(), Polled::template token<resources::clients::Connection>(client.event_identity), enabled);
-      client.connection.flagsMut().write_interest = enabled;
-    }
-
-    const bool readable = !client.connection.flags().read_paused;
-    if (readable != client.connection.flags().read_interest) {
-      poller.readInterest(client.connection.descriptor(), Polled::template token<resources::clients::Connection>(client.event_identity), readable);
-      client.connection.flagsMut().read_interest = readable;
-    }
   }
 
   template <EventLoop Poller, typename Background>
@@ -1291,7 +1029,7 @@ namespace telar::runtime {
         current->connection.exchange(frames);
         DeferredReports<Agents>::close(*current, payload);
         if (answered) {
-          updateWriteInterest(poller_, *current);
+          admissions_.follow(*current);
         }
       }
     }

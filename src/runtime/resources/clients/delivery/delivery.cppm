@@ -486,5 +486,39 @@ export {
     template <typename Workspaces, typename Agents, typename Metrics, typename Layouts, typename Proxy>
     StateProjection(Workspaces& workspaces, Agents& agents, Metrics& metrics, Layouts& layouts, const Proxy& proxy) -> StateProjection<Workspaces, Agents, Metrics, Layouts, Proxy>;
 
+    // What writes a client on the loop, lent to clients/serve: its frames and answers from the
+    // model, the state its windows mirror from `Source`, and the pane it stops following once it
+    // saw the pane exit, which `Panes` releases.
+    template <typename Source, typename Panes>
+    class [[tbc::generic]] ClientWriter {
+    public:
+      inline ClientWriter(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<RuntimeModel> model, Source source, tbc::mut_a<Panes> panes) noexcept
+          : memory_(memory),
+            model_(model),
+            source_(source),
+            panes_(panes) {}
+
+      // Writes the client `identity`; how soon it needs the loop again.
+      inline std::chrono::nanoseconds write(state::memory::Clients& clients, std::uint64_t identity, ClientDelivery::Clock::time_point now) {
+        const auto result = ClientDelivery{memory_, model_}.write(requireClient(clients, identity), source_, now);
+        if (result.detach_pane) {
+          panes_.release(model_, clients, {.client = identity, .pane = *result.detach_pane});
+        }
+
+        return result.timeout;
+      }
+
+      // Writes what a closing client is still owed of its answers.
+      inline void close(ClientSession& client) {
+        client.connection.write(ResponseProjection{memory_, model_});
+      }
+
+    private:
+      tbc::mut_a<ConcurrentMemory> memory_;
+      tbc::mut_a<RuntimeModel> model_;
+      Source source_;
+      tbc::mut_a<Panes> panes_;
+    };
+
   }
 }
