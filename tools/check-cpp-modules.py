@@ -391,7 +391,7 @@ def check_resource_names(files, roots, read, mode='error'):
     engine(s), service, manager, model, api), no type ends in Service, Manager or Helper, and the
     folder is the module, the namespace and the main type: resources/panes/processes is
     telar.runtime.resources.panes.processes, which exports into telar::runtime::resources::panes
-    and declares Processes there. Under `ancestor_rule.mode` warn, while code moves in, a broken
+    and declares Processes there; a module of functions alone declares no type. Under `ancestor_rule.mode` warn, while code moves in, a broken
     name is a warning."""
     errors, count = [], 0
     for path in sorted(name for name in files if name.startswith(tuple(root + '/' for root in roots))):
@@ -416,7 +416,9 @@ def check_resource_names(files, roots, read, mode='error'):
         for used in sorted(exported_namespaces(tokens(read(path)))):
             if used != expected and not used.startswith(expected + '::'):
                 errors.append(f'{path} exports into {used or "the global namespace"}; {declared[2]} exports into {expected}')
-        if not re.search(rf'\b(?:class|struct|concept|using)[ \t]+(?:\[\[[^\]]*\]\][ \t]*)*{main}\b', text):
+        # A module of functions alone has no main type to name.
+        declares_types = re.search(r'^\s*(?:export\s+)?(?:template\s*<[^>]*>\s*)?(?:class|struct|concept)\b', text, re.M)
+        if declares_types and not re.search(rf'\b(?:class|struct|concept|using)[ \t]+(?:\[\[[^\]]*\]\][ \t]*)*{main}\b', text):
             errors.append(f'{path}: {declared[2]} declares no {expected}::{main}, the type its folder names')
     if errors and mode == 'error':
         raise RuntimeError('Names against rule 12 (docs/code-style.md, Naming):\n  ' + '\n  '.join(errors))
