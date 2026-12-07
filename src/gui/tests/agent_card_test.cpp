@@ -2,35 +2,9 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QAbstractItemModel>
-#include <QColor>
-#include <QGuiApplication>
-#include <QMetaMethod>
-#include <QMetaObject>
-#include <QObject>
-#include <QPoint>
-#include <QPointF>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QRectF>
-#include <QSignalSpy>
-#include <QString>
-#include <QVariant>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <QtTest/qtestmouse.h>
-#include <array>
+#include "qtest_macros.hpp"
 #include <cstddef>
 #include <cstdint>
-#include <span>
-#include <utility>
 
 import telar.gui.application;
 import telar.gui.features.workbench;
@@ -47,6 +21,8 @@ import telar.gui.ui.kit.models;
 import telar.gui.tests.qml_fixture;
 import telar.gui.foundation.model;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 
@@ -216,7 +192,7 @@ namespace {
       QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), wait_ms);
       constexpr QPoint card_center{128, 34};
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, card_center);
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, card_center);
       QTRY_COMPARE_WITH_TIMEOUT(selected.size(), 1, wait_ms);
       QCOMPARE(selected.front().front().toString(), QStringLiteral("42"));
     }
@@ -241,7 +217,7 @@ namespace {
       QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), wait_ms);
       constexpr QPoint card_center{128, 34};
 
-      QTest::mouseMove(&window, card_center);
+      telar::qt::test::mouseMove(&window, card_center);
       QTRY_VERIFY_WITH_TIMEOUT(background.front()->isVisible(), wait_ms);
       QVERIFY(card->setProperty("record", agentRecord(agent, {.machine = {}, .branch = {}, .connected = false})));
       QTRY_VERIFY_WITH_TIMEOUT(!card->isEnabled(), wait_ms);
@@ -267,14 +243,14 @@ namespace {
       QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), wait_ms);
       constexpr QPoint card_center{128, 34};
 
-      QTest::mouseMove(&window, card_center);
+      telar::qt::test::mouseMove(&window, card_center);
       QTRY_COMPARE_WITH_TIMEOUT(window.cursor().shape(), Qt::PointingHandCursor, wait_ms);
 
       QVERIFY(card->setProperty("record", agentRecord(agent, {.machine = {}, .branch = {}, .connected = false})));
       QTRY_VERIFY_WITH_TIMEOUT(!card->isEnabled(), wait_ms);
       constexpr QPoint moved_within_card{130, 34};
 
-      QTest::mouseMove(&window, moved_within_card);
+      telar::qt::test::mouseMove(&window, moved_within_card);
       QTRY_COMPARE_WITH_TIMEOUT(window.cursor().shape(), Qt::ArrowCursor, wait_ms);
     }
 
@@ -299,7 +275,7 @@ namespace {
       QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), wait_ms);
       constexpr QPoint card_center{128, 34};
 
-      QTest::mouseMove(&window, card_center);
+      telar::qt::test::mouseMove(&window, card_center);
       QTRY_VERIFY_WITH_TIMEOUT(!background.front()->isVisible(), wait_ms);
       QVERIFY(card->setProperty("heldHover", true));
       QTRY_VERIFY_WITH_TIMEOUT(background.front()->isVisible(), wait_ms);

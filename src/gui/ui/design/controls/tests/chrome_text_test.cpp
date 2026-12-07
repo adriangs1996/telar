@@ -2,44 +2,11 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QByteArray>
-#include <QColor>
-#include <QDebug>
-#include <QGuiApplication>
-#include <QImage>
-#include <QObject>
-#include <QPoint>
-#include <QPointF>
-#include <QPointer>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QSGNode>
-#include <QSignalSpy>
-#include <QSize>
-#include <QString>
-#include <QTemporaryDir>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qlogging.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qobjectdefs.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtGui/qrgb.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <array>
+#include "qtest_macros.hpp"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <memory>
-#include <optional>
-#include <span>
-#include <stdexcept>
-#include <string>
-#include <string_view>
 
 import telar.gui.ui.design.controls;
 import telar.gui.ui.kit.fonts;
@@ -51,6 +18,8 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.fonts;
 import telar.gui.foundation.terminal;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
   using Qt::StringLiterals::operator""_s;

@@ -2,44 +2,9 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QAbstractItemModel>
-#include <QColor>
-#include <QDebug>
-#include <QFile>
-#include <QGuiApplication>
-#include <QImage>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QList>
-#include <QPointer>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QSGRendererInterface>
-#include <QSignalSpy>
-#include <QString>
-#include <QTimer>
-#include <QVariant>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qlogging.h>
-#include <QtCore/qnumeric.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtenvironmentvariables.h>
-#include <QtCore/qtestsupport_core.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <array>
+#include "qtest_macros.hpp"
 #include <cstddef>
 #include <cstring>
-#include <memory>
-#include <optional>
-#include <span>
-#include <utility>
-#include <vector>
 
 import telar.gui.features.workbench;
 import telar.gui.foundation.drawing;
@@ -54,6 +19,8 @@ import telar.gui.tests.qml_fixture;
 import telar.gui.tests.shape_atlas;
 import telar.gui.foundation.core;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 

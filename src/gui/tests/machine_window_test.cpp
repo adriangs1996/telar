@@ -2,104 +2,13 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QByteArray>
-#include <QColor>
-#include <algorithm>
-#include <array>
-#include <charconv>
+#include "qtest_macros.hpp"
 #include <climits>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <exception>
-#include <limits>
-#include <optional>
-#include <span>
-#include <stdexcept>
-#include <string_view>
-#include <system_error>
-#include <tuple>
-#include <utility>
-#ifdef __APPLE__
-#endif
-#ifdef __APPLE__
-#endif
 #ifdef __APPLE__
 #include "platform/private_clipboard.hpp"
-#endif
-#ifdef __APPLE__
-#include <QBuffer>
-#endif
-#ifdef __APPLE__
-#include <QRectF>
-#endif
-#ifdef __APPLE__
-#include <QImage>
-#endif
-#ifdef __APPLE__
-#include <QDebug>
-#endif
-#ifdef __APPLE__
-#include <QtCore/qlogging.h>
-#endif
-#ifdef __APPLE__
-#include <QSGRendererInterface>
-#endif
-#ifdef __APPLE__
-#include <QFont>
-#endif
-#ifdef __APPLE__
-#include <QScopeGuard>
-#endif
-#ifdef __APPLE__
-#include <QtGui/qtestsupport_gui.h>
-#endif
-#include <QAbstractItemModel>
-#include <QCoreApplication>
-#include <QEvent>
-#include <QFile>
-#include <QFileInfo>
-#include <QGuiApplication>
-#include <QIODevice>
-#include <QKeyEvent>
-#include <QLocalServer>
-#include <QLocalSocket>
-#include <QObject>
-#include <QPoint>
-#include <QQmlApplicationEngine>
-#include <QQmlContext>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickStyle>
-#include <QQuickWindow>
-#include <QRegularExpression>
-#include <QSize>
-#include <QSizeF>
-#include <QString>
-#include <QStringList>
-#include <QStringLiteral>
-#include <QTemporaryDir>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qobjectdefs.h>
-#include <QtCore/qtenvironmentvariables.h>
-#include <QtCore/qtestsupport_core.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QSignalSpy>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <QtTest/qtestkeyboard.h>
-#include <QtTest/qtestmouse.h>
-#include <chrono>
-#include <memory>
-
-#ifdef __APPLE__
-#endif
-
-#ifdef __APPLE__
 #endif
 
 #ifdef __APPLE__
@@ -139,6 +48,8 @@ import telar.gui.tests.qml_fixture;
 import telar.gui.tests.wire_runtime;
 import telar.gui.foundation.model;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace telar::gui::test {
 
@@ -185,7 +96,7 @@ namespace telar::gui::test {
       const std::string destination{row.destination.view()};
 
       application.store_.machinesMut().update(slot, {.id = row.id, .label = label, .destination = destination, .color = color, .enabled = row.enabled});
-      emit application.machines_.listChanged();
+      application.machines_.listChanged();
     }
 
     static void select(qt::ApplicationController& application, MachineToken target) {
@@ -706,7 +617,7 @@ namespace {
 
     static void verifyAttachmentHoverReactivation(ApplicationController& application, QQuickWindow& window) {
       QVERIFY(!application.attachments()->shelf()->hoverReady());
-      QTest::mouseMove(&window, window.contentItem()->boundingRect().topLeft().toPoint());
+      telar::qt::test::mouseMove(&window, window.contentItem()->boundingRect().topLeft().toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(application.attachments()->shelf()->hoverReady(), wait_ms);
     }
 
@@ -804,10 +715,10 @@ namespace {
 
       for (const auto button : buttons) {
         application.attachments()->shelf()->open(identity);
-        QTest::mousePress(&window, button, Qt::NoModifier, point);
+        telar::qt::test::mousePress(&window, button, Qt::NoModifier, point);
         const bool held = !application.attachments()->shelf()->modal().isEmpty();
 
-        QTest::mouseRelease(&window, button, Qt::NoModifier, point);
+        telar::qt::test::mouseRelease(&window, button, Qt::NoModifier, point);
         const bool closed = application.attachments()->shelf()->modal().isEmpty();
 
         application.attachments()->shelf()->close();
@@ -1327,7 +1238,7 @@ namespace {
       QTRY_COMPARE_WITH_TIMEOUT(layout->items()->rowCount(), 1, wait_ms);
       const auto bounds = row().value(QStringLiteral("bounds")).toRectF();
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(MachineWindow::client(fixture.application, fixture.remote.machine.slot).session.presented(), wait_ms);
       QVERIFY(!MachineWindow::client(fixture.application, Machines::local_slot).session.presented());
       QTRY_VERIFY_WITH_TIMEOUT(row().value(QStringLiteral("text")).toString() != QStringLiteral("Build"), wait_ms);
@@ -1570,7 +1481,7 @@ namespace {
       QVERIFY(capture("chrome-wide.png"));
 
       // The machine's menu lists both machines, the one in front marked.
-      QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, machine->mapToScene({machine->width() / 2, machine->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(window, Qt::LeftButton, Qt::NoModifier, machine->mapToScene({machine->width() / 2, machine->height() / 2}).toPoint());
       auto* menu = window->findChild<QObject*>(QStringLiteral("machineMenu"));
 
       QVERIFY(menu != nullptr);
@@ -1591,11 +1502,11 @@ namespace {
       // The arrows move through the machines as they do through the workspaces, starting on the
       // one in front.
       QCOMPARE(roster->property("selection").toInt(), 0);
-      QTest::keyClick(window, Qt::Key_Down);
+      telar::qt::test::keyClick(window, Qt::Key_Down);
       QTRY_COMPARE_WITH_TIMEOUT(roster->property("selection").toInt(), 1, wait_ms);
-      QTest::keyClick(window, Qt::Key_Down);
+      telar::qt::test::keyClick(window, Qt::Key_Down);
       QCOMPARE(roster->property("selection").toInt(), 1);
-      QTest::keyClick(window, Qt::Key_Up);
+      telar::qt::test::keyClick(window, Qt::Key_Up);
       QTRY_COMPARE_WITH_TIMEOUT(roster->property("selection").toInt(), 0, wait_ms);
       QVERIFY(QMetaObject::invokeMethod(menu, "close"));
       QTRY_VERIFY_WITH_TIMEOUT(!menu->property("visible").toBool(), wait_ms);
@@ -1604,7 +1515,7 @@ namespace {
       auto* more = one("workspaceTrackMore");
 
       QVERIFY(more != nullptr);
-      QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, more->mapToScene({more->width() / 2, more->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(window, Qt::LeftButton, Qt::NoModifier, more->mapToScene({more->width() / 2, more->height() / 2}).toPoint());
       auto* workspaces = window->findChild<QObject*>(QStringLiteral("workspaceMenu"));
 
       QVERIFY(workspaces != nullptr);
@@ -1797,11 +1708,11 @@ namespace {
       const auto retired = remote_key();
       const auto bounds = layout->items()->data(layout->items()->index(0, 0), ListModel::record_role).toMap().value(QStringLiteral("bounds")).toRectF();
 
-      QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
+      telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
       const auto admitted = MachineWindow::reuse(fixture.application, fixture.remote.machine.slot);
 
       QTRY_VERIFY_WITH_TIMEOUT(remote_key() != retired, wait_ms);
-      QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
+      telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
       QVERIFY(fixture.application.status()->connected());
       QVERIFY(!MachineWindow::client(fixture.application, admitted.machine.slot).session.presented());
       layout->activate(retired);
@@ -1842,19 +1753,19 @@ namespace {
       QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), wait_ms);
       const auto point = frame->boundingRect().center().toPoint();
 
-      QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, point);
+      telar::qt::test::mousePress(&window, Qt::LeftButton, Qt::NoModifier, point);
       QCOMPARE(selected.count(), 1);
       QCOMPARE(peeked.count(), 0);
-      QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, point);
+      telar::qt::test::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, point);
       QCOMPARE(selected.count(), 1);
-      QTest::mousePress(&window, Qt::RightButton, Qt::NoModifier, point);
+      telar::qt::test::mousePress(&window, Qt::RightButton, Qt::NoModifier, point);
       QCOMPARE(peeked.count(), 1);
       QCOMPARE(peeked.front().front().toString(), QStringLiteral("owned"));
-      QTest::mouseRelease(&window, Qt::RightButton, Qt::NoModifier, point);
+      telar::qt::test::mouseRelease(&window, Qt::RightButton, Qt::NoModifier, point);
       QCOMPARE(peeked.count(), 1);
       record.insert(QStringLiteral("command"), true);
       frame->setProperty("record", record);
-      QTest::mouseClick(&window, Qt::RightButton, Qt::NoModifier, point);
+      telar::qt::test::mouseClick(&window, Qt::RightButton, Qt::NoModifier, point);
       QCOMPARE(peeked.count(), 1);
       QCOMPARE(selected.count(), 1);
     }
@@ -1906,14 +1817,14 @@ namespace {
       panel->setParentItem(window.contentItem());
       window.show();
       QTRY_VERIFY_WITH_TIMEOUT(window.activeFocusItem() != nullptr && window.activeFocusItem()->objectName() == QStringLiteral("commandSearch"), wait_ms);
-      QTest::mouseMove(&window, QPoint{});
+      telar::qt::test::mouseMove(&window, QPoint{});
       QTRY_VERIFY_WITH_TIMEOUT(application.activity()->hovered().isEmpty(), wait_ms);
       for (const auto byte : std::string_view{"Continue the remote task"}) {
-        QTest::keyClick(&window, byte);
+        telar::qt::test::keyClick(&window, byte);
       }
 
       QTRY_COMPARE_WITH_TIMEOUT(application.peek()->state().value(QStringLiteral("editorText")).toString(), QStringLiteral("Continue the remote task"), wait_ms);
-      QTest::keyClick(&window, Qt::Key_Return);
+      telar::qt::test::keyClick(&window, Qt::Key_Return);
       QTRY_COMPARE_WITH_TIMEOUT(fixture.remote_runtime->count(ClientTag::send_pane_text), 1, wait_ms);
       const auto message = fixture.remote_runtime->last<SendPaneText>();
 
@@ -2298,7 +2209,7 @@ namespace {
       // The panel asks to close; the window, here the test, runs the cancel.
       const QSignalSpy cancelled{panel.get(), SIGNAL(cancelled())};
 
-      QTest::keyClick(&window, Qt::Key_Escape);
+      telar::qt::test::keyClick(&window, Qt::Key_Escape);
       QTRY_COMPARE_WITH_TIMEOUT(cancelled.count(), 1, wait_ms);
       application.commands()->execute(window_actions::Action::cancel);
       QTRY_VERIFY_WITH_TIMEOUT((application.dialogs()->kind() == telar::gui::qt::ApplicationController::Dialog::none), wait_ms);
@@ -3269,7 +3180,7 @@ namespace {
       }));
       QVERIFY(!explorer->draggedData()->hasUrls());
 
-#ifdef Q_OS_MACOS
+#ifdef __APPLE__
       // Where the system asks for the file once the row is let go, nothing is carried before:
       // the row is a promise, and its file is one more transfer to where the system says.
       const QTemporaryDir desktop;

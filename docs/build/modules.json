@@ -1095,6 +1095,7 @@
     "src/gui/platform/tests/macos/scroll_fixture.h": "C ABI between C++23 scroll test and Objective-C++ NSEvent fixture",
     "src/gui/platform/text_input.hpp": "Objective-C++ ABI",
     "src/gui/platform/window.hpp": "Objective-C++ ABI",
+    "src/gui/qt/testing/qtest_macros.hpp": "QtTest's macros, which no module can export",
     "src/gui/tests/fixtures/recording_link_host.hpp": "Included by name from the build's definition, where the window chooses its link host",
     "src/gui/tests/objc_case.hpp": "Objective-C++ ABI",
     "src/gui/tests/platform/macos/promised_file_bridge.h": "C ABI between C++23 test helper and Objective-C++ promised file driver",
@@ -1116,6 +1117,42 @@
         "TELAR_TRACE"
       ],
       "reason": "telar_platform/trace_macro.hpp: in Debug, TELAR_TRACE expands to ::telar::runtime::trace::Scope and literal, which this module exports"
+    }
+,
+    {
+      "module": "telar.gui.qt.testing",
+      "names": [
+        "QCOMPARE",
+        "QFAIL",
+        "QFETCH",
+        "QFINDTESTDATA",
+        "QSKIP",
+        "QTEST_GUILESS_MAIN",
+        "QTEST_MAIN",
+        "QTRY_COMPARE",
+        "QTRY_COMPARE_WITH_TIMEOUT",
+        "QTRY_VERIFY",
+        "QTRY_VERIFY2",
+        "QTRY_VERIFY2_WITH_TIMEOUT",
+        "QTRY_VERIFY_WITH_TIMEOUT",
+        "QVERIFY",
+        "QVERIFY2",
+        "QVERIFY_THROWS_EXCEPTION",
+        "qPrintable"
+      ],
+      "reason": "src/gui/qt/testing/qtest_macros.hpp: QtTest's macros expand to the QTest functions this module exports"
+    },
+    {
+      "module": "telar.gui.qt",
+      "names": [
+        "QByteArrayLiteral",
+        "QStringLiteral",
+        "Q_ARG",
+        "SIGNAL",
+        "qFatal",
+        "qInfo"
+      ],
+      "reason": "src/gui/qt/testing/qtest_macros.hpp: these macros expand to Qt literals, QtPrivate::Invoke and telar::qt logging, which this module exports"
     }
   ],
   "header_owners": {

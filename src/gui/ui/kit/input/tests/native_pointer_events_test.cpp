@@ -1,24 +1,13 @@
-#include <QCoreApplication>
-#include <QEvent>
-#include <QGuiApplication>
-#include <QObject>
-#include <QPointF>
-#include <QWindow>
-#include <QtCore/qnamespace.h>
 #include <QtGui/qpa/qwindowsysteminterface.h>
 #include <QtGui/qpa/qwindowsysteminterface_p.h>
-#include <array>
 #include <cstddef>
-#include <exception>
-#include <iostream>
-#include <optional>
-#include <span>
-#include <utility>
 
 import telar.testing;
 import telar.base.ds;
 import telar.gui.foundation.core;
 import telar.gui.ui.kit.input;
+import std;
+import telar.gui.qt;
 
 namespace {
 

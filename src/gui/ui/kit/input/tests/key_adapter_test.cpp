@@ -3,18 +3,8 @@
 static_assert(true);
 #endif
 
-#include <QCoreApplication>
-#include <QKeyEvent>
-#include <QString>
-#include <QtCore/qcoreevent.h>
-#include <QtCore/qnamespace.h>
-#include <array>
 #include <cstddef>
 #include <cstdio>
-#include <exception>
-#include <iostream>
-#include <stdexcept>
-#include <string_view>
 
 import telar.testing;
 import telar.gui.foundation.actions;
@@ -23,6 +13,8 @@ import telar.gui.foundation.keys;
 import telar.gui.foundation.system;
 import telar.base.ds;
 import telar.gui.ui.kit.input;
+import std;
+import telar.gui.qt;
 
 namespace {
   using Qt::StringLiterals::operator""_s;

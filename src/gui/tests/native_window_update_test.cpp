@@ -4,20 +4,16 @@ static_assert(true);
 #endif
 
 #include "platform/window.hpp"
-#include <QEvent>
-#include <QGuiApplication>
-#include <QWindow>
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <qpa/qplatformwindow.h>
-#include <utility>
 
 import telar.gui.tests.assertions;
 import telar.gui.features.window;
 import telar.gui.ui.kit.timing;
 import telar.gui.tests.gui_wait;
 import telar.gui.foundation.system;
+import std;
+import telar.gui.qt;
 
 namespace {
 

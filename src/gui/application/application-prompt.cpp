@@ -209,12 +209,45 @@ namespace telar::gui::application::prompt {
       }
     }
 
-    // Sends what pane `pane_id`'s line decided: a command to run, a line for the running program,
-    // or raw bytes the shell reads as keys. Commands are validated like a pasted history entry,
-    // and the line lets go of one only once it is sent: one that cannot be stays in the editor.
-    // A runtime that answers a command has the line clear at once, showing the command until the
-    // shell runs it (hold), and nothing remember it until it says it typed it: one it refuses
-    // comes back (refused).
+    // Runs `text` at pane `pane_id`'s shell, validated like a pasted history entry; the line lets
+    // go of it only once it is sent: one that cannot be stays in the editor. A runtime that
+    // answers a command has the line clear at once, showing the command until the shell runs it
+    // (hold), and nothing remember it until it says it typed it: one it refuses comes back
+    // (refused).
+    void sendCommand(Session& session, std::uint64_t pane_id, std::string_view text, bool bracketed) {
+      const auto* pane = findPane(session.panes, pane_id);
+      if (pane == nullptr) {
+        return;
+      }
+
+      // At the shell's prompt a line break typed without bracketed paste is Enter, which runs
+      // each line in turn as the shell asks for the next, as bash 3.2 does with its PS2; only a
+      // tab, which would complete, needs the paste.
+      features::history::HistoryText::validate(text, bracketed || !text.contains('\t'));
+      // What the history does not keep, the suggestions do not offer.
+      const bool kept = session.configuration.history_filters.allowsPane(text, std::string_view{pane->cwd});
+
+      // Where the shell's line starts, read before sending: the shell's echo moves its cursor.
+      const auto column = pane->screen.cursor().x;
+      const auto request_id = session.runCommand(pane_id, text);
+      // Sending reaches the session, so the line is found again.
+      auto* sent = features::prompt::find(session.prompt_lines, pane_id);
+      if (!request_id || sent == nullptr) {
+        return;
+      }
+
+      if (*request_id == 0 || !features::prompt::sent(session.prompt, *sent, *request_id, text, kept)) {
+        features::prompt::committed(*sent, kept ? text : std::string_view{});
+        if (kept) {
+          features::prompt::remember(session.prompt, text, place(session, pane_id));
+        }
+      }
+
+      features::prompt::hold(*sent, column, text, static_cast<std::int64_t>(Access::now(session)));
+    }
+
+    // Sends what pane `pane_id`'s line decided: a command to run (sendCommand), a line for the
+    // running program, or raw bytes the shell reads as keys.
     // The text is copied first: sending it reaches the line again, for a secret prompt's dots.
     void deliver(Session& session, std::uint64_t pane_id, Outcome outcome) {
       const auto* pane = findPane(session.panes, pane_id);
@@ -227,33 +260,9 @@ namespace telar::gui::application::prompt {
       const ds::String<Memory> text{session.memory, features::prompt::delivery(*line)};
 
       switch (outcome) {
-      case Outcome::run: {
-        // At the shell's prompt a line break typed without bracketed paste is Enter, which runs
-        // each line in turn as the shell asks for the next, as bash 3.2 does with its PS2; only a
-        // tab, which would complete, needs the paste.
-        features::history::HistoryText::validate(text.view(), bracketed || !text.view().contains('\t'));
-        // What the history does not keep, the suggestions do not offer.
-        const bool kept = session.configuration.history_filters.allowsPane(text.view(), std::string_view{pane->cwd});
-
-        // Where the shell's line starts, read before sending: the shell's echo moves its cursor.
-        const auto column = pane->screen.cursor().x;
-        const auto request_id = session.runCommand(pane_id, text.view());
-        // Sending reaches the session, so the line is found again.
-        auto* sent = features::prompt::find(session.prompt_lines, pane_id);
-        if (!request_id || sent == nullptr) {
-          break;
-        }
-
-        if (*request_id == 0 || !features::prompt::sent(session.prompt, *sent, *request_id, text.view(), kept)) {
-          features::prompt::committed(*sent, kept ? text.view() : std::string_view{});
-          if (kept) {
-            features::prompt::remember(session.prompt, text.view(), place(session, pane_id));
-          }
-        }
-
-        features::prompt::hold(*sent, text.view(), column, static_cast<std::int64_t>(Access::now(session)));
+      case Outcome::run:
+        sendCommand(session, pane_id, text.view(), bracketed);
         break;
-      }
       case Outcome::answer: {
         const auto answer = features::prompt::oneLine(text.view());
         if (!answer) {
@@ -414,7 +423,7 @@ namespace telar::gui::application::prompt {
     }
 
     const auto& cursor = pane->screen.cursor();
-    constexpr auto prompt_rows = static_cast<Byte>(RowFlag::prompt) | static_cast<Byte>(RowFlag::prompt_continuation);
+    constexpr Byte prompt_rows = static_cast<Byte>(RowFlag::prompt) | static_cast<Byte>(RowFlag::prompt_continuation);
 
     // The shell can report a command running while the screen still shows its echoed input.
     if (cursor.x != 0 && (pane->screen.rowFlags(cursor.y) & prompt_rows) == 0) {

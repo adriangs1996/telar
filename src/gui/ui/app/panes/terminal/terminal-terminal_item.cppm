@@ -299,6 +299,7 @@ export namespace telar::gui::qt {
     static void requestRowFonts(ResidentFonts& fonts, WindowFontCatalog& catalog, std::span<const CellValue> cells);
     void refresh();
     void refreshBlocks();
+    void reconcileSeparators(const QVariantList& separators);
     void refreshBlockFilter();
 
     struct PromptPlacement {

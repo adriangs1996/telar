@@ -2,37 +2,8 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QCoreApplication>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QGuiApplication>
-#include <QObject>
-#include <QProcess>
-#include <QProcessEnvironment>
-#include <QQmlEngine>
-#include <QQmlError>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QTemporaryDir>
-#include <QVariantMap>
-#include <QtCore/qbytearrayview.h>
-#include <QtCore/qchar.h>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qlatin1stringview.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qobject.h>
-#include <QtCore/qstring.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtenvironmentvariables.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <QtTest/qtestkeyboard.h>
-#include <QtTest/qtestmouse.h>
+#include "qtest_macros.hpp"
 #include <cstdint>
-#include <memory>
 
 import telar.gui.foundation.core;
 import telar.gui.ui.app;
@@ -47,6 +18,8 @@ import telar.gui.tests.qt_case;
 import telar.gui.tests.screen_fixture;
 import telar.gui.qt;
 import telar.gui.ui.app.overlays.palette;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
   using Qt::StringLiterals::operator""_s;
@@ -145,9 +118,9 @@ namespace {
     [[qt::slot]] void defaultShortcutOpensTheSuggestionEditor() {
       terminal_->forceActiveFocus();
       QVERIFY(terminal_->hasActiveFocus());
-      QTest::keyClick(window_.get(), Qt::Key_B, NativeKeyAdapter::control_modifier);
+      telar::qt::test::keyClick(window_.get(), Qt::Key_B, NativeKeyAdapter::control_modifier);
       QVERIFY2(client_->status()->prefixPending(), qPrintable(client_->status()->error()));
-      QTest::keyClick(window_.get(), Qt::Key_Question);
+      telar::qt::test::keyClick(window_.get(), Qt::Key_Question);
       QTRY_COMPARE_WITH_TIMEOUT(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::palette, wait_ms);
       QCOMPARE(client_->palette()->state().value(u"editorText"_s).toString(), u"?"_s);
       query()->forceActiveFocus();
@@ -169,12 +142,12 @@ namespace {
       QVERIFY(command.contains(QLatin1StringView("ALTERNATE_REVIEW")));
       QVERIFY(!QFileInfo::exists(marker_));
       query()->forceActiveFocus();
-      QTest::keyClick(window_.get(), Qt::Key_Return);
+      telar::qt::test::keyClick(window_.get(), Qt::Key_Return);
       QTRY_VERIFY_WITH_TIMEOUT((client_->dialogs()->kind() == telar::gui::qt::ApplicationController::Dialog::none), wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(screenText(client_->pane(pane_id_)->screen, ScreenTextLayout::logical).contains(command), wait_ms);
       QVERIFY(!QFileInfo::exists(marker_));
       terminal_->forceActiveFocus();
-      QTest::keyClick(window_.get(), Qt::Key_Return);
+      telar::qt::test::keyClick(window_.get(), Qt::Key_Return);
       const QByteArray expected{"ALTERNATE_REVIEW"};
 
       QTRY_COMPARE_WITH_TIMEOUT(QFileInfo{marker_}.size(), expected.size(), wait_ms);
@@ -205,9 +178,9 @@ namespace {
       QVERIFY(test::waitForSynchronizedFrame(*window_, wait_ms));
       const auto point = button->mapToScene({button->width() / 2, button->height() / 2}).toPoint();
 
-      QTest::mousePress(window_.get(), Qt::LeftButton, Qt::NoModifier, point);
+      telar::qt::test::mousePress(window_.get(), Qt::LeftButton, Qt::NoModifier, point);
       client_->palette()->search(u"?edited before release"_s);
-      QTest::mouseRelease(window_.get(), Qt::LeftButton, Qt::NoModifier, point);
+      telar::qt::test::mouseRelease(window_.get(), Qt::LeftButton, Qt::NoModifier, point);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::palette);
       QCOMPARE(state().value(u"heading"_s).toString(), u"Start with a task"_s);
       QVERIFY(!QFileInfo::exists(marker_));

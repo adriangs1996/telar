@@ -2,41 +2,11 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
+#include "qtest_macros.hpp"
 #include "platform/window_activation.hpp"
-#include <QClipboard>
-#include <QFont>
-#include <QGuiApplication>
-#include <QInputMethodEvent>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QRegularExpression>
-#include <QSignalSpy>
-#include <QString>
-#include <QStringView>
-#include <QVariantMap>
-#include <QtCore/qcoreapplication.h>
-#include <QtCore/qcoreevent.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qobject.h>
-#include <QtCore/qscopeguard.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <QtTest/qtestkeyboard.h>
-#include <QtTest/qtestmouse.h>
-#include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
-#include <memory>
-#include <optional>
-#include <string_view>
-#include <utility>
 
 import telar.base.text.utf8;
 import telar.gui.ui.design.controls;
@@ -50,6 +20,8 @@ import telar.gui.tests.qt_case;
 import telar.base.ds;
 import telar.gui.foundation.text;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
   using Qt::StringLiterals::operator""_s;
@@ -143,17 +115,17 @@ namespace {
       QVERIFY(showComponentWindow(fixture.window, wait_ms));
       field.forceActiveFocus();
       field.setText(u"a👩‍💻"_s);
-      QTest::keyClick(&fixture.window, Qt::Key_Backspace);
+      telar::qt::test::keyClick(&fixture.window, Qt::Key_Backspace);
       QCOMPARE(field.text(), u"a"_s);
-      QTest::keyClick(&fixture.window, Qt::Key_A, Qt::ControlModifier);
+      telar::qt::test::keyClick(&fixture.window, Qt::Key_A, Qt::ControlModifier);
       QCOMPARE(field.selectedText(), u"a"_s);
       QKeyEvent composed{QEvent::KeyPress, Qt::Key_unknown, Qt::NoModifier, u"é"_s};
 
       QCoreApplication::sendEvent(&field, &composed);
       QCOMPARE(field.text(), u"é"_s);
-      QTest::keyClick(&fixture.window, Qt::Key_Left, Qt::ShiftModifier);
+      telar::qt::test::keyClick(&fixture.window, Qt::Key_Left, Qt::ShiftModifier);
       QCOMPARE(field.selectedText(), u"é"_s);
-      QTest::keyClick(&fixture.window, Qt::Key_Right, Qt::ControlModifier);
+      telar::qt::test::keyClick(&fixture.window, Qt::Key_Right, Qt::ControlModifier);
       QCOMPARE(field.selectionStart(), field.selectionEnd());
       QCOMPARE(field.cursorPosition(), static_cast<int>(field.text().size()));
     }
@@ -343,17 +315,17 @@ namespace {
       const auto left = field.mapToScene(QPointF{content.x() + (before_midpoint * cell), content.center().y()}).toPoint();
       const auto right = field.mapToScene(QPointF{content.x() + (after_midpoint * cell), content.center().y()}).toPoint();
 
-      QTest::mouseClick(&fixture.window, Qt::LeftButton, Qt::NoModifier, left);
+      telar::qt::test::mouseClick(&fixture.window, Qt::LeftButton, Qt::NoModifier, left);
       QCOMPARE(field.cursorPosition(), 1);
-      QTest::mouseClick(&fixture.window, Qt::LeftButton, Qt::NoModifier, right);
+      telar::qt::test::mouseClick(&fixture.window, Qt::LeftButton, Qt::NoModifier, right);
       QCOMPARE(field.cursorPosition(), 3);
-      QTest::mouseDClick(&fixture.window, Qt::LeftButton, Qt::NoModifier, left);
-      QTest::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, left);
+      telar::qt::test::mouseDClick(&fixture.window, Qt::LeftButton, Qt::NoModifier, left);
+      telar::qt::test::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, left);
       QVERIFY(field.selectedText().isEmpty());
       QCOMPARE(field.cursorPosition(), 1);
-      QTest::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, left);
-      QTest::mouseMove(&fixture.window, right);
-      QTest::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, right);
+      telar::qt::test::mousePress(&fixture.window, Qt::LeftButton, Qt::NoModifier, left);
+      telar::qt::test::mouseMove(&fixture.window, right);
+      telar::qt::test::mouseRelease(&fixture.window, Qt::LeftButton, Qt::NoModifier, right);
       QCOMPARE(field.selectedText(), u"🧵"_s);
     }
   };

@@ -38,6 +38,7 @@ if(BUILD_TESTING)
   add_library(telar::gui::qt::testing ALIAS gui-qt-testing)
   target_sources(gui-qt-testing PUBLIC FILE_SET CXX_MODULES BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/testing" FILES
     testing/testing.cppm)
+  target_include_directories(gui-qt-testing PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/testing")
   target_compile_features(gui-qt-testing PUBLIC cxx_std_23)
   target_link_libraries(gui-qt-testing PUBLIC telar::build_flags Qt6::Test Qt6::Quick)
   target_compile_options(gui-qt-testing PUBLIC ${TELAR_PROCESS_OPTIONS})

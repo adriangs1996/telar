@@ -2,104 +2,14 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
+#include "qtest_macros.hpp"
 #include "platform/window.hpp"
 #include "platform/window_activation.hpp"
-#include <QAccessible>
-#include <QByteArray>
-#include <QClipboard>
-#include <QCursor>
-#include <QDate>
-#include <QDateTime>
-#include <QDebug>
-#include <QDir>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QDragEnterEvent>
-#include <QFile>
-#include <QFileInfo>
-#include <QInputMethodEvent>
-#include <QList>
-#include <QMimeData>
-#include <QPoint>
-#include <QPointer>
-#include <QProcess>
-#include <QProcessEnvironment>
-#include <QQmlApplicationEngine>
-#include <QQmlComponent>
-#include <QQmlContext>
-#include <QQmlExpression>
-#include <QQmlIncubationController>
-#include <QQuickStyle>
-#include <QRegularExpression>
-#include <QScreen>
-#include <QSemaphore>
-#include <QSignalSpy>
-#include <QSizeF>
-#include <QStandardPaths>
-#include <QStyleHints>
-#include <QTemporaryDir>
-#include <QThreadPool>
-#include <QTime>
-#include <QTimer>
-#include <QUrl>
-#include <QVariant>
-#include <QWheelEvent>
-#include <QWindow>
-#include <QtCore/qbytearrayview.h>
-#include <QtCore/qchar.h>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qcoreapplication.h>
-#include <QtCore/qcoreevent.h>
-#include <QtCore/qlist.h>
-#include <QtCore/qlogging.h>
-#include <QtCore/qmath.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qobject.h>
-#include <QtCore/qobjectdefs.h>
-#include <QtCore/qscopeguard.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtenvironmentvariables.h>
-#include <QtCore/qtestsupport_core.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtGui/qaccessible_base.h>
-#include <QtGui/qevent.h>
-#include <QtGui/qfont.h>
-#include <QtGui/qguiapplication.h>
-#include <QtGui/qtestsupport_gui.h>
-#include <QtQml/qqml.h>
-#include <QtQml/qqmlerror.h>
-#include <QtQuick/qquickitem.h>
-#include <QtQuick/qquickitemgrabresult.h>
-#include <QtTest/qtestcase.h>
-#include <QtTest/qtestkeyboard.h>
-#include <QtTest/qtestmouse.h>
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <bit>
-#include <charconv>
-#include <chrono>
 #include <cmath>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <exception>
 #include <ghostty/vt/unicode.h>
-#include <limits>
-#include <memory>
-#include <optional>
-#include <ranges>
-#include <span>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <system_error>
-#include <tuple>
-#include <utility>
-#include <variant>
 
 import telar.gui.tests.json_fixture;
 import telar.gui.foundation.core;
@@ -151,6 +61,8 @@ import telar.gui.ui.app.overlays.machine_wizard;
 import telar.gui.ui.app.panes.attachments;
 import telar.gui.ui.app.panes.terminal.history;
 import telar.gui.ui.kit.store;
+import std;
+import telar.gui.qt.testing;
 
 namespace telar::gui::test {
 
@@ -1279,12 +1191,12 @@ return {api_version = 2, client = {
       QVERIFY(!searches.empty());
       QTRY_VERIFY_WITH_TIMEOUT(searches.front()->hasActiveFocus(), runtime_wait_ms);
       for (const char letter : std::string_view{"jlt"}) {
-        QTest::keyClick(window_, letter);
+        telar::qt::test::keyClick(window_, letter);
       }
 
       QTRY_COMPARE_WITH_TIMEOUT(asks.front()->property("found").toList().size(), 1, runtime_wait_ms);
       shoot(QStringLiteral("editor-select-search"));
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_COMPARE_WITH_TIMEOUT(view->prompt().value(QStringLiteral("kind")).toString(), QString{}, runtime_wait_ms);
       view->forceActiveFocus();
       view->send(QStringLiteral(":echomsg 'word ' .. g:telar_word<CR>"));
@@ -1742,7 +1654,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       auto* picker = client_->themes();
       const auto type = [this](const char* text) {
         for (const auto* character = text; *character != '\0'; ++character) {
-          QTest::keyClick(window_, *character);
+          telar::qt::test::keyClick(window_, *character);
         }
       };
       const auto focusedName = [&] {
@@ -1765,10 +1677,10 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QCOMPARE(focusedName(), QStringLiteral("tokyo-night"));
       QTRY_VERIFY(client_->configuration().theme != configured);
       save(QStringLiteral("preview-tokyo-night"));
-      QTest::keyClick(window_, Qt::Key_Right);
+      telar::qt::test::keyClick(window_, Qt::Key_Right);
       QCOMPARE(focusedName(), QStringLiteral("transylvania"));
       save(QStringLiteral("preview-transylvania"));
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QCOMPARE(client_->dialogs()->kind(), Store::Dialog::none);
       QVERIFY(client_->configuration().theme == configured);
       QVERIFY(!QFileInfo::exists(choice));
@@ -1778,7 +1690,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       type("osa");
       QCOMPARE(focusedName(), QStringLiteral("osaka-jade"));
       save(QStringLiteral("preview-osaka-jade"));
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QCOMPARE(client_->dialogs()->kind(), Store::Dialog::none);
       QVERIFY(client_->configuration().theme.background == osaka);
       QCOMPARE(QFile::permissions(choice), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser);
@@ -1793,13 +1705,13 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       // The configuration's slot forgets a choice.
       client_->commands()->execute(window_actions::Action::theme_picker);
       type("osa");
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_VERIFY(QFileInfo::exists(choice));
       client_->commands()->execute(window_actions::Action::theme_picker);
       QCOMPARE(focusedName(), QStringLiteral("osaka-jade"));
-      QTest::keyClick(window_, Qt::Key_Home);
+      telar::qt::test::keyClick(window_, Qt::Key_Home);
       QCOMPARE(picker->focus(), 0);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QVERIFY(!QFileInfo::exists(choice));
       QVERIFY(client_->configuration().theme == configured);
       QCOMPARE(client_->status()->error(), QString{});
@@ -2194,10 +2106,10 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       editorView()->send(QStringLiteral("<Cmd>normal! gg<CR>"));
       QTRY_VERIFY2_WITH_TIMEOUT(threadItem(own_thread) != nullptr && !isOpen(own_thread), qPrintable(shown()), runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, threadItem(own_thread)->mapRectToScene(threadItem(own_thread)->boundingRect()).center().toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, threadItem(own_thread)->mapRectToScene(threadItem(own_thread)->boundingRect()).center().toPoint());
       QTRY_VERIFY2_WITH_TIMEOUT(isOpen(own_thread) && reply() != nullptr, qPrintable(shown()), runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, reply()->mapRectToScene(reply()->boundingRect()).center().toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, reply()->mapRectToScene(reply()->boundingRect()).center().toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(floatTitle(), QStringLiteral("Comment on ") + line, runtime_wait_ms);
       editorView()->send(QStringLiteral("<Esc><Esc>"));
       QTRY_VERIFY_WITH_TIMEOUT(floatTitle().isEmpty(), runtime_wait_ms);
@@ -2412,7 +2324,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       // The pointer rests on the agent's card, as it would to click Review.
       for (const auto* card : test::visualItems(*window_->contentItem(), QStringLiteral("agentCard"))) {
-        QTest::mouseMove(window_, card->mapRectToScene(card->boundingRect()).center().toPoint());
+        telar::qt::test::mouseMove(window_, card->mapRectToScene(card->boundingRect()).center().toPoint());
       }
 
       shoot(QStringLiteral("review-agent-done"));
@@ -2526,7 +2438,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       });
 
       QVERIFY(chip != chips.end());
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, (*chip)->mapRectToScene((*chip)->boundingRect()).center().toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, (*chip)->mapRectToScene((*chip)->boundingRect()).center().toPoint());
       reviewed(QStringLiteral("the sidebar's Review, from another workspace: "));
       if (QTest::currentTestFailed()) {
         return;
@@ -3181,10 +3093,10 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QCOMPARE(selected(), QStringLiteral("assets"));
       QVERIFY(named(QStringLiteral("assets")).value(QStringLiteral("expanded")).toBool());
       QTest::qWait(apart_ms);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("assets")));
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("assets")));
       QTRY_VERIFY(!named(QStringLiteral("assets")).value(QStringLiteral("expanded")).toBool() && named(QStringLiteral("logo.svg")).isEmpty());
       QTest::qWait(apart_ms);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("assets")));
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("assets")));
       QTRY_VERIFY_WITH_TIMEOUT(!named(QStringLiteral("logo.svg")).isEmpty(), runtime_wait_ms);
       QTest::qWait(apart_ms);
 
@@ -3194,7 +3106,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         const auto* crumbs = test::visualItems(*window_->contentItem(), QStringLiteral("explorerCrumbs")).value(0);
 
         QVERIFY(crumbs != nullptr);
-        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, crumbs->mapToScene({crumbs->width() / 3, crumbs->height() / 2}).toPoint());
+        telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, crumbs->mapToScene({crumbs->width() / 3, crumbs->height() / 2}).toPoint());
 
         const auto climbed = window().value(QStringLiteral("rootPath")).toString();
 
@@ -3225,7 +3137,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         QTRY_COMPARE(name_field->property("cursorPosition").toInt(), 0);
         QVERIFY(name_field->property("activeFocus").toBool());
         name_field->setProperty("text", QStringLiteral("READ.md"));
-        QTest::keyClick(window_, Qt::Key_Escape);
+        telar::qt::test::keyClick(window_, Qt::Key_Escape);
         QCOMPARE(explorer->line().value(QStringLiteral("mode")).toString(), QStringLiteral("normal"));
         QCOMPARE(explorer->line().value(QStringLiteral("edits")).toInt(), 1);
         QVERIFY(named(QStringLiteral("READ.md")).value(QStringLiteral("renamed")).toBool());
@@ -3235,19 +3147,19 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         QTRY_COMPARE(listed(QStringLiteral("assets")), 0);
       }
 
-      QTest::mouseClick(window_, Qt::RightButton, Qt::NoModifier, over(QStringLiteral("agents.md")));
+      telar::qt::test::mouseClick(window_, Qt::RightButton, Qt::NoModifier, over(QStringLiteral("agents.md")));
       QCOMPARE(explorer->line().value(QStringLiteral("mode")).toString(), QStringLiteral("menu"));
       QCOMPARE(selected(), QStringLiteral("agents.md"));
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("assets")));
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("assets")));
       QCOMPARE(explorer->line().value(QStringLiteral("mode")).toString(), QStringLiteral("normal"));
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("remote.md")));
-      QTest::mouseMove(window_, over(QStringLiteral("sidebar.md")));
-      QTest::mouseMove(window_, over(QStringLiteral("assets")));
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("remote.md")));
+      telar::qt::test::mouseMove(window_, over(QStringLiteral("sidebar.md")));
+      telar::qt::test::mouseMove(window_, over(QStringLiteral("assets")));
       QTRY_VERIFY(overlay->property("dragging").toBool());
       QCOMPARE(overlay->property("dragCount").toInt(), 1);
       QCOMPARE(overlay->property("dropRow").toInt(), listed(QStringLiteral("assets")));
       shoot(QStringLiteral("explorer-drag"));
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("assets")));
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("assets")));
       QVERIFY(!overlay->property("dragging").toBool());
       QCOMPARE(explorer->line().value(QStringLiteral("edits")).toInt(), 1);
       QVERIFY(QFile::exists(root + QStringLiteral("/docs/remote.md")));
@@ -3259,17 +3171,17 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       {
         const QPoint past_edge{-12, over(QStringLiteral("sidebar.md")).y()};
 
-        QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("remote.md")));
-        QTest::mouseMove(window_, over(QStringLiteral("sidebar.md")));
+        telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("remote.md")));
+        telar::qt::test::mouseMove(window_, over(QStringLiteral("sidebar.md")));
         QTRY_VERIFY(overlay->property("dragging").toBool());
-        QTest::mouseMove(window_, past_edge);
+        telar::qt::test::mouseMove(window_, past_edge);
         QTRY_VERIFY(!overlay->property("dragging").toBool());
 
         const auto outside = explorer->draggedData();
 
         QCOMPARE(outside->text(), root + QStringLiteral("/docs/remote.md"));
         QCOMPARE(outside->urls(), QList<QUrl>{QUrl::fromLocalFile(root + QStringLiteral("/docs/remote.md"))});
-        QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, past_edge);
+        telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, past_edge);
         QCOMPARE(explorer->line().value(QStringLiteral("edits")).toInt(), 0);
         QCOMPARE(explorer->line().value(QStringLiteral("mode")).toString(), QStringLiteral("normal"));
       }
@@ -3328,7 +3240,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         QCOMPARE(record(0).value(QStringLiteral("tall")).toInt(), header_tall);
         QCOMPARE(record(1).value(QStringLiteral("offset")).toInt(), header_tall);
         QCOMPARE(record(1).value(QStringLiteral("tall")).toInt(), entry_tall);
-        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("usage.md")));
+        telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("usage.md")));
         QTRY_COMPARE(selected(), QStringLiteral("usage.md"));
         press(QStringLiteral("="));
         QTRY_COMPARE_WITH_TIMEOUT(record(shown(QStringLiteral("usage.md")) + 1).value(QStringLiteral("kind")).toString(), QStringLiteral("diff"), runtime_wait_ms);
@@ -3345,15 +3257,15 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         QCOMPARE(record(first_line + lines).value(QStringLiteral("offset")).toInt(), record(first_line).value(QStringLiteral("offset")).toInt() + (lines * diff_tall));
         shoot(QStringLiteral("explorer-diff"));
         QTest::qWait(apart_ms);
-        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("notes.lua")));
+        telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("notes.lua")));
         QTRY_COMPARE(selected(), QStringLiteral("notes.lua"));
         QTest::qWait(apart_ms);
-        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("usage.md")));
+        telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("usage.md")));
         QTRY_COMPARE(selected(), QStringLiteral("usage.md"));
         press(QStringLiteral("="));
         QTRY_VERIFY(record(shown(QStringLiteral("usage.md")) + 1).value(QStringLiteral("kind")).toString() != QStringLiteral("diff"));
         QTest::qWait(apart_ms);
-        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(before));
+        telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, over(before));
         QTRY_COMPARE(selected(), before);
       }
 
@@ -3439,9 +3351,9 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       {
         const auto first = selected();
 
-        QTest::keyClick(window_, Qt::Key_Down);
+        telar::qt::test::keyClick(window_, Qt::Key_Down);
         QTRY_VERIFY(selected() != first);
-        QTest::keyClick(window_, Qt::Key_P, NativeKeyAdapter::control_modifier);
+        telar::qt::test::keyClick(window_, Qt::Key_P, NativeKeyAdapter::control_modifier);
         QTRY_COMPARE(selected(), first);
         QCOMPARE(explorer->line().value(QStringLiteral("mode")).toString(), QStringLiteral("search"));
       }
@@ -3522,7 +3434,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto at_rest = selected();
 
       QTRY_VERIFY(window_->activeFocusItem() != nullptr && !overlay->isAncestorOf(window_->activeFocusItem()));
-      QTest::keyClick(window_, Qt::Key_J);
+      telar::qt::test::keyClick(window_, Qt::Key_J);
       QCOMPARE(selected(), at_rest);
       shoot(QStringLiteral("explorer-pinned-unfocused"));
 
@@ -3551,15 +3463,15 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       const auto on_pane = pane_frame->mapToScene({pane_frame->width() / 2, pane_frame->height() / 2}).toPoint();
 
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("cmake")));
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, over(QStringLiteral("cmake")));
       QTRY_VERIFY(explorer->focused());
       QCOMPARE(focusedPane(), stood);
-      QTest::mouseMove(window_, over(QStringLiteral("dev")));
-      QTest::mouseMove(window_, on_pane);
+      telar::qt::test::mouseMove(window_, over(QStringLiteral("dev")));
+      telar::qt::test::mouseMove(window_, on_pane);
       QTRY_VERIFY(overlay->property("dragging").toBool());
       QCOMPARE(overlay->property("dropPane").toString(), QString::number(shell));
       shoot(QStringLiteral("explorer-pinned-drop"));
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, on_pane);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, on_pane);
       QVERIFY(!overlay->property("dragging").toBool() && explorer->showing());
       QCOMPARE(explorer->line().value(QStringLiteral("edits")).toInt(), 0);
       // What the pane was given, and the key typed before it, stay on its line: the line is
@@ -4036,7 +3948,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       sendTextKeys(QLatin1StringView{"c"});
       QTRY_COMPARE_WITH_TIMEOUT(query(), QStringLiteral("abc"), runtime_wait_ms);
 
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY2_WITH_TIMEOUT(!pickerOpen(), keysWith().constData(), runtime_wait_ms);
       QTRY_VERIFY2_WITH_TIMEOUT(editorView()->hasActiveFocus(), keysWith().constData(), runtime_wait_ms);
     }
@@ -4154,10 +4066,10 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_COMPARE_WITH_TIMEOUT(rows(), 3, runtime_wait_ms);
       QCOMPARE(current(), 0);
 
-      QTest::keyClick(window_, Qt::Key_J, control);
-      QTest::keyClick(window_, Qt::Key_J, control);
+      telar::qt::test::keyClick(window_, Qt::Key_J, control);
+      telar::qt::test::keyClick(window_, Qt::Key_J, control);
       QCOMPARE(current(), 2);
-      QTest::keyClick(window_, Qt::Key_K, control);
+      telar::qt::test::keyClick(window_, Qt::Key_K, control);
       QCOMPARE(current(), 1);
 
       editorView()->searchPicker(QStringLiteral("t"));
@@ -4839,14 +4751,14 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QVERIFY(submit->property("interactive").toBool());
       captureArtifact(QStringLiteral("prompt-rename-tab"));
 
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_COMPARE_WITH_TIMEOUT(tab_label(), renamed, runtime_wait_ms);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::none);
 
       client_->commands()->execute(window_actions::Action::rename_tab);
       QTRY_VERIFY_WITH_TIMEOUT(field->hasActiveFocus(), runtime_wait_ms);
       typeText(QStringLiteral("discarded"));
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_COMPARE_WITH_TIMEOUT(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::none, runtime_wait_ms);
       QCOMPARE(tab_label(), renamed);
 
@@ -4885,7 +4797,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       client_->commands()->execute(window_actions::Action::new_workspace);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::new_workspace);
       QTRY_COMPARE_WITH_TIMEOUT(focused(), QStringLiteral("commandSearch"), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_COMPARE_WITH_TIMEOUT(focused(), QStringLiteral("workspaceDirectory"), runtime_wait_ms);
       const auto* field = window_->findChild<NativeFormField*>(QStringLiteral("workspaceDirectory"));
 
@@ -4894,22 +4806,22 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       typeText(root.path() + QLatin1Char('/'));
       QTRY_COMPARE_WITH_TIMEOUT(entries(), (QStringList{QStringLiteral("alpha"), QStringLiteral("beta")}), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Down);
+      telar::qt::test::keyClick(window_, Qt::Key_Down);
       QTRY_COMPARE_WITH_TIMEOUT(client_->workspaceForm()->state().value(QStringLiteral("selection")).toInt(), 1, runtime_wait_ms);
       captureArtifact(QStringLiteral("workspace-folders"));
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_COMPARE_WITH_TIMEOUT(field->text(), root.filePath(QStringLiteral("beta")) + QLatin1Char('/'), runtime_wait_ms);
       QCOMPARE(focused(), QStringLiteral("workspaceDirectory"));
-      QTest::keyClick(window_, Qt::Key_Backtab);
+      telar::qt::test::keyClick(window_, Qt::Key_Backtab);
       QTRY_COMPARE_WITH_TIMEOUT(focused(), QStringLiteral("commandSearch"), runtime_wait_ms);
 
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_COMPARE_WITH_TIMEOUT(focused(), QStringLiteral("workspaceDirectory"), runtime_wait_ms);
       typeText(QStringLiteral("gamma"));
       const auto missing = root.filePath(QStringLiteral("beta/gamma"));
 
       QTRY_COMPARE_WITH_TIMEOUT(field->text(), missing, runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_VERIFY_WITH_TIMEOUT(client_->workspaceForm()->state().value(QStringLiteral("confirmCreate")).toBool(), runtime_wait_ms);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::new_workspace);
       QVERIFY(!QFileInfo::exists(missing));
@@ -4925,7 +4837,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         return names;
       };
 
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_COMPARE_WITH_TIMEOUT(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::none, runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(client_->workspaces()->rows()->rowCount(), workspaces + 1, runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(QFileInfo{missing}.isDir(), runtime_wait_ms);
@@ -4946,7 +4858,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         }
 
         QVERIFY(target != nullptr);
-        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, target->mapRectToScene(target->boundingRect()).center().toPoint());
+        telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, target->mapRectToScene(target->boundingRect()).center().toPoint());
         QTRY_COMPARE_WITH_TIMEOUT(client_->workspaces()->context().value(QStringLiteral("key")).toString(), key, runtime_wait_ms);
         QTRY_VERIFY_WITH_TIMEOUT(terminalReady(), runtime_wait_ms);
       }
@@ -5060,7 +4972,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto copy = [this] {
         const auto modifiers = platform::usesCommandKey() ? Qt::KeyboardModifiers{Qt::ControlModifier} : Qt::KeyboardModifiers{Qt::ControlModifier | Qt::ShiftModifier};
 
-        QTest::keyClick(window_, Qt::Key_C, modifiers);
+        telar::qt::test::keyClick(window_, Qt::Key_C, modifiers);
       };
 
       QTRY_VERIFY_WITH_TIMEOUT(terminalReady(), runtime_wait_ms);
@@ -5080,15 +4992,15 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto clicked = terminal->mapToScene({cell.width() * 2, cell.height() / 2}).toPoint();
 
       clipboard->setText(QStringLiteral("unchanged clipboard"));
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, clicked);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, clicked);
       QCOMPARE(clipboard->text(), QStringLiteral("unchanged clipboard"));
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, clicked);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, clicked);
       copy();
       QTRY_COMPARE_WITH_TIMEOUT(clipboard->text(), path, runtime_wait_ms);
       QVERIFY(!client_->copy()->active());
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, clicked);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, clicked);
       QVERIFY(client_->copy()->state() && client_->copy()->state()->linewise);
-      QTest::keyClick(window_, Qt::Key_X);
+      telar::qt::test::keyClick(window_, Qt::Key_X);
       QVERIFY(!client_->copy()->state());
       client_->terminals()->input(pane->id, "\x15");
       const auto click_wait_ms = static_cast<int>(application::terminal::copy_mode::ClickTracker::interval.count()) + 1;
@@ -5098,21 +5010,21 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto beginning = terminal->mapToScene({cell.width() / 2, cell.height() / 2}).toPoint();
       const auto end = terminal->mapToScene({(cell.width() * 3) + (cell.width() / 2), cell.height() / 2}).toPoint();
 
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, beginning);
-      QTest::mouseMove(window_, end);
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, end);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, beginning);
+      telar::qt::test::mouseMove(window_, end);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, end);
       copy();
       QTRY_COMPARE_WITH_TIMEOUT(clipboard->text(), QStringLiteral("/tmp"), runtime_wait_ms);
       QTest::qWait(click_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       clipboard->setText(QStringLiteral("pending recovery"));
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, beginning);
-      QTest::mouseMove(window_, end);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, beginning);
+      telar::qt::test::mouseMove(window_, end);
       terminal->ungrabMouse();
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, end);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, end);
       copy();
       QTRY_COMPARE_WITH_TIMEOUT(clipboard->text(), QStringLiteral("/tmp"), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_X);
+      telar::qt::test::keyClick(window_, Qt::Key_X);
       client_->terminals()->input(pane->id, "\x15");
       client_->commands()->execute(window_actions::Action::copy_mode);
       QInputMethodEvent committed;
@@ -5150,7 +5062,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QVERIFY(path_row.hasValue() && osc_row.hasValue() && blank_row.hasValue());
       terminal->forceActiveFocus();
-      QTest::mouseMove(window_, cellCenter(*terminal, {.x = 2}));
+      telar::qt::test::mouseMove(window_, cellCenter(*terminal, {.x = 2}));
       QTRY_VERIFY2(terminal->hoveredLink() == QStringLiteral("https://plain.test/x"), qPrintable(QStringLiteral("hover=%1 active=%2 itemFocus=%3 copy=%4 modifiers=%5 frame=%6/%7 cursor=%8,%9").arg(terminal->hoveredLink()).arg(window_->isActive()).arg(terminal->hasActiveFocus()).arg(client_->copy()->active()).arg(client_->terminals()->pointerModifiers().toInt()).arg(pane->acknowledged_frame).arg(pane->screen.frameId()).arg(QCursor::pos().x()).arg(QCursor::pos().y())));
       QCOMPARE(terminal->cursor().shape(), Qt::PointingHandCursor);
       QTRY_VERIFY(terminal->linkPreview().value(QStringLiteral("visible")).toBool());
@@ -5158,37 +5070,37 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         return pane->acknowledged_frame == pane->screen.frameId() && !terminal->prepareLinkPresentation();
       },
           runtime_wait_ms));
-      QTest::mouseClick(window_, Qt::RightButton, Qt::NoModifier, cellCenter(*terminal, {.x = 2}));
+      telar::qt::test::mouseClick(window_, Qt::RightButton, Qt::NoModifier, cellCenter(*terminal, {.x = 2}));
       QTRY_COMPARE(clipboard->text(), QStringLiteral("https://plain.test/x"));
 
-      QTest::mouseMove(window_, cellCenter(*terminal, {.x = 0, .y = *blank_row}));
+      telar::qt::test::mouseMove(window_, cellCenter(*terminal, {.x = 0, .y = *blank_row}));
       QTest::qWait(frame_settle_ms);
       const auto path_position = cellCenter(*terminal, {.x = 2, .y = *path_row});
 
-      QTest::mouseMove(window_, path_position);
+      telar::qt::test::mouseMove(window_, path_position);
       QTRY_COMPARE(terminal->hoveredLink(), QString{});
       QCOMPARE(terminal->cursor().shape(), Qt::IBeamCursor);
       QTest::qWait(frame_settle_ms);
-      QTest::keyPress(window_, Qt::Key_Control, Qt::ControlModifier);
+      telar::qt::test::keyPress(window_, Qt::Key_Control, Qt::ControlModifier);
       QCOMPARE(client_->terminals()->pointerModifiers(), Qt::KeyboardModifiers{Qt::ControlModifier});
       QVERIFY(terminal->hasActiveFocus());
       QVERIFY(window_->isActive());
       QTRY_VERIFY2(terminal->hoveredLink() == QStringLiteral("/tmp/telar/source.cpp:12:3"), qPrintable(QStringLiteral("Modifiers: %1; cursor: %2; preview: %3; copy: %4; contents: %5").arg(client_->terminals()->pointerModifiers().toInt()).arg(terminal->cursor().shape()).arg(terminal->linkPreview().value(QStringLiteral("visible")).toBool()).arg(client_->copy()->active()).arg(screenText(pane->screen))));
-      QTest::keyRelease(window_, Qt::Key_Control);
+      telar::qt::test::keyRelease(window_, Qt::Key_Control);
       QTRY_COMPARE(terminal->hoveredLink(), QString{});
       QTest::qWait(frame_settle_ms);
-      QTest::mouseClick(window_, Qt::RightButton, Qt::NoModifier, path_position);
+      telar::qt::test::mouseClick(window_, Qt::RightButton, Qt::NoModifier, path_position);
       QTRY_COMPARE(clipboard->text(), QStringLiteral("/tmp/telar/source.cpp:12:3"));
 
-      QTest::mouseMove(window_, cellCenter(*terminal, {.x = 2, .y = *osc_row}));
+      telar::qt::test::mouseMove(window_, cellCenter(*terminal, {.x = 2, .y = *osc_row}));
       QTRY_COMPARE(terminal->hoveredLink(), QStringLiteral("https://destination.test"));
       QTest::qWait(frame_settle_ms);
-      QTest::keyPress(window_, Qt::Key_Alt, Qt::AltModifier);
+      telar::qt::test::keyPress(window_, Qt::Key_Alt, Qt::AltModifier);
       QTRY_COMPARE(terminal->hoveredLink(), QString{});
       QCOMPARE(terminal->cursor().shape(), Qt::PointingHandCursor);
-      QTest::keyRelease(window_, Qt::Key_Alt);
+      telar::qt::test::keyRelease(window_, Qt::Key_Alt);
       QTRY_COMPARE(terminal->hoveredLink(), QStringLiteral("https://destination.test"));
-      QTest::mouseMove(window_, cellCenter(*terminal, {.y = *blank_row}));
+      telar::qt::test::mouseMove(window_, cellCenter(*terminal, {.y = *blank_row}));
       QTRY_COMPARE(terminal->hoveredLink(), QString{});
       QCOMPARE(client_->status()->error(), QString{});
     }
@@ -5230,18 +5142,18 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTest::qWait(frame_settle_ms);
       QVERIFY(pane->screen.mouse().sgr && client_->copy()->active());
       client_->commands()->execute(window_actions::Action::cancel);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::ShiftModifier, terminal->mapToScene(local).toPoint());
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, terminal->mapToScene(local).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::ShiftModifier, terminal->mapToScene(local).toPoint());
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, terminal->mapToScene(local).toPoint());
       const auto moved = terminal->mapToScene({terminal->cellSize().width() + 1, 1}).toPoint();
 
-      QTest::mouseMove(window_, moved);
+      telar::qt::test::mouseMove(window_, moved);
       terminal->ungrabMouse();
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, moved);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, moved);
       QWheelEvent report{local, terminal->mapToGlobal(local), {}, {0, wheel_notch}, Qt::NoButton, Qt::ShiftModifier, Qt::NoScrollPhase, false};
 
       QCoreApplication::sendEvent(terminal, &report);
-      QTest::keyClick(window_, Qt::Key_B, NativeKeyAdapter::control_modifier);
-      QTest::keyClick(window_, Qt::Key_Minus);
+      telar::qt::test::keyClick(window_, Qt::Key_B, NativeKeyAdapter::control_modifier);
+      telar::qt::test::keyClick(window_, Qt::Key_Minus);
       const auto expected_hex = QString::fromLatin1(QByteArray{expected.data(), static_cast<qsizetype>(expected.size())}.toHex());
 
       QTRY_VERIFY2_WITH_TIMEOUT(screenText(pane->screen).remove(QLatin1Char('\n')).contains(expected_hex), qPrintable(QStringLiteral("Expected %1, columns %2, screen:\n%3").arg(expected_hex).arg(pane->screen.columns()).arg(screenText(pane->screen))), runtime_wait_ms);
@@ -5449,19 +5361,19 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       client_->terminals()->input(pane->id, "printf 'COPY_MODE_WORD_1\\nCOPY_MODE_WORD_2\\n'\r");
       QTRY_VERIFY_WITH_TIMEOUT(screenText(pane->screen).contains(QLatin1StringView("COPY_MODE_WORD_2")), runtime_wait_ms);
       terminal->forceActiveFocus();
-      QTest::keyClick(window_, Qt::Key_B, NativeKeyAdapter::control_modifier);
-      QTest::keyClick(window_, Qt::Key_BracketLeft);
+      telar::qt::test::keyClick(window_, Qt::Key_B, NativeKeyAdapter::control_modifier);
+      telar::qt::test::keyClick(window_, Qt::Key_BracketLeft);
       QVERIFY(client_->copy()->active());
       const auto* mode_bar = window_->findChild<NativeModeLayout*>();
 
       QVERIFY(mode_bar != nullptr);
       QTRY_COMPARE_WITH_TIMEOUT(modeTitle(*mode_bar), QStringLiteral("COPY"), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Slash);
+      telar::qt::test::keyClick(window_, Qt::Key_Slash);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::copy_search);
       client_->commands()->submitDialog({{QStringLiteral("text"), QStringLiteral("COPY_MODE_WORD_1")}});
       // The match found holds the cursor, nothing selected; y copies the match.
       QTRY_VERIFY_WITH_TIMEOUT(client_->copy()->state() && !client_->copy()->state()->anchor.hasValue() && client_->copy()->searchState().value(QStringLiteral("count")).toInt() > 0, runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Y);
+      telar::qt::test::keyClick(window_, Qt::Key_Y);
       QVERIFY(!client_->copy()->active());
       QTRY_COMPARE_WITH_TIMEOUT(clipboard->text(), QStringLiteral("COPY_MODE_WORD_1"), runtime_wait_ms);
 
@@ -5473,14 +5385,14 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY_WITH_TIMEOUT(client_->copy()->active(), runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(peer.result().request_id, std::uint64_t{1}, runtime_wait_ms);
       QCOMPARE(peer.result().status, telar::ClientCommandStatus::applied);
-      QTest::keyPress(window_, Qt::Key_Q);
+      telar::qt::test::keyPress(window_, Qt::Key_Q);
       QVERIFY(!client_->copy()->active());
       QTest::qWait(frame_settle_ms);
       const auto before_repeat = screenText(pane->screen);
       QKeyEvent repeated{QEvent::KeyPress, Qt::Key_Q, Qt::NoModifier, QStringLiteral("q"), true};
 
       QCoreApplication::sendEvent(window_, &repeated);
-      QTest::keyRelease(window_, Qt::Key_Q);
+      telar::qt::test::keyRelease(window_, Qt::Key_Q);
       QTest::qWait(frame_settle_ms);
       QCOMPARE(screenText(pane->screen), before_repeat);
       QCOMPARE(client_->status()->error(), QString{});
@@ -5500,23 +5412,23 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY_WITH_TIMEOUT(screenText(pane->screen).startsWith(QLatin1StringView("https://pointer.test/x")) && screenText(pane->screen).contains(QLatin1StringView("POINTER_LINK_READY")), runtime_wait_ms);
       terminal->forceActiveFocus();
       const auto position = cellCenter(*terminal, {.x = 2});
-      QTest::mouseMove(window_, position);
+      telar::qt::test::mouseMove(window_, position);
       QTRY_COMPARE(terminal->hoveredLink(), QStringLiteral("https://pointer.test/x"));
       QTest::qWait(frame_settle_ms);
       QVERIFY(test::waitForGuiCondition(link_presented, runtime_wait_ms));
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, position);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, position);
       QTRY_COMPARE_WITH_TIMEOUT(recorder.targets(), (QStringList{QStringLiteral("https://pointer.test/x")}), runtime_wait_ms);
-      QTest::mousePress(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
       const auto dragged = position + QPoint{1, 0};
       QMouseEvent move{QEvent::MouseMove, QPointF{dragged}, QPointF{window_->mapToGlobal(dragged)}, Qt::NoButton, Qt::LeftButton, NativeKeyAdapter::link_modifier};
       QCoreApplication::sendEvent(window_, &move);
-      QTest::mouseRelease(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, dragged);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, dragged);
       QTest::qWait(frame_settle_ms);
       QCOMPARE(recorder.targets().size(), 1);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::AltModifier, position);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::AltModifier, position);
       QTest::qWait(frame_settle_ms);
       QCOMPARE(recorder.targets().size(), 1);
-      QTest::keyClick(window_, Qt::Key_X);
+      telar::qt::test::keyClick(window_, Qt::Key_X);
       client_->terminals()->input(pane->id, "\x15");
 
       client_->terminals()->input(pane->id, "printf '\\033[?1000h'\r");
@@ -5524,15 +5436,15 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto restore_tracking = qScopeGuard([this, identity = pane->id] {
         client_->terminals()->input(identity, "printf '\\033[?1000l'\r");
       });
-      QTest::mouseMove(window_, position);
+      telar::qt::test::mouseMove(window_, position);
       QTRY_COMPARE(terminal->hoveredLink(), QStringLiteral("https://pointer.test/x"));
       QTest::qWait(frame_settle_ms);
-      QTest::mouseClick(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
       QTest::qWait(frame_settle_ms);
       QCOMPARE(recorder.targets().size(), 1);
       client_->terminals()->input(pane->id, "\x15");
       QVERIFY(test::waitForGuiCondition(link_presented, runtime_wait_ms));
-      QTest::mouseClick(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier | Qt::ShiftModifier, position);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier | Qt::ShiftModifier, position);
       QTRY_COMPARE_WITH_TIMEOUT(recorder.targets(), (QStringList{QStringLiteral("https://pointer.test/x"), QStringLiteral("https://pointer.test/x")}), runtime_wait_ms);
       QCOMPARE(client_->status()->error(), QString{});
     }
@@ -5551,30 +5463,30 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY_WITH_TIMEOUT(screenText(pane->screen).startsWith(QLatin1StringView("https://original.test")) && screenText(pane->screen).contains(QLatin1StringView("ORIGINAL_READY")), runtime_wait_ms);
       terminal->forceActiveFocus();
       const auto position = cellCenter(*terminal, {.x = 2});
-      QTest::mouseMove(window_, position);
+      telar::qt::test::mouseMove(window_, position);
       QTRY_COMPARE(terminal->hoveredLink(), QStringLiteral("https://original.test"));
       QTest::qWait(frame_settle_ms);
       QVERIFY(test::waitForGuiCondition(link_presented, runtime_wait_ms));
-      QTest::mousePress(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
       client_->terminals()->input(pane->id, "printf '\\033[2J\\033[Hhttps://replaced.test\\nREPLACED_READY\\n'\r");
       QTRY_COMPARE(terminal->hoveredLink(), QStringLiteral("https://replaced.test"));
       client_->terminals()->input(pane->id, first_output);
       QTRY_COMPARE(terminal->hoveredLink(), QStringLiteral("https://original.test"));
       QTest::qWait(frame_settle_ms);
-      QTest::mouseRelease(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
       QTest::qWait(frame_settle_ms);
       QVERIFY(recorder.targets().isEmpty());
 
       QVERIFY(test::waitForGuiCondition(link_presented, runtime_wait_ms));
-      QTest::mousePress(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
       client_->commands()->execute(window_actions::Action::toggle_sidebar);
       client_->commands()->execute(window_actions::Action::toggle_sidebar);
       QTest::qWait(frame_settle_ms);
-      QTest::mouseRelease(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
       QTest::qWait(frame_settle_ms);
       QVERIFY(recorder.targets().isEmpty());
       QVERIFY(test::waitForGuiCondition(link_presented, runtime_wait_ms));
-      QTest::mouseClick(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, NativeKeyAdapter::link_modifier, position);
       QTRY_COMPARE_WITH_TIMEOUT(recorder.targets(), (QStringList{QStringLiteral("https://original.test")}), runtime_wait_ms);
       QCOMPARE(client_->status()->error(), QString{});
     }
@@ -5590,13 +5502,13 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY_WITH_TIMEOUT(screenText(pane->screen).startsWith(QLatin1StringView("https://copy.test/x")) && screenText(pane->screen).contains(QLatin1StringView("LINK_COPY_READY")), runtime_wait_ms);
       terminal->forceActiveFocus();
       client_->commands()->execute(window_actions::Action::copy_mode);
-      QTest::keyClick(window_, Qt::Key_Home);
-      QTest::keyClick(window_, Qt::Key_Up);
-      QTest::keyClick(window_, Qt::Key_Up);
-      QTest::keyClick(window_, Qt::Key_O);
+      telar::qt::test::keyClick(window_, Qt::Key_Home);
+      telar::qt::test::keyClick(window_, Qt::Key_Up);
+      telar::qt::test::keyClick(window_, Qt::Key_Up);
+      telar::qt::test::keyClick(window_, Qt::Key_O);
       QTRY_COMPARE_WITH_TIMEOUT(recorder.targets(), (QStringList{toQString(copy_uri)}), runtime_wait_ms);
       QVERIFY(client_->copy()->active());
-      QTest::keyClick(window_, Qt::Key_Q);
+      telar::qt::test::keyClick(window_, Qt::Key_Q);
 
       CommandPeer peer{memory_};
       peer.open(socket_);
@@ -5616,7 +5528,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_COMPARE_WITH_TIMEOUT(pane->acknowledged_frame, pane->screen.frameId(), runtime_wait_ms);
       const auto cell = terminal->cellSize();
       const auto clicked = terminal->mapToScene({cell.width() / 2, cell.height() / 2}).toPoint();
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::ControlModifier, clicked);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::ControlModifier, clicked);
       QTRY_COMPARE_WITH_TIMEOUT(recorder.targets(), (QStringList{toQString(copy_uri), toQString(routed_uri), QStringLiteral("https://osc8.test")}), runtime_wait_ms);
       QCOMPARE(client_->status()->error(), QString{});
     }
@@ -5659,7 +5571,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
           return false;
         }
 
-        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, item->mapRectToScene(item->boundingRect()).center().toPoint());
+        telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, item->mapRectToScene(item->boundingRect()).center().toPoint());
         return true;
       };
       QVERIFY(click(QStringLiteral("label"), QStringLiteral("Action λ")));
@@ -5670,7 +5582,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QVERIFY(click(QStringLiteral("label"), QStringLiteral("Bar URL")));
       const QStringList bar_targets{QStringLiteral("https://bar-only.test")};
       QTRY_COMPARE_WITH_TIMEOUT(recorder.targets(), bar_targets, runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QVERIFY(click(QStringLiteral("button"), QStringLiteral("Panel URL")));
       const QStringList all_targets{QStringLiteral("https://bar-only.test"), QStringLiteral("https://panel-only.test")};
@@ -5738,7 +5650,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY_WITH_TIMEOUT(editor_ready(), runtime_wait_ms);
       QTRY_VERIFY2_WITH_TIMEOUT(qobject_cast<TerminalItem*>(window_->activeFocusItem()) != nullptr && qobject_cast<TerminalItem*>(window_->activeFocusItem())->paneIdentity() != source_id, qPrintable(windowObservation(*window_)), runtime_wait_ms);
       QVERIFY(client_->copy()->active());
-      QTest::keyClick(window_, Qt::Key_Q);
+      telar::qt::test::keyClick(window_, Qt::Key_Q);
       QVERIFY(!client_->copy()->active());
       const auto next_editor_directory = directory_.filePath(QStringLiteral("next-editor"));
 
@@ -5837,7 +5749,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto* body = telar::gui::test::visualItems(*window_->contentItem(), QStringLiteral("notificationBody")).front();
       const auto body_point = body->mapToScene({body->width() / 2, body->height() / 2}).toPoint();
 
-      QTest::mouseMove(window_, body_point);
+      telar::qt::test::mouseMove(window_, body_point);
       QTRY_VERIFY_WITH_TIMEOUT(body->property("hovered").toBool(), runtime_wait_ms);
       const auto* underline = telar::gui::test::visualItems(*window_->contentItem(), QStringLiteral("notificationUnderline")).front();
 
@@ -5885,16 +5797,16 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto* close = closes().front();
       const auto point = close->mapToScene({close->width() / 2, close->height() / 2}).toPoint();
 
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, point);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, point);
       auto release_click = qScopeGuard([&] {
-        QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, point);
+        telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, point);
       });
 
       QVERIFY(client_->notifications()->center().find(focus_id) != nullptr);
       QCOMPARE(client_->notifications()->center().find(focus_id)->phase, telar::gui::features::notifications::NotificationItem::Phase::exiting);
       observation();
       QTRY_VERIFY2_WITH_TIMEOUT(window_->activeFocusItem() == terminalIn(window_->contentItem()), qPrintable(windowObservation(*window_)), runtime_wait_ms);
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, point);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, point);
       release_click.dismiss();
       QTRY_VERIFY_WITH_TIMEOUT(client_->notifications()->center().items().empty(), runtime_wait_ms);
     }
@@ -5936,7 +5848,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY_WITH_TIMEOUT(client_->notifications()->center().items().empty(), runtime_wait_ms);
       QTRY_VERIFY2_WITH_TIMEOUT(window_->activeFocusItem() == terminalIn(window_->contentItem()), qPrintable(windowObservation(*window_)), runtime_wait_ms);
       sendTextKeys(QLatin1StringView{"printf 'NOTICE_FOCUS_RESTORED\\n'"});
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       const auto restored_output = [this] {
         const auto rows = screenText(firstPane()->screen, ScreenTextLayout::logical).split(QLatin1Char('\n'));
 
@@ -6029,7 +5941,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const QSignalSpy configuration_events{client_.get(), &ApplicationController::configurationChanged};
       const QSignalSpy focus_events{window_, &QQuickWindow::activeFocusItemChanged};
 
-      QTest::keyClick(window_, Qt::Key_A, control);
+      telar::qt::test::keyClick(window_, Qt::Key_A, control);
       QVERIFY(client_->status()->prefixPending());
       const auto* mode_bar = window_->findChild<NativeModeLayout*>();
 
@@ -6040,7 +5952,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QTest::qWait(prefix_wait_ms);
       QVERIFY(client_->status()->prefixPending());
-      QTest::keyPress(window_, Qt::Key_S);
+      telar::qt::test::keyPress(window_, Qt::Key_S);
       QVERIFY(!client_->status()->prefixPending());
       settleLua();
       QCOMPARE(client_->status()->error(), QString{});
@@ -6049,19 +5961,19 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QCoreApplication::sendEvent(window_, &repeated);
       QCOMPARE(client_->display()->sidebarVisible(), !visible);
-      QTest::keyRelease(window_, Qt::Key_S);
-      QTest::keyClick(window_, Qt::Key_A, control);
+      telar::qt::test::keyRelease(window_, Qt::Key_S);
+      telar::qt::test::keyClick(window_, Qt::Key_A, control);
       QVERIFY(client_->status()->prefixPending());
-      QTest::keyClick(window_, Qt::Key_S);
+      telar::qt::test::keyClick(window_, Qt::Key_S);
       QVERIFY(!client_->status()->prefixPending());
       settleLua();
       QCOMPARE(client_->display()->sidebarVisible(), visible);
 
-      QTest::keyClick(window_, Qt::Key_A, control);
+      telar::qt::test::keyClick(window_, Qt::Key_A, control);
       QVERIFY(client_->status()->prefixPending());
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QVERIFY(!client_->status()->prefixPending());
-      QTest::keyClick(window_, Qt::Key_A, control);
+      telar::qt::test::keyClick(window_, Qt::Key_A, control);
       QVERIFY(client_->status()->prefixPending());
       client_->commands()->execute(window_actions::Action::palette);
       QVERIFY(!client_->status()->prefixPending());
@@ -6085,18 +5997,18 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
     // The expression bindings of binding_configuration paste text, type keys and consume a key.
     void verifyExpressionBindings(const application::Pane<telar::Memory>& pane) {
-      QTest::keyClick(window_, Qt::Key_P, Qt::AltModifier);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_P, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_VERIFY_WITH_TIMEOUT(screenText(pane.screen).contains(QLatin1StringView("GUI_BINDING_PASTE")), runtime_wait_ms);
       client_->terminals()->input(pane.id, "printf '");
-      QTest::keyClick(window_, Qt::Key_K, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_K, Qt::AltModifier);
       settleLua();
       client_->terminals()->input(pane.id, "\\n'\r");
       QTRY_VERIFY_WITH_TIMEOUT(screenText(pane.screen).contains(QLatin1StringView("\nGUI_BINDING_KEYS ")), runtime_wait_ms);
       QTest::qWait(frame_settle_ms);
       const auto before_consume = screenText(pane.screen);
 
-      QTest::keyClick(window_, Qt::Key_V, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_V, Qt::AltModifier);
       QTest::qWait(frame_settle_ms);
       const auto after_consume = screenText(pane.screen);
 
@@ -6121,8 +6033,8 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       terminal->forceActiveFocus();
       const auto control = platform::usesCommandKey() ? Qt::MetaModifier : Qt::ControlModifier;
 
-      QTest::keyClick(window_, Qt::Key_A, control);
-      QTest::keyPress(window_, Qt::Key_S);
+      telar::qt::test::keyClick(window_, Qt::Key_A, control);
+      telar::qt::test::keyPress(window_, Qt::Key_S);
       writeTestFile(path, "return {api_version=2, client={keybindings={telar.bind_global({'s'}, telar.action.toggle_workspace_list())}}}");
       client_->loadConfiguration(path, {}, {});
       const auto collapsed = client_->display()->workspaceListCollapsed();
@@ -6130,10 +6042,10 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QCoreApplication::sendEvent(window_, &repeated);
       QCOMPARE(client_->display()->workspaceListCollapsed(), collapsed);
-      QTest::keyRelease(window_, Qt::Key_S);
-      QTest::keyClick(window_, Qt::Key_S);
+      telar::qt::test::keyRelease(window_, Qt::Key_S);
+      telar::qt::test::keyClick(window_, Qt::Key_S);
       QCOMPARE(client_->display()->workspaceListCollapsed(), !collapsed);
-      QTest::keyClick(window_, Qt::Key_S);
+      telar::qt::test::keyClick(window_, Qt::Key_S);
       QCOMPARE(client_->display()->workspaceListCollapsed(), collapsed);
       QCOMPARE(client_->status()->error(), QString{});
     }
@@ -6194,7 +6106,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       });
 
       QVERIFY(split != actions.end());
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, (*split)->mapToScene((*split)->boundingRect().center()).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, (*split)->mapToScene((*split)->boundingRect().center()).toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(client_->panes()->rows()->rowCount(), 4, runtime_wait_ms);
       while (client_->panes()->rows()->rowCount() > 1) {
         const auto count = client_->panes()->rows()->rowCount();
@@ -6288,9 +6200,9 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto workbench_origin = client_->display()->geometry().value(QStringLiteral("terminal")).toRectF().topLeft();
 
       QTest::qWait(frame_settle_ms);
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, (workbench_origin + frame_origin + bottom_band.center()).toPoint());
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, (workbench_origin + frame_origin + bottom_band.center()).toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(client_->panes()->rows()->data(first_index, ListModel::record_role).toMap().value(QStringLiteral("focused")).toBool(), runtime_wait_ms);
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, (workbench_origin + frame_origin + bottom_band.center()).toPoint());
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, (workbench_origin + frame_origin + bottom_band.center()).toPoint());
       client_->commands()->execute(window_actions::Action::focus_pane, split_id);
 
       const QTemporaryDir configuration_directory;
@@ -6312,9 +6224,9 @@ return {api_version=2, client={keybindings={
       QCOMPARE(client_->status()->error(), QString{});
       // alt+h runs a Lua callback, whose result reaches the event loop after the Lua thread
       // returns; alt+l waits behind it.
-      QTest::keyClick(window_, Qt::Key_H, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_H, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(client_->panes()->rows()->data(client_->panes()->rows()->index(0, 0), ListModel::record_role).toMap().value(QStringLiteral("focused")).toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_L, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_L, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(client_->panes()->rows()->data(client_->panes()->rows()->index(1, 0), ListModel::record_role).toMap().value(QStringLiteral("focused")).toBool(), runtime_wait_ms);
       QCOMPARE(client_->status()->error(), QString{});
       client_->commands()->execute(window_actions::Action::close_pane, split_id);
@@ -6527,7 +6439,7 @@ return {api_version=2, client={keybindings={
       QVERIFY(search != nullptr);
       QTRY_VERIFY_WITH_TIMEOUT(search->hasActiveFocus(), runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(search->text(), QStringLiteral("?list files"), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       const auto suggestion = [this] {
         return client_->palette()->suggestion();
       };
@@ -6542,7 +6454,7 @@ return {api_version=2, client={keybindings={
       client_->palette()->submitSuggestion(obsolete);
       QCOMPARE(suggestion().value(QStringLiteral("heading")).toString(), QStringLiteral("Start with a task"));
       QTRY_COMPARE_WITH_TIMEOUT(search->text(), QStringLiteral("?new task"), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_VERIFY_WITH_TIMEOUT(suggestion().value(QStringLiteral("failed")).toBool(), runtime_wait_ms);
       QCOMPARE(client_->status()->error(), QString{});
     }
@@ -6566,13 +6478,13 @@ return {api_version=2, client={keybindings={
       constexpr int cursor = 3;
 
       search->select(anchor, cursor);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_COMPARE_WITH_TIMEOUT(client_->palette()->state().value(QStringLiteral("editorText")).toString(), QStringLiteral("?"), runtime_wait_ms);
       QVERIFY(client_->palette()->suggestion().value(QStringLiteral("hasParent")).toBool());
       QVERIFY(search != nullptr);
       QCOMPARE(window_->findChild<NativeFormField*>(QStringLiteral("commandSearch")), search.data());
       client_->palette()->search(QStringLiteral("?child task"));
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_COMPARE_WITH_TIMEOUT(client_->palette()->state().value(QStringLiteral("editorText")).toString(), query, runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(search->text(), query, runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(search->cursorPosition(), cursor, runtime_wait_ms);
@@ -6599,8 +6511,8 @@ return {api_version=2, client={keybindings={
       client_->commands()->execute(window_actions::Action::select_tab, QString::number(original_tab));
       QTRY_VERIFY_WITH_TIMEOUT(terminalReady() && firstPane()->id == original_pane, runtime_wait_ms);
       terminalIn(window_->contentItem())->forceActiveFocus();
-      QTest::keyClick(window_, Qt::Key_B, NativeKeyAdapter::control_modifier);
-      QTest::keyClick(window_, Qt::Key_G);
+      telar::qt::test::keyClick(window_, Qt::Key_B, NativeKeyAdapter::control_modifier);
+      telar::qt::test::keyClick(window_, Qt::Key_G);
       QTRY_COMPARE_WITH_TIMEOUT(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::palette, runtime_wait_ms);
       client_->palette()->search(QStringLiteral("@PLT_DST"));
       QTRY_COMPARE_WITH_TIMEOUT(client_->palette()->state().value(QStringLiteral("count")).toInt(), 1, runtime_wait_ms);
@@ -6609,7 +6521,7 @@ return {api_version=2, client={keybindings={
       QVERIFY(search != nullptr);
       QTRY_VERIFY_WITH_TIMEOUT(search->hasActiveFocus(), runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(search->property("text").toString(), QStringLiteral("@PLT_DST"), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_COMPARE_WITH_TIMEOUT(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::none, runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(terminalReady() && firstPane()->id == destination, runtime_wait_ms);
       QCOMPARE(client_->tabs()->rows()->rowCount(), original_tabs + 1);
@@ -6646,8 +6558,8 @@ return {api_version=2, client={keybindings={
       change_directory(root);
       QTRY_COMPARE_WITH_TIMEOUT(toQString(firstPane()->cwd), root, runtime_wait_ms);
       terminalIn(window_->contentItem())->forceActiveFocus();
-      QTest::keyClick(window_, Qt::Key_B, NativeKeyAdapter::control_modifier);
-      QTest::keyClick(window_, Qt::Key_F);
+      telar::qt::test::keyClick(window_, Qt::Key_B, NativeKeyAdapter::control_modifier);
+      telar::qt::test::keyClick(window_, Qt::Key_F);
       QTRY_COMPARE_WITH_TIMEOUT(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::paths, runtime_wait_ms);
       client_->paths()->search(QStringLiteral("folder/"));
       QTRY_VERIFY_WITH_TIMEOUT(client_->paths()->state().value(QStringLiteral("count")).toInt() >= 1, runtime_wait_ms);
@@ -6673,19 +6585,19 @@ return {api_version=2, client={keybindings={
         QVERIFY(window_->grabWindow().save(shot));
       }
 
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_COMPARE_WITH_TIMEOUT(client_->paths()->state().value(QStringLiteral("root")).toString(), root + QStringLiteral("/folder"), runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(search->property("text").toString(), QString{}, runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(client_->paths()->state().value(QStringLiteral("count")).toInt(), 1, runtime_wait_ms);
       const auto stale = client_->paths()->state().value(QStringLiteral("revision"));
 
-      QTest::keyClick(window_, Qt::Key_Backtab, Qt::ShiftModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_Backtab, Qt::ShiftModifier);
       QTRY_COMPARE_WITH_TIMEOUT(client_->paths()->state().value(QStringLiteral("root")).toString(), root, runtime_wait_ms);
       client_->paths()->activate({{QStringLiteral("revision"), stale}, {QStringLiteral("path"), QStringLiteral("a b'c.txt")}});
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::paths);
       client_->paths()->search(QStringLiteral("a b"));
       QTRY_COMPARE_WITH_TIMEOUT(client_->paths()->state().value(QStringLiteral("count")).toInt(), 1, runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_COMPARE_WITH_TIMEOUT(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::none, runtime_wait_ms);
       QTRY_VERIFY2_WITH_TIMEOUT(screenText(firstPane()->screen, ScreenTextLayout::logical).contains(QStringLiteral("'folder/a b'\\''c.txt'")), qPrintable(screenText(firstPane()->screen, ScreenTextLayout::logical)), runtime_wait_ms);
       QCOMPARE(toQString(firstPane()->cwd), root);
@@ -6853,7 +6765,7 @@ return {api_version=2, client={keybindings={
       const auto* layout = window_->findChild<QQuickItem*>(QStringLiteral("tabStripLayout"));
 
       QVERIFY(layout != nullptr && layout->property("dropMarker").toRectF().width() > 0);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       QCOMPARE(layout->property("dropMarker").toRectF(), QRectF{});
       sendMouse(*window_, QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, ending);
@@ -7108,9 +7020,9 @@ return {api_version=2, client={keybindings={
 
       QVERIFY(search != nullptr);
       QTRY_VERIFY_WITH_TIMEOUT(search->hasActiveFocus(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_R, Qt::KeyboardModifiers{ApplicationController::superModifier()});
+      telar::qt::test::keyClick(window_, Qt::Key_R, Qt::KeyboardModifiers{ApplicationController::superModifier()});
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::palette);
-      QTest::keyClick(window_, Qt::Key_R, Qt::KeyboardModifiers{ApplicationController::controlModifier()});
+      telar::qt::test::keyClick(window_, Qt::Key_R, Qt::KeyboardModifiers{ApplicationController::controlModifier()});
       QTRY_COMPARE_WITH_TIMEOUT(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::machine, runtime_wait_ms);
       search = window_->findChild<NativeFormField*>(QStringLiteral("commandSearch"));
       QVERIFY(search != nullptr);
@@ -7121,7 +7033,7 @@ return {api_version=2, client={keybindings={
 
       commit.setCommitString(QStringLiteral("Renamed"));
       QCoreApplication::sendEvent(search, &commit);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_VERIFY_WITH_TIMEOUT((client_->dialogs()->kind() == telar::gui::qt::ApplicationController::Dialog::none), runtime_wait_ms);
       client_->commands()->execute(window_actions::Action::machine_picker);
       client_->palette()->search(QStringLiteral(":Renamed"));
@@ -7129,7 +7041,7 @@ return {api_version=2, client={keybindings={
       search = window_->findChild<NativeFormField*>(QStringLiteral("commandSearch"));
       QVERIFY(search != nullptr);
       QTRY_VERIFY_WITH_TIMEOUT(search->hasActiveFocus(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_D, Qt::KeyboardModifiers{ApplicationController::controlModifier()});
+      telar::qt::test::keyClick(window_, Qt::Key_D, Qt::KeyboardModifiers{ApplicationController::controlModifier()});
       QTRY_COMPARE_WITH_TIMEOUT(client_->palette()->state().value(QStringLiteral("count")).toInt(), 1, runtime_wait_ms);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::palette);
     }
@@ -7263,7 +7175,7 @@ return {api_version=2, client={keybindings={
       QTRY_VERIFY_WITH_TIMEOUT(!search->property("layout").toMap().value(QStringLiteral("composing")).toBool(), runtime_wait_ms);
       QCOMPARE(client_->machineWizard()->state().value(QStringLiteral("address")).toString(), QStringLiteral("telar://box.example:8352"));
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::machine_wizard);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(client_->dialogs()->kind() == telar::gui::qt::ApplicationController::Dialog::none, runtime_wait_ms);
     }
 
@@ -7277,7 +7189,7 @@ return {api_version=2, client={keybindings={
 
       QCoreApplication::sendEvent(search, &preedit);
       QTRY_VERIFY_WITH_TIMEOUT(search->property("layout").toMap().value(QStringLiteral("composing")).toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::palette);
       QTRY_VERIFY_WITH_TIMEOUT(!search->property("layout").toMap().value(QStringLiteral("composing")).toBool(), runtime_wait_ms);
       const auto maximum = client_->palette()->state().value(QStringLiteral("maximumQueryBytes")).toInt();
@@ -7301,7 +7213,7 @@ return {api_version=2, client={keybindings={
 
       client_->notifications()->dismiss(client_->notifications()->identity(identity));
       QTRY_VERIFY_WITH_TIMEOUT(client_->notifications()->center().find(identity) == nullptr, runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::none);
       QCOMPARE(client_->status()->error(), QString{});
     }
@@ -7400,10 +7312,10 @@ return {api_version=2, client={keybindings={
       test::FramePacing::presentSwapped(*client_);
       const auto position = older->mapToScene(QPointF{older->width() / 2, older->height() / 2}).toPoint();
 
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, position);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, position);
       QTRY_COMPARE(client_->history()->state().value(QStringLiteral("selection")).toInt(), 1);
       QVERIFY(client_->history()->state().value(QStringLiteral("canSubmit")).toBool());
-      QTest::mouseDClick(window_, Qt::LeftButton, Qt::NoModifier, position);
+      telar::qt::test::mouseDClick(window_, Qt::LeftButton, Qt::NoModifier, position);
       QTest::qWait(frame_settle_ms);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::history);
       QCOMPARE(client_->history()->state().value(QStringLiteral("selection")).toInt(), 1);
@@ -7431,7 +7343,7 @@ return {api_version=2, client={keybindings={
       const auto copy_position = test::HistoryPresentation::actionCenter(*client_, application::history::HistoryCardAction::copy);
 
       QVERIFY(copy_position.hasValue());
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, copy_position->toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, copy_position->toPoint());
       QCOMPARE(clipboard->text(), QStringLiteral("echo GUI_HISTORY_POINTER_FIRST"));
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::history);
     }
@@ -7463,13 +7375,13 @@ return {api_version=2, client={keybindings={
       HeldCardPress press{.position = previous->mapToScene(QPointF{previous->width() / 2, previous->height() / 2}).toPoint(), .held = true};
       const auto release = qScopeGuard([&] {
         if (press.held) {
-          QTest::mouseRelease(window_, press.button, Qt::NoModifier, press.position);
+          telar::qt::test::mouseRelease(window_, press.button, Qt::NoModifier, press.position);
         }
       });
 
       const test::HistoryCardWaitTrace trace{*window_};
 
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, press.position);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, press.position);
       client_->history()->select(1);
       QTRY_COMPARE(client_->history()->state().value(QStringLiteral("selection")).toInt(), 1);
       QTRY_VERIFY_WITH_TIMEOUT(previous.isNull(), runtime_wait_ms);
@@ -7479,19 +7391,19 @@ return {api_version=2, client={keybindings={
       const auto* current = selectedHistoryCopy();
 
       press.position = current->mapToScene(QPointF{current->width() / 2, current->height() / 2}).toPoint();
-      QTest::mouseMove(window_, press.position);
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, press.position);
+      telar::qt::test::mouseMove(window_, press.position);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, press.position);
       press.held = false;
       // The zero-open frame retires card targets and consumes this old release.
       QCOMPARE(clipboard->text(), sentinel);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, press.position);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, press.position);
       QCOMPARE(clipboard->text(), QStringLiteral("echo GUI_HISTORY_RETAINED_ONE"));
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::history);
       previous = selectedHistoryCopy();
       clipboard->setText(sentinel);
       press.position = previous->mapToScene(QPointF{previous->width() / 2, previous->height() / 2}).toPoint();
       press.held = true;
-      QTest::mousePress(window_, press.button, Qt::NoModifier, press.position);
+      telar::qt::test::mousePress(window_, press.button, Qt::NoModifier, press.position);
       client_->commands()->execute(window_actions::Action::cancel);
       client_->commands()->execute(window_actions::Action::history);
       client_->history()->search(QStringLiteral("GUI_HISTORY_RETAINED"));
@@ -7501,8 +7413,8 @@ return {api_version=2, client={keybindings={
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       current = selectedHistoryCopy();
       press.position = current->mapToScene(QPointF{current->width() / 2, current->height() / 2}).toPoint();
-      QTest::mouseMove(window_, press.position);
-      QTest::mouseRelease(window_, press.button, Qt::NoModifier, press.position);
+      telar::qt::test::mouseMove(window_, press.position);
+      telar::qt::test::mouseRelease(window_, press.button, Qt::NoModifier, press.position);
       press.held = false;
       QCOMPARE(clipboard->text(), sentinel);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::history);
@@ -7526,7 +7438,7 @@ return {api_version=2, client={keybindings={
       press.position = previous->mapToScene(QPointF{previous->width() / 2, previous->height() / 2}).toPoint();
       press.button = button;
       press.held = true;
-      QTest::mousePress(window_, press.button, Qt::NoModifier, press.position);
+      telar::qt::test::mousePress(window_, press.button, Qt::NoModifier, press.position);
       const auto next = 1 - client_->history()->state().value(QStringLiteral("selection")).toInt();
 
       client_->history()->select(next);
@@ -7537,8 +7449,8 @@ return {api_version=2, client={keybindings={
       const auto* current = selectedHistoryCopy();
 
       press.position = current->mapToScene(QPointF{current->width() / 2, current->height() / 2}).toPoint();
-      QTest::mouseMove(window_, press.position);
-      QTest::mouseRelease(window_, press.button, Qt::NoModifier, press.position);
+      telar::qt::test::mouseMove(window_, press.position);
+      telar::qt::test::mouseRelease(window_, press.button, Qt::NoModifier, press.position);
       press.held = false;
       QCOMPARE(QGuiApplication::clipboard()->text(), sentinel);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::history);
@@ -7552,7 +7464,7 @@ return {api_version=2, client={keybindings={
       press.button = Qt::LeftButton;
       press.position = previous->mapToScene(QPointF{previous->width() / 2, previous->height() / 2}).toPoint();
       press.held = true;
-      QTest::mousePress(window_, press.button, Qt::NoModifier, press.position);
+      telar::qt::test::mousePress(window_, press.button, Qt::NoModifier, press.position);
       test::hideWindow(*window_);
       QTRY_VERIFY_WITH_TIMEOUT(!window_->isActive(), runtime_wait_ms);
       window_->show();
@@ -7565,7 +7477,7 @@ return {api_version=2, client={keybindings={
       }
 
       press.position = current->mapToScene(QPointF{current->width() / 2, current->height() / 2}).toPoint();
-      QTest::mouseRelease(window_, press.button, Qt::NoModifier, press.position);
+      telar::qt::test::mouseRelease(window_, press.button, Qt::NoModifier, press.position);
       press.held = false;
       QCOMPARE(QGuiApplication::clipboard()->text(), sentinel);
     }
@@ -7652,11 +7564,11 @@ return {api_version=2, client={keybindings={
       bool held = true;
       const auto release = qScopeGuard([&] {
         if (held) {
-          QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, position);
+          telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, position);
         }
       });
 
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, position);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, position);
       client_->history()->search(QStringLiteral("GUI_REUSE_PRESS_B_"));
       QTRY_VERIFY_WITH_TIMEOUT(!client_->history()->loading() && client_->history()->rows()->rowCount() == 2, runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(selected_copy() != nullptr, runtime_wait_ms);
@@ -7664,11 +7576,11 @@ return {api_version=2, client={keybindings={
       QVERIFY(!retained.isNull());
       copy = selected_copy();
       position = copy->mapToScene(QPointF{copy->width() / 2, copy->height() / 2}).toPoint();
-      QTest::mouseMove(window_, position);
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, position);
+      telar::qt::test::mouseMove(window_, position);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, position);
       held = false;
       QCOMPARE(clipboard->text(), sentinel);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, position);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, position);
       QCOMPARE(clipboard->text(), QStringLiteral("echo GUI_REUSE_PRESS_B_SECOND"));
 
       clipboard->setText(sentinel);
@@ -7723,11 +7635,11 @@ return {api_version=2, client={keybindings={
         bool held = true;
         const auto release = qScopeGuard([&] {
           if (held) {
-            QTest::mouseRelease(window_, button, Qt::NoModifier, position);
+            telar::qt::test::mouseRelease(window_, button, Qt::NoModifier, position);
           }
         });
 
-        QTest::mousePress(window_, button, Qt::NoModifier, position);
+        telar::qt::test::mousePress(window_, button, Qt::NoModifier, position);
         const auto next = 1 - client_->history()->state().value(QStringLiteral("selection")).toInt();
         const auto started = system::AwakeClock::nowNanoseconds();
 
@@ -7749,8 +7661,8 @@ return {api_version=2, client={keybindings={
 
         QVERIFY(current != nullptr);
         position = current->mapToScene(QPointF{current->width() / 2, current->height() / 2}).toPoint();
-        QTest::mouseMove(window_, position);
-        QTest::mouseRelease(window_, button, Qt::NoModifier, position);
+        telar::qt::test::mouseMove(window_, position);
+        telar::qt::test::mouseRelease(window_, button, Qt::NoModifier, position);
         held = false;
         QCOMPARE(clipboard->text(), sentinel);
         QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::history);
@@ -7783,7 +7695,7 @@ return {api_version=2, client={keybindings={
 
         const auto* hint = *found;
 
-        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, hint->mapToScene(QPointF{hint->width() / 2, hint->height() / 2}).toPoint());
+        telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, hint->mapToScene(QPointF{hint->width() / 2, hint->height() / 2}).toPoint());
 
         return true;
       };
@@ -8135,7 +8047,7 @@ return {api_version=2, client={keybindings={
       QPoint position;
       const auto release = qScopeGuard([&] {
         if (held) {
-          QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, position);
+          telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, position);
         }
       });
 
@@ -8144,7 +8056,7 @@ return {api_version=2, client={keybindings={
         pressed = historyFooterHint(*window_, action);
         QVERIFY(pressed != nullptr);
         position = pressed->mapToScene(QPointF{pressed->width() / 2, pressed->height() / 2}).toPoint();
-        QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, position);
+        telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, position);
         held = true;
       } else {
         presentWhileHidden();
@@ -8169,7 +8081,7 @@ return {api_version=2, client={keybindings={
         QVERIFY(pressed != nullptr);
         QCOMPARE(updated, pressed.data());
         position = updated->mapToScene(QPointF{updated->width() / 2, updated->height() / 2}).toPoint();
-        QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, position);
+        telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, position);
         held = false;
       } else {
         QVERIFY(QMetaObject::invokeMethod(footer, "actionTriggered", Q_ARG(QString, action), Q_ARG(QString, revision)));
@@ -8525,10 +8437,10 @@ return {api_version=2, client={keybindings={
       }
 
       search->forceActiveFocus();
-      QTest::keyClick(window_, Qt::Key_Tab, Qt::ShiftModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab, Qt::ShiftModifier);
       QTRY_COMPARE_WITH_TIMEOUT(client_->history()->state().value(QStringLiteral("author")).toString(), QStringLiteral("agent"), runtime_wait_ms);
       QCOMPARE(client_->history()->state().value(QStringLiteral("scope")).toString(), QStringLiteral("global"));
-      QTest::keyClick(window_, Qt::Key_Backtab, Qt::ShiftModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_Backtab, Qt::ShiftModifier);
       QTRY_COMPARE_WITH_TIMEOUT(client_->history()->state().value(QStringLiteral("author")).toString(), QStringLiteral("all"), runtime_wait_ms);
       QCOMPARE(client_->history()->state().value(QStringLiteral("scope")).toString(), QStringLiteral("global"));
       QVERIFY(search->hasActiveFocus());
@@ -8558,7 +8470,7 @@ return {api_version=2, client={keybindings={
       QCOMPARE(title->property("text").toString(), QStringLiteral("No matches in workspace ") + client_->workspaces()->context().value(QStringLiteral("name")).toString());
       QVERIFY(waitForHistoryPresentation());
       QVERIFY(button->isVisible());
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, button->mapToScene({button->width() / 2, button->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, button->mapToScene({button->width() / 2, button->height() / 2}).toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(!client_->history()->loading() && client_->history()->state().value(QStringLiteral("effectiveScope")).toString() == QStringLiteral("global"), runtime_wait_ms);
       QCOMPARE(client_->history()->state().value(QStringLiteral("editorText")).toString(), query);
       QVERIFY(search->hasActiveFocus());
@@ -10137,7 +10049,7 @@ return {api_version=2, client={keybindings={
       const auto visible = client_->display()->sidebarVisible();
       const auto control = platform::usesCommandKey() ? Qt::MetaModifier : Qt::ControlModifier;
 
-      QTest::keyClick(window_, Qt::Key_A, control);
+      telar::qt::test::keyClick(window_, Qt::Key_A, control);
       telar::gui::test::AppearanceFixture::set(Qt::ColorScheme::Light);
       const QColor light_text{1, 2, 3};
 
@@ -10147,7 +10059,7 @@ return {api_version=2, client={keybindings={
       QCOMPARE(client_->colors().value(QStringLiteral("panelBackground")).value<QColor>(), QColor{Qt::transparent});
       QCOMPARE(client_->colors().value(QStringLiteral("panel_bg")).value<QColor>(), QColor::fromRgb(panel_rgb));
       QCOMPARE(client_->display()->sidebarWidth(), before_width);
-      QTest::keyClick(window_, Qt::Key_S);
+      telar::qt::test::keyClick(window_, Qt::Key_S);
       QCOMPARE(client_->display()->sidebarVisible(), !visible);
       telar::gui::test::AppearanceFixture::set(Qt::ColorScheme::Dark);
       QCOMPARE(client_->display()->sidebarVisible(), !visible);
@@ -10296,7 +10208,7 @@ return {api_version=2, client={keybindings={
 
       // The selectors live in the pane's header, above its content.
       QVERIFY(hidden->mapToScene({0, hidden->height()}).y() <= terminal->mapToScene({0, 0}).y());
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, hidden->mapToScene({hidden->width() / 2, hidden->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, hidden->mapToScene({hidden->width() / 2, hidden->height() / 2}).toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(firstPane()->id, source_id, runtime_wait_ms);
       QCOMPARE(client_->panes()->rows()->rowCount(), 1);
       QTRY_VERIFY_WITH_TIMEOUT(terminalReady() && entries().size() == 2, runtime_wait_ms);
@@ -10313,7 +10225,7 @@ return {api_version=2, client={keybindings={
       QTRY_VERIFY_WITH_TIMEOUT(leave() != nullptr, runtime_wait_ms);
       const auto* button = leave();
 
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, button->mapToScene({button->width() / 2, button->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, button->mapToScene({button->width() / 2, button->height() / 2}).toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(client_->panes()->rows()->rowCount(), 2, runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(entries().isEmpty(), runtime_wait_ms);
       QCOMPARE(client_->status()->error(), QString{});
@@ -10496,9 +10408,9 @@ return {api_version=2, client={keybindings={
         QVERIFY(!terminal->inputMethodQuery(Qt::ImEnabled).toBool());
         const QPointer guarded{terminal};
 
-        QTest::keyPress(window_, command.key, Qt::AltModifier);
+        telar::qt::test::keyPress(window_, command.key, Qt::AltModifier);
         QVERIFY(guarded.isNull() || guarded->inputMethodQuery(Qt::ImEnabled).toBool());
-        QTest::keyRelease(window_, command.key, Qt::AltModifier);
+        telar::qt::test::keyRelease(window_, command.key, Qt::AltModifier);
         QTRY_COMPARE_WITH_TIMEOUT(client_->tabs()->rows()->rowCount(), count + 1, runtime_wait_ms);
         QTRY_VERIFY_WITH_TIMEOUT(terminalReady() && firstPane()->id != source_id, runtime_wait_ms);
         const auto expected = QStringLiteral("GUI_COMMAND_%1:%2:%3").arg(QString::fromUtf8(command.marker), source_directory, QString::fromUtf8(command.argument));
@@ -10656,12 +10568,12 @@ return {api_version=2, client={keybindings={
       QVERIFY(!client_->display()->sidebarVisible());
       QCOMPARE(client_->tabs()->rows()->rowCount(), tabs);
 
-      QTest::keyClick(window_, Qt::Key_S, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_S, Qt::AltModifier);
       QTRY_VERIFY2_WITH_TIMEOUT(client_->display()->sidebarVisible(), qPrintable(client_->status()->error()), runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(client_->status()->error(), QString{}, runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_C, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_C, Qt::AltModifier);
       QTRY_VERIFY2_WITH_TIMEOUT(!client_->display()->sidebarVisible(), qPrintable(client_->status()->error()), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_S, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_S, Qt::AltModifier);
       QTRY_VERIFY2_WITH_TIMEOUT(client_->display()->sidebarVisible(), qPrintable(client_->status()->error()), runtime_wait_ms);
       verifyReloadWhilePluginPoolBusy(peer, denied_request + 1, path, directory.filePath(QStringLiteral("trust.json")));
       QVERIFY(!QTest::currentTestFailed());
@@ -10768,7 +10680,7 @@ return {api_version=2, client={keybindings={
         entrance_samples.append(motion->reveal());
       });
 
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("nodes")).toList().size(), 8, runtime_wait_ms);
       const auto* popup = window_->findChild<QObject*>(QStringLiteral("configuredPanel"));
@@ -10784,7 +10696,7 @@ return {api_version=2, client={keybindings={
       verifyComponentMeters();
       verifyConfiguredPanelText();
       QVERIFY(!QTest::currentTestFailed());
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       const auto left = slot("left");
 
@@ -10792,7 +10704,7 @@ return {api_version=2, client={keybindings={
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       client_->components()->activate(left.value(QStringLiteral("source")).toInt(), 0, left.value(QStringLiteral("generation")).toString(), left.value(QStringLiteral("revision")).toString(), QPointF{});
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       // The panel opens empty; its nodes arrive when the Lua thread renders it.
       QTRY_VERIFY_WITH_TIMEOUT(componentItem(QStringLiteral("button"), QStringLiteral("Dismiss")) != nullptr, runtime_wait_ms);
@@ -10802,7 +10714,7 @@ return {api_version=2, client={keybindings={
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       const auto action_center = dismiss_action->mapToScene(dismiss_action->boundingRect().center()).toPoint();
 
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, action_center);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, action_center);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       client_->commands()->execute(window_actions::Action::history);
       QTRY_COMPARE_WITH_TIMEOUT(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::history, runtime_wait_ms);
@@ -10885,10 +10797,10 @@ return {api_version=2, client={keybindings={
         return item.mapRectToScene(item.boundingRect()).center().toPoint();
       };
 
-      QTest::mouseMove(window_, center(*panel_button));
+      telar::qt::test::mouseMove(window_, center(*panel_button));
       QTRY_VERIFY_WITH_TIMEOUT(panel_tooltip->property("visible").toBool(), runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(window_->cursor().shape(), Qt::PointingHandCursor, runtime_wait_ms);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, center(*panel_button));
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, center(*panel_button));
       QTRY_VERIFY_WITH_TIMEOUT(componentGroup(QStringLiteral("Panel action")) != nullptr, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       QVERIFY(!panel_tooltip->property("visible").toBool());
@@ -10901,31 +10813,31 @@ return {api_version=2, client={keybindings={
       const auto* own_tooltip = componentTooltip(*panel_action);
 
       QVERIFY(own_tooltip != nullptr);
-      QTest::mouseMove(window_, center(*panel_action));
+      telar::qt::test::mouseMove(window_, center(*panel_action));
       QTRY_VERIFY_WITH_TIMEOUT(own_tooltip->property("visible").toBool(), runtime_wait_ms);
 
       const auto* plain_text = componentItem(QStringLiteral("text"), QStringLiteral("Plain text"));
 
       QVERIFY(plain_text != nullptr);
-      QTest::mouseMove(window_, center(*plain_text));
+      telar::qt::test::mouseMove(window_, center(*plain_text));
       QTRY_COMPARE_WITH_TIMEOUT(window_->cursor().shape(), Qt::ArrowCursor, runtime_wait_ms);
 
-      QTest::mouseMove(window_, center(*panel_button));
+      telar::qt::test::mouseMove(window_, center(*panel_button));
       QTRY_VERIFY_WITH_TIMEOUT(!own_tooltip->property("visible").toBool(), runtime_wait_ms);
       QVERIFY(!panel_tooltip->property("visible").toBool());
 
       client_->components()->closePanel();
       QTRY_VERIFY_WITH_TIMEOUT(panel_tooltip->property("visible").toBool(), runtime_wait_ms);
 
-      QTest::mouseMove(window_, center(*pick_button));
+      telar::qt::test::mouseMove(window_, center(*pick_button));
       QTRY_VERIFY_WITH_TIMEOUT(pick_tooltip->property("visible").toBool(), runtime_wait_ms);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, center(*pick_button));
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, center(*pick_button));
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->pick().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(!pick_tooltip->property("visible").toBool(), runtime_wait_ms);
 
       QTRY_VERIFY_WITH_TIMEOUT(configuredPickRowArea() != nullptr, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
-      QTest::mouseMove(window_, center(*configuredPickRowArea()));
+      telar::qt::test::mouseMove(window_, center(*configuredPickRowArea()));
       QTRY_COMPARE_WITH_TIMEOUT(window_->cursor().shape(), Qt::PointingHandCursor, runtime_wait_ms);
     }
 
@@ -10976,7 +10888,7 @@ return {api_version=2, client={keybindings={
       writeTestFile(path, configuration);
       client_->loadConfiguration(path, {}, {});
       QVERIFY2(client_->status()->error().isEmpty(), qPrintable(client_->status()->error()));
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("error")).toString().isEmpty() || componentItem(QStringLiteral("button"), QStringLiteral("Toggle sidebar")) != nullptr, runtime_wait_ms);
       QCOMPARE(client_->components()->panel().value(QStringLiteral("error")).toString(), QString{});
@@ -10987,15 +10899,15 @@ return {api_version=2, client={keybindings={
       QVERIFY(close != nullptr);
       close->forceActiveFocus(Qt::TabFocusReason);
       QTRY_VERIFY_WITH_TIMEOUT(close->hasActiveFocus(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_VERIFY_WITH_TIMEOUT(componentButtonFocused(QStringLiteral("Toggle sidebar")), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Space, Qt::ShiftModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_Space, Qt::ShiftModifier);
       QCOMPARE(client_->display()->sidebarVisible(), sidebar);
       auto* action = window_->activeFocusItem();
 
       QVERIFY(action != nullptr && action->property("interactive").isValid());
       QVERIFY(action->setProperty("interactive", false));
-      QTest::keyClick(window_, Qt::Key_Space);
+      telar::qt::test::keyClick(window_, Qt::Key_Space);
       QCOMPARE(client_->display()->sidebarVisible(), sidebar);
       QVERIFY(action->setProperty("interactive", true));
       const auto screenshot = qEnvironmentVariable("TELAR_GUI_TEST_PANEL_KEYBOARD_SCREENSHOT");
@@ -11004,26 +10916,26 @@ return {api_version=2, client={keybindings={
         QVERIFY(window_->grabWindow().save(screenshot, "PNG"));
       }
 
-      QTest::keyPress(window_, Qt::Key_Space);
+      telar::qt::test::keyPress(window_, Qt::Key_Space);
       QTRY_COMPARE_WITH_TIMEOUT(client_->display()->sidebarVisible(), !sidebar, runtime_wait_ms);
       QKeyEvent repeated{QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "), true};
 
       QCoreApplication::sendEvent(window_, &repeated);
       QCOMPARE(client_->display()->sidebarVisible(), !sidebar);
-      QTest::keyRelease(window_, Qt::Key_Space);
+      telar::qt::test::keyRelease(window_, Qt::Key_Space);
       QCOMPARE(client_->display()->sidebarVisible(), !sidebar);
       QVERIFY(client_->components()->panel().value(QStringLiteral("open")).toBool());
-      QTest::keyClick(window_, Qt::Key_Tab, Qt::ShiftModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab, Qt::ShiftModifier);
       QTRY_VERIFY_WITH_TIMEOUT(close->hasActiveFocus(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_VERIFY_WITH_TIMEOUT(componentButtonFocused(QStringLiteral("Toggle sidebar")), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Backtab);
+      telar::qt::test::keyClick(window_, Qt::Key_Backtab);
       QTRY_VERIFY_WITH_TIMEOUT(close->hasActiveFocus(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_VERIFY_WITH_TIMEOUT(componentButtonFocused(QStringLiteral("Toggle sidebar")), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_VERIFY_WITH_TIMEOUT(componentButtonFocused(QStringLiteral("Close with keyboard")), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       verifyConfiguredPickReturnsKeyboardFocus();
       QCOMPARE(client_->status()->error(), QString{});
@@ -11062,7 +10974,7 @@ return {api_version=2, client={keybindings={
     )");
       client_->loadConfiguration(path, {}, {});
       QVERIFY2(client_->status()->error().isEmpty(), qPrintable(client_->status()->error()));
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       verifyAccessibleComponentName(features::components::Kind::button, QStringLiteral("Named button"), "Named button");
       QVERIFY(!QTest::currentTestFailed());
       verifyAccessibleComponentName(features::components::Kind::group, QStringLiteral("Named group 1"), "Named group 1 Ready");
@@ -11175,7 +11087,7 @@ return {api_version=2, client={keybindings={
     )");
       client_->loadConfiguration(path, {}, {}, directory.filePath(QStringLiteral("trust.json")));
       QVERIFY2(client_->status()->error().isEmpty(), qPrintable(client_->status()->error()));
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(componentActionItem(features::components::Kind::button, QStringLiteral("Validated plugin")) != nullptr, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       const auto retained = test::ComponentActions::retain(*client_);
@@ -11186,7 +11098,7 @@ return {api_version=2, client={keybindings={
       const auto& saved = retained.get();
       const auto revision = client_->components()->panel().value(QStringLiteral("revision")).toString();
 
-      QTest::keyClick(window_, Qt::Key_M, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_M, Qt::AltModifier);
       QCOMPARE(client_->components()->panel().value(QStringLiteral("revision")).toString(), revision);
       const auto current = test::ComponentActions::retain(*client_);
       if (!current) {
@@ -11283,7 +11195,7 @@ return {api_version=2, client={keybindings={
     )");
       client_->loadConfiguration(path, {}, {});
       QVERIFY2(client_->status()->error().isEmpty(), qPrintable(client_->status()->error()));
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(componentActionItem(features::components::Kind::button, QStringLiteral("Single resolution")) != nullptr, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       const auto validated = test::ComponentActions::retain(*client_);
@@ -11294,7 +11206,7 @@ return {api_version=2, client={keybindings={
       const auto& validated_definition = validated.get();
       const auto revision = client_->components()->panel().value(QStringLiteral("revision")).toString();
 
-      QTest::keyClick(window_, Qt::Key_M, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_M, Qt::AltModifier);
       QCOMPARE(client_->components()->panel().value(QStringLiteral("revision")).toString(), revision);
       QCOMPARE(client_->status()->error(), QString{});
       const auto current = test::ComponentActions::retain(*client_);
@@ -11349,7 +11261,7 @@ return {api_version=2, client={keybindings={
         writeTestFile(path, config.constData());
         client_->loadConfiguration(path, {}, {});
         QVERIFY2(client_->status()->error().isEmpty(), qPrintable(client_->status()->error()));
-        QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+        telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
         QTRY_VERIFY_WITH_TIMEOUT(componentActionItem(kind, QStringLiteral("Stable target 1")) != nullptr, runtime_wait_ms);
         QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
         const QPointer<QQuickItem> before{componentActionItem(kind, QStringLiteral("Stable target 1"))};
@@ -11366,7 +11278,7 @@ return {api_version=2, client={keybindings={
 
         QCOMPARE(after.data(), before.data());
         QTRY_VERIFY_WITH_TIMEOUT(after->hasActiveFocus(), runtime_wait_ms);
-        QTest::keyClick(window_, Qt::Key_Space);
+        telar::qt::test::keyClick(window_, Qt::Key_Space);
         QTRY_COMPARE_WITH_TIMEOUT(client_->display()->sidebarVisible(), !sidebar, runtime_wait_ms);
         client_->commands()->execute(window_actions::Action::toggle_sidebar);
         QCOMPARE(client_->display()->sidebarVisible(), sidebar);
@@ -11421,7 +11333,7 @@ return {api_version=2, client={keybindings={
       QTRY_VERIFY_WITH_TIMEOUT(componentGroup(updated) != nullptr, runtime_wait_ms);
       QCOMPARE(componentGroup(updated), before.data());
       QTRY_VERIFY_WITH_TIMEOUT(before->hasActiveFocus(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Space);
+      telar::qt::test::keyClick(window_, Qt::Key_Space);
       QTRY_COMPARE_WITH_TIMEOUT(client_->display()->sidebarVisible(), !sidebar, runtime_wait_ms);
     }
 
@@ -11465,7 +11377,7 @@ return {api_version=2, client={keybindings={
         writeTestFile(path, configuration.constData());
         client_->loadConfiguration(path, {}, {});
         QVERIFY2(client_->status()->error().isEmpty(), qPrintable(client_->status()->error()));
-        QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+        telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
         QTRY_VERIFY_WITH_TIMEOUT(componentActionItem(kind, QStringLiteral("Stable target")) != nullptr, runtime_wait_ms);
         QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
         verifyConfiguredActionCapture(kind, path, sidebar, collapsed);
@@ -11504,7 +11416,7 @@ return {api_version=2, client={keybindings={
       const QPointer<QQuickItem> second{componentGroup(QStringLiteral("Second keyboard group"))};
 
       QVERIFY(!first.isNull() && !second.isNull());
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, first->mapToScene(first->boundingRect().center()).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, first->mapToScene(first->boundingRect().center()).toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(client_->display()->sidebarVisible(), !sidebar, runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(first->hasActiveFocus(), runtime_wait_ms);
       client_->commands()->execute(window_actions::Action::toggle_sidebar);
@@ -11513,7 +11425,7 @@ return {api_version=2, client={keybindings={
       QVERIFY(!first.isNull() && !second.isNull());
       first->forceActiveFocus(Qt::TabFocusReason);
       QTRY_VERIFY_WITH_TIMEOUT(first->hasActiveFocus(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_VERIFY_WITH_TIMEOUT(second->hasActiveFocus(), runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(second->findChild<QQuickItem*>(QStringLiteral("componentKeyboardFocus")) != nullptr, runtime_wait_ms);
       const auto screenshot = qEnvironmentVariable("TELAR_GUI_TEST_GROUP_KEYBOARD_SCREENSHOT");
@@ -11522,28 +11434,28 @@ return {api_version=2, client={keybindings={
         QVERIFY(window_->grabWindow().save(screenshot, "PNG"));
       }
 
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QCOMPARE(client_->components()->panel().value(QStringLiteral("title")).toString(), QStringLiteral("Group keyboard target"));
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       first->forceActiveFocus(Qt::TabFocusReason);
-      QTest::keyClick(window_, Qt::Key_Space, Qt::ShiftModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_Space, Qt::ShiftModifier);
       QCOMPARE(client_->display()->sidebarVisible(), sidebar);
-      QTest::keyPress(window_, Qt::Key_Space);
+      telar::qt::test::keyPress(window_, Qt::Key_Space);
       QTRY_COMPARE_WITH_TIMEOUT(client_->display()->sidebarVisible(), !sidebar, runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(first->hasActiveFocus(), runtime_wait_ms);
       QKeyEvent repeat{QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "), true};
 
       QCoreApplication::sendEvent(window_, &repeat);
       QCOMPARE(client_->display()->sidebarVisible(), !sidebar);
-      QTest::keyRelease(window_, Qt::Key_Space);
+      telar::qt::test::keyRelease(window_, Qt::Key_Space);
       QCOMPARE(client_->display()->sidebarVisible(), !sidebar);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       const auto* terminal = terminalIn(window_->contentItem());
 
       QVERIFY(terminal != nullptr);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, terminal->mapToScene(terminal->boundingRect().center()).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, terminal->mapToScene(terminal->boundingRect().center()).toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(terminal->hasActiveFocus(), runtime_wait_ms);
       first->forceActiveFocus(Qt::TabFocusReason);
       verifyGroupTabFocusTransitions();
@@ -11552,7 +11464,7 @@ return {api_version=2, client={keybindings={
 
       QVERIFY(escaping != nullptr);
       escaping->forceActiveFocus(Qt::TabFocusReason);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(terminalIn(window_->contentItem()) != nullptr && terminalIn(window_->contentItem())->hasActiveFocus(), runtime_wait_ms);
       auto* retiring = componentGroup(QStringLiteral("First keyboard group"));
 
@@ -11568,7 +11480,7 @@ return {api_version=2, client={keybindings={
       QPointer<QObject> popup;
       const auto cleanup = qScopeGuard([this, &popup] {
         if (popup != nullptr && popup->property("visible").toBool()) {
-          QTest::keyClick(window_, Qt::Key_Escape);
+          telar::qt::test::keyClick(window_, Qt::Key_Escape);
         }
 
         client_->components()->closePanel();
@@ -11609,10 +11521,10 @@ return {api_version=2, client={keybindings={
       popup = expression.evaluate().value<QObject*>();
       QVERIFY2(!expression.hasError(), qPrintable(expression.error().toString()));
       QVERIFY(popup != nullptr);
-      QTest::mouseMove(window_, chip->mapRectToScene(chip->boundingRect()).center().toPoint());
+      telar::qt::test::mouseMove(window_, chip->mapRectToScene(chip->boundingRect()).center().toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(window_->cursor().shape(), Qt::PointingHandCursor, runtime_wait_ms);
       chip->forceActiveFocus(Qt::TabFocusReason);
-      QTest::keyClick(window_, Qt::Key_Space);
+      telar::qt::test::keyClick(window_, Qt::Key_Space);
       QTRY_VERIFY_WITH_TIMEOUT(popup->property("visible").toBool(), runtime_wait_ms);
       const auto caption = QStringLiteral("Hidden keyboard action ").repeated(80);
 
@@ -11621,21 +11533,21 @@ return {api_version=2, client={keybindings={
 
       QVERIFY(close != nullptr);
       close->forceActiveFocus(Qt::TabFocusReason);
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_VERIFY_WITH_TIMEOUT(componentGroup(caption)->hasActiveFocus(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QCOMPARE(client_->components()->panel().value(QStringLiteral("title")).toString(), QStringLiteral("Overflow keyboard target"));
       QTRY_VERIFY_WITH_TIMEOUT(!popup->property("visible").toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       chip->forceActiveFocus(Qt::TabFocusReason);
-      QTest::keyClick(window_, Qt::Key_Space);
+      telar::qt::test::keyClick(window_, Qt::Key_Space);
       QTRY_VERIFY_WITH_TIMEOUT(popup->property("visible").toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(!popup->property("visible").toBool(), runtime_wait_ms);
       chip->forceActiveFocus(Qt::TabFocusReason);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(terminalIn(window_->contentItem()) != nullptr && terminalIn(window_->contentItem())->hasActiveFocus(), runtime_wait_ms);
       QCOMPARE(client_->status()->error(), QString{});
     }
@@ -11788,10 +11700,10 @@ return {api_version=2, client={keybindings={
       QVERIFY(!client_->components()->panel().value(QStringLiteral("open")).toBool());
       client_->components()->activate(source, 0, generation, revision + QStringLiteral("stale"), bounds.center());
       QVERIFY(!client_->components()->panel().value(QStringLiteral("open")).toBool());
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QCOMPARE(client_->components()->panel().value(QStringLiteral("title")).toString(), QStringLiteral("Kept action"));
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
     }
 
@@ -11861,7 +11773,7 @@ return {api_version=2, client={keybindings={
       QPointer<QObject> popup;
       const auto cleanup = qScopeGuard([this, &popup] {
         if (popup && popup->property("visible").toBool()) {
-          QTest::keyClick(window_, Qt::Key_Escape);
+          telar::qt::test::keyClick(window_, Qt::Key_Escape);
         }
 
         client_->components()->closePanel();
@@ -11917,7 +11829,7 @@ return {api_version=2, client={keybindings={
       for (const auto& source : {QStringLiteral("left"), QStringLiteral("right")}) {
         const auto bounds = control->mapRectToScene(control->boundingRect());
 
-        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
+        telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
         QTRY_VERIFY_WITH_TIMEOUT(popup->property("visible").toBool(), runtime_wait_ms);
         const auto caption = (source + QStringLiteral(" hidden λ ")).repeated(80);
 
@@ -11934,11 +11846,11 @@ return {api_version=2, client={keybindings={
         const QRectF viewport{QPointF{}, QSizeF{window_->size()}};
 
         QVERIFY(viewport.contains(action_point));
-        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, action_point.toPoint());
+        telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, action_point.toPoint());
         QTRY_COMPARE_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("title")).toString(), source + QStringLiteral(" action"), runtime_wait_ms);
         QTRY_VERIFY_WITH_TIMEOUT(componentItem(QStringLiteral("text"), source + QStringLiteral(" source")) != nullptr, runtime_wait_ms);
         QTRY_VERIFY_WITH_TIMEOUT(!popup->property("visible").toBool(), runtime_wait_ms);
-        QTest::keyClick(window_, Qt::Key_Escape);
+        telar::qt::test::keyClick(window_, Qt::Key_Escape);
         QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       }
     }
@@ -11986,7 +11898,7 @@ return {api_version=2, client={keybindings={
       QPointer<QObject> popup;
       const auto cleanup = qScopeGuard([this, &popup] {
         if (popup && popup->property("visible").toBool()) {
-          QTest::keyClick(window_, Qt::Key_Escape);
+          telar::qt::test::keyClick(window_, Qt::Key_Escape);
         }
 
         client_->components()->closePanel();
@@ -12029,7 +11941,7 @@ return {api_version=2, client={keybindings={
       QVERIFY(popup != nullptr);
       const auto bounds = control->mapRectToScene(control->boundingRect());
 
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(popup->property("visible").toBool(), runtime_wait_ms);
       const auto caption = QStringLiteral("Hidden action λ ").repeated(80);
 
@@ -12042,7 +11954,7 @@ return {api_version=2, client={keybindings={
       const QRectF viewport{QPointF{}, QSizeF{window_->size()}};
 
       QVERIFY(viewport.contains(action_point));
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, action_point.toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, action_point.toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QCOMPARE(client_->components()->panel().value(QStringLiteral("title")).toString(), QStringLiteral("Hidden action panel"));
       QTRY_VERIFY_WITH_TIMEOUT(componentItem(QStringLiteral("text"), QStringLiteral("Hidden action retained its source")) != nullptr, runtime_wait_ms);
@@ -12053,11 +11965,11 @@ return {api_version=2, client={keybindings={
         QVERIFY(window_->grabWindow().save(screenshot, "PNG"));
       }
 
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(popup->property("visible").toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(!popup->property("visible").toBool(), runtime_wait_ms);
     }
 
@@ -12113,7 +12025,7 @@ return {api_version=2, client={keybindings={
       const auto bounds = indicator->mapRectToScene(indicator->boundingRect());
 
       QVERIFY(slot->mapRectToScene(slot->boundingRect()).contains(bounds));
-      QTest::mouseMove(window_, bounds.center().toPoint());
+      telar::qt::test::mouseMove(window_, bounds.center().toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(visibleWindowText(QStringLiteral("Command failed")), runtime_wait_ms);
       const auto screenshot = qEnvironmentVariable("TELAR_GUI_TEST_FAILED_CACHED_BAR_SCREENSHOT");
       if (!screenshot.isEmpty()) {
@@ -12121,7 +12033,7 @@ return {api_version=2, client={keybindings={
         QVERIFY(window_->grabWindow().save(screenshot, "PNG"));
       }
 
-      QTest::mouseMove(window_, QPoint{window_->width() / 2, window_->height() / 2});
+      telar::qt::test::mouseMove(window_, QPoint{window_->width() / 2, window_->height() / 2});
       QTRY_VERIFY_WITH_TIMEOUT(!visibleWindowText(QStringLiteral("Command failed")), runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
     }
@@ -12177,7 +12089,7 @@ return {api_version=2, client={keybindings={
       const auto bounds = indicator->mapRectToScene(indicator->boundingRect());
 
       QVERIFY(slot->mapRectToScene(slot->boundingRect()).contains(bounds));
-      QTest::mouseMove(window_, bounds.center().toPoint());
+      telar::qt::test::mouseMove(window_, bounds.center().toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(visibleWindowText(right().value(QStringLiteral("error")).toString()), runtime_wait_ms);
       const auto screenshot = qEnvironmentVariable("TELAR_GUI_TEST_COMPONENT_ERROR_SCREENSHOT");
       if (!screenshot.isEmpty()) {
@@ -12185,7 +12097,7 @@ return {api_version=2, client={keybindings={
         QVERIFY(window_->grabWindow().save(screenshot, "PNG"));
       }
 
-      QTest::mouseMove(window_, QPoint{window_->width() / 2, window_->height() / 2});
+      telar::qt::test::mouseMove(window_, QPoint{window_->width() / 2, window_->height() / 2});
       QTRY_VERIFY_WITH_TIMEOUT(!visibleWindowText(right().value(QStringLiteral("error")).toString()), runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
     }
@@ -12223,9 +12135,9 @@ return {api_version=2, client={keybindings={
       writeTestFile(path, configuration.constData());
       client_->loadConfiguration(path, {}, {});
       QCOMPARE(client_->status()->error(), QString{});
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_O, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_O, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->pick().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QTRY_COMPARE_WITH_TIMEOUT(client_->components()->pick().value(QStringLiteral("rows")).toList().size(), 2, runtime_wait_ms);
       auto* query = window_->findChild<QQuickItem*>(QStringLiteral("configuredPickQuery"));
@@ -12242,7 +12154,7 @@ return {api_version=2, client={keybindings={
       }
 
       for (const auto key : {Qt::Key_D, Qt::Key_E, Qt::Key_T, Qt::Key_A, Qt::Key_I, Qt::Key_L, Qt::Key_S}) {
-        QTest::keyClick(window_, key);
+        telar::qt::test::keyClick(window_, key);
       }
 
       QTRY_COMPARE_WITH_TIMEOUT(client_->components()->pick().value(QStringLiteral("rows")).toList().size(), 1, runtime_wait_ms);
@@ -12252,7 +12164,7 @@ return {api_version=2, client={keybindings={
 
       QCoreApplication::sendEvent(query, &preedit);
       QTRY_VERIFY_WITH_TIMEOUT(query->property("layout").toMap().value(QStringLiteral("composing")).toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QVERIFY(client_->components()->pick().value(QStringLiteral("open")).toBool());
       QTRY_VERIFY_WITH_TIMEOUT(!query->property("layout").toMap().value(QStringLiteral("composing")).toBool(), runtime_wait_ms);
       QCOMPARE(query->property("text").toString(), QStringLiteral("details"));
@@ -12268,18 +12180,18 @@ return {api_version=2, client={keybindings={
         QVERIFY(frame.save(screenshot, "PNG"));
       }
 
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->pick().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(readTestFile(marker) == QByteArray::fromHex("c3a120cebb3b24286c69746572616c29"), runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->pick().value(QStringLiteral("selecting")).toBool(), runtime_wait_ms);
       QVERIFY(client_->components()->panel().value(QStringLiteral("open")).toBool());
       QTRY_VERIFY_WITH_TIMEOUT(configuredPanelFocused(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_O, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_O, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->pick().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->pick().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       QVERIFY(client_->components()->panel().value(QStringLiteral("open")).toBool());
-      QTest::keyClick(window_, Qt::Key_O, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_O, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->pick().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       client_->loadConfiguration(path, {}, {});
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->pick().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
@@ -13174,17 +13086,17 @@ return {api_version=2, client={keybindings={
 
       QCoreApplication::sendEvent(search, &preedit);
       QTRY_VERIFY_WITH_TIMEOUT(search->property("layout").toMap().value(QStringLiteral("composing")).toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::history);
       QCOMPARE(client_->history()->state().value(QStringLiteral("inspecting")).toBool(), inspecting);
       QTRY_VERIFY_WITH_TIMEOUT(!search->property("layout").toMap().value(QStringLiteral("composing")).toBool(), runtime_wait_ms);
       QCOMPARE(search->property("text").toString(), query);
       QCOMPARE(search->property("selectedText").toString(), query.first(3));
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       if (inspecting) {
         QCOMPARE(client_->dialogs()->kind(), telar::gui::qt::ApplicationController::Dialog::history);
         QVERIFY(!client_->history()->state().value(QStringLiteral("inspecting")).toBool());
-        QTest::keyClick(window_, Qt::Key_Escape);
+        telar::qt::test::keyClick(window_, Qt::Key_Escape);
       }
 
       QTRY_VERIFY_WITH_TIMEOUT((client_->dialogs()->kind() == telar::gui::qt::ApplicationController::Dialog::none), runtime_wait_ms);
@@ -13205,7 +13117,7 @@ return {api_version=2, client={keybindings={
     // QTest types whole strings only into widgets; a window takes one key at a time.
     void typeText(const QString& text) {
       for (const auto character : text) {
-        QTest::keyClick(window_, character.toLatin1());
+        telar::qt::test::keyClick(window_, character.toLatin1());
       }
     }
 
@@ -13480,7 +13392,7 @@ return {api_version=2, client={keybindings={
       QTRY_VERIFY(!controls().empty());
       const auto* close = controls().front();
 
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, close->mapToScene({close->width() / 2, close->height() / 2}).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, close->mapToScene({close->width() / 2, close->height() / 2}).toPoint());
       QTRY_VERIFY(controls().empty());
     }
 
@@ -13584,7 +13496,7 @@ return {api_version=2, client={keybindings={
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       for (const auto* segment : test::visualItems(*window_->contentItem(), QStringLiteral("workspaceSegment"))) {
         if (segment->property("record").toMap().value(QStringLiteral("name")).toString() == name) {
-          QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, segment->mapRectToScene(segment->boundingRect()).center().toPoint());
+          telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, segment->mapRectToScene(segment->boundingRect()).center().toPoint());
         }
       }
 
@@ -13776,7 +13688,7 @@ return {api_version=2, client={keybindings={
       const auto* tab = tabPill(QString::number(firstPane()->location.tab_id));
 
       QVERIFY(tab != nullptr);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, tab->mapToScene(tab->boundingRect().center()).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, tab->mapToScene(tab->boundingRect().center()).toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(terminalIn(window_->contentItem()) != nullptr && terminalIn(window_->contentItem())->hasActiveFocus(), runtime_wait_ms);
       auto* group = componentGroup(QStringLiteral("First keyboard group"));
 
@@ -13784,9 +13696,9 @@ return {api_version=2, client={keybindings={
       group->forceActiveFocus(Qt::TabFocusReason);
       const auto control = platform::usesCommandKey() ? Qt::MetaModifier : Qt::ControlModifier;
 
-      QTest::keyClick(window_, Qt::Key_B, control);
+      telar::qt::test::keyClick(window_, Qt::Key_B, control);
       QVERIFY(client_->status()->prefixPending());
-      QTest::keyClick(window_, Qt::Key_C);
+      telar::qt::test::keyClick(window_, Qt::Key_C);
       QTRY_COMPARE_WITH_TIMEOUT(client_->tabs()->rows()->rowCount(), tabs + 1, runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(terminalReady() && firstPane()->id != pane, runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(terminalIn(window_->contentItem()) != nullptr && terminalIn(window_->contentItem())->hasActiveFocus(), runtime_wait_ms);
@@ -13832,7 +13744,7 @@ return {api_version=2, client={keybindings={
       const auto* label = labels.front();
 
       QVERIFY(label->isVisible() && label->width() > 0);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, label->mapToScene(label->boundingRect().center()).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, label->mapToScene(label->boundingRect().center()).toPoint());
       QTRY_VERIFY_WITH_TIMEOUT(target != nullptr && target->hasActiveFocus(), runtime_wait_ms);
       client_->commands()->execute(window_actions::Action::close_pane, QString::number(*created));
       QTRY_COMPARE_WITH_TIMEOUT(client_->panes()->rows()->rowCount(), 1, runtime_wait_ms);
@@ -13888,7 +13800,7 @@ return {api_version=2, client={keybindings={
       writeTestFile(path, config.constData());
       client_->loadConfiguration(path, {}, {}, directory.filePath(QStringLiteral("trust.json")));
       QVERIFY2(client_->status()->error().isEmpty(), qPrintable(client_->status()->error()));
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(componentActionItem(kind, QStringLiteral("Stable plugin 1")) != nullptr, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       const QPointer<QQuickItem> before{componentActionItem(kind, QStringLiteral("Stable plugin 1"))};
@@ -13899,12 +13811,12 @@ return {api_version=2, client={keybindings={
       bool pressed = pointer;
       const auto release = qScopeGuard([&] {
         if (pressed) {
-          QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+          telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
         }
       });
 
       if (pointer) {
-        QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
+        telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
       }
 
       const auto revision = client_->components()->panel().value(QStringLiteral("revision")).toString();
@@ -13916,10 +13828,10 @@ return {api_version=2, client={keybindings={
       QCOMPARE(componentActionItem(kind, QStringLiteral("Stable plugin 2")), before.data());
       QVERIFY(before->hasActiveFocus());
       if (pointer) {
-        QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+        telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
         pressed = false;
       } else {
-        QTest::keyClick(window_, Qt::Key_Space);
+        telar::qt::test::keyClick(window_, Qt::Key_Space);
       }
 
       QTRY_VERIFY_WITH_TIMEOUT(test::ComponentActions::pluginIdle(*client_), runtime_wait_ms);
@@ -13931,7 +13843,7 @@ return {api_version=2, client={keybindings={
       const auto sidebar = client_->display()->sidebarVisible();
       const auto collapsed = client_->display()->workspaceListCollapsed();
 
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(componentActionItem(features::components::Kind::button, QStringLiteral("Mutable plugin")) != nullptr, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       auto* button = componentActionItem(features::components::Kind::button, QStringLiteral("Mutable plugin"));
@@ -13941,24 +13853,24 @@ return {api_version=2, client={keybindings={
       bool pressed = pointer;
       const auto release = qScopeGuard([&] {
         if (pressed) {
-          QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+          telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
         }
       });
 
       if (pointer) {
-        QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
+        telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
       }
 
       const auto revision = client_->components()->panel().value(QStringLiteral("revision")).toString();
 
-      QTest::keyClick(window_, Qt::Key_M, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_M, Qt::AltModifier);
       QCOMPARE(client_->components()->panel().value(QStringLiteral("revision")).toString(), revision);
       QCOMPARE(client_->status()->error(), QString{});
       if (pointer) {
-        QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+        telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
         pressed = false;
       } else {
-        QTest::keyClick(window_, Qt::Key_Space);
+        telar::qt::test::keyClick(window_, Qt::Key_Space);
       }
 
       // The button runs the action it was rendered with: the Lua thread resolved it then, so
@@ -13973,7 +13885,7 @@ return {api_version=2, client={keybindings={
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       const auto* fresh = componentActionItem(features::components::Kind::button, QStringLiteral("Mutable plugin"));
 
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, fresh->mapToScene(fresh->boundingRect().center()).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, fresh->mapToScene(fresh->boundingRect().center()).toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(client_->display()->workspaceListCollapsed(), !collapsed, runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(test::ComponentActions::pluginIdle(*client_), runtime_wait_ms);
       QCOMPARE(client_->display()->sidebarVisible(), !sidebar);
@@ -14010,7 +13922,7 @@ return {api_version=2, client={keybindings={
       writeTestFile(path, config.constData());
       client_->loadConfiguration(path, {}, {});
       QVERIFY2(client_->status()->error().isEmpty(), qPrintable(client_->status()->error()));
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(componentActionItem(kind, QStringLiteral("Stable target 1")) != nullptr, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       const QPointer<QQuickItem> before{componentActionItem(kind, QStringLiteral("Stable target 1"))};
@@ -14021,12 +13933,12 @@ return {api_version=2, client={keybindings={
       bool pressed = pointer;
       const auto release = qScopeGuard([&] {
         if (pressed) {
-          QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+          telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
         }
       });
 
       if (pointer) {
-        QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
+        telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
       }
 
       const auto revision = client_->components()->panel().value(QStringLiteral("revision")).toString();
@@ -14038,10 +13950,10 @@ return {api_version=2, client={keybindings={
       QCOMPARE(componentActionItem(kind, QStringLiteral("Stable target 2")), before.data());
       QTRY_VERIFY_WITH_TIMEOUT(before->hasActiveFocus(), runtime_wait_ms);
       if (pointer) {
-        QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+        telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
         pressed = false;
       } else {
-        QTest::keyClick(window_, Qt::Key_Space);
+        telar::qt::test::keyClick(window_, Qt::Key_Space);
       }
 
       if (picker) {
@@ -14055,7 +13967,7 @@ return {api_version=2, client={keybindings={
     }
 
     void verifyDefinitionTargetMutation(bool pointer) {
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(componentActionItem(features::components::Kind::button, QStringLiteral("Mutable target")) != nullptr, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       auto* button = componentActionItem(features::components::Kind::button, QStringLiteral("Mutable target"));
@@ -14065,37 +13977,37 @@ return {api_version=2, client={keybindings={
       bool pressed = pointer;
       const auto release = qScopeGuard([&] {
         if (pressed) {
-          QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+          telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
         }
       });
 
       if (pointer) {
-        QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
+        telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
       }
 
       const auto revision = client_->components()->panel().value(QStringLiteral("revision")).toString();
 
-      QTest::keyClick(window_, Qt::Key_M, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_M, Qt::AltModifier);
       QCOMPARE(client_->components()->panel().value(QStringLiteral("revision")).toString(), revision);
       QCOMPARE(client_->status()->error(), QString{});
       if (pointer) {
-        QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+        telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
         pressed = false;
       } else {
-        QTest::keyClick(window_, Qt::Key_Space);
+        telar::qt::test::keyClick(window_, Qt::Key_Space);
       }
 
       // The rendered button keeps the destination it was resolved with; only a new render
       // picks up the mutated table.
       QTRY_COMPARE_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("title")).toString(), QStringLiteral("First destination"), runtime_wait_ms);
       QCOMPARE(client_->status()->error(), QString{});
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_COMPARE_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("title")).toString(), QStringLiteral("Definition source"), runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(componentActionItem(features::components::Kind::button, QStringLiteral("Mutable target")) != nullptr, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       const auto* fresh = componentActionItem(features::components::Kind::button, QStringLiteral("Mutable target"));
 
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, fresh->mapToScene(fresh->boundingRect().center()).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, fresh->mapToScene(fresh->boundingRect().center()).toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(client_->components()->panel().value(QStringLiteral("title")).toString(), QStringLiteral("Second destination"), runtime_wait_ms);
     }
 
@@ -14105,11 +14017,11 @@ return {api_version=2, client={keybindings={
       QVERIFY(!before.isNull());
       const auto center = before->mapToScene(before->boundingRect().center()).toPoint();
 
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
       bool pressed = true;
       const auto release = qScopeGuard([&] {
         if (pressed) {
-          QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+          telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
         }
       });
 
@@ -14121,7 +14033,7 @@ return {api_version=2, client={keybindings={
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       QCOMPARE(componentActionItem(kind, QStringLiteral("Stable target 3")), before.data());
       QVERIFY(before->mapRectToScene(before->boundingRect()).contains(center));
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
       pressed = false;
       QTRY_COMPARE_WITH_TIMEOUT(client_->display()->sidebarVisible(), !sidebar, runtime_wait_ms);
       client_->commands()->execute(window_actions::Action::toggle_sidebar);
@@ -14134,7 +14046,7 @@ return {api_version=2, client={keybindings={
       bool pressed = false;
       const auto release = qScopeGuard([&] {
         if (pressed) {
-          QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+          telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
         }
       });
 
@@ -14146,54 +14058,54 @@ return {api_version=2, client={keybindings={
         QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       };
 
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
       pressed = true;
       refresh();
       QVERIFY(!QTest::currentTestFailed());
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
       pressed = false;
       QCOMPARE(client_->display()->sidebarVisible(), sidebar);
       QCOMPARE(client_->display()->workspaceListCollapsed(), collapsed);
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, center);
       QTRY_COMPARE_WITH_TIMEOUT(client_->display()->workspaceListCollapsed(), !collapsed, runtime_wait_ms);
       client_->commands()->execute(window_actions::Action::toggle_workspace_list);
       QCOMPARE(client_->display()->workspaceListCollapsed(), collapsed);
 
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
       pressed = true;
       refresh();
       QVERIFY(!QTest::currentTestFailed());
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
       pressed = false;
       QTRY_COMPARE_WITH_TIMEOUT(client_->display()->workspaceListCollapsed(), !collapsed, runtime_wait_ms);
       client_->commands()->execute(window_actions::Action::toggle_workspace_list);
       QCOMPARE(client_->display()->workspaceListCollapsed(), collapsed);
 
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
       pressed = true;
       refresh();
       QVERIFY(!QTest::currentTestFailed());
       refresh();
       QVERIFY(!QTest::currentTestFailed());
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
       pressed = false;
       QCOMPARE(client_->display()->sidebarVisible(), sidebar);
       QCOMPARE(client_->display()->workspaceListCollapsed(), collapsed);
 
-      QTest::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mousePress(window_, Qt::LeftButton, Qt::NoModifier, center);
       pressed = true;
       client_->loadConfiguration(path, {}, {});
       QVERIFY2(client_->status()->error().isEmpty(), qPrintable(client_->status()->error()));
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(componentActionItem(kind, QStringLiteral("Stable target")) != nullptr, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
-      QTest::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseRelease(window_, Qt::LeftButton, Qt::NoModifier, center);
       pressed = false;
       QCOMPARE(client_->display()->sidebarVisible(), sidebar);
       QCOMPARE(client_->display()->workspaceListCollapsed(), collapsed);
       target = componentActionItem(kind, QStringLiteral("Stable target"));
-      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, target->mapToScene(target->boundingRect().center()).toPoint());
+      telar::qt::test::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, target->mapToScene(target->boundingRect().center()).toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(client_->display()->sidebarVisible(), !sidebar, runtime_wait_ms);
       client_->commands()->execute(window_actions::Action::toggle_sidebar);
       QCOMPARE(client_->display()->sidebarVisible(), sidebar);
@@ -14259,22 +14171,22 @@ return {api_version=2, client={keybindings={
       auto* close = componentPanelCloseButton();
 
       QVERIFY(close != nullptr);
-      QTest::keyClick(window_, Qt::Key_U, Qt::AltModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_U, Qt::AltModifier);
       QTRY_VERIFY_WITH_TIMEOUT(componentItem(QStringLiteral("button"), QStringLiteral("Close with keyboard")) != nullptr, runtime_wait_ms);
       close->forceActiveFocus(Qt::TabFocusReason);
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_VERIFY_WITH_TIMEOUT(componentButtonFocused(QStringLiteral("Toggle sidebar")), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_VERIFY_WITH_TIMEOUT(componentButtonFocused(QStringLiteral("Close with keyboard")), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Tab);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab);
       QTRY_VERIFY_WITH_TIMEOUT(componentButtonFocused(QStringLiteral("Choose mode")), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Return);
+      telar::qt::test::keyClick(window_, Qt::Key_Return);
       QTRY_VERIFY_WITH_TIMEOUT(client_->components()->pick().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       const auto* query = window_->findChild<QQuickItem*>(QStringLiteral("configuredPickQuery"));
 
       QVERIFY(query != nullptr);
       QTRY_VERIFY_WITH_TIMEOUT(query->hasActiveFocus(), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Escape);
+      telar::qt::test::keyClick(window_, Qt::Key_Escape);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->pick().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       const auto* pick = window_->findChild<QObject*>(QStringLiteral("configuredPick"));
 
@@ -14283,9 +14195,9 @@ return {api_version=2, client={keybindings={
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       QVERIFY(client_->components()->panel().value(QStringLiteral("open")).toBool());
       QTRY_VERIFY_WITH_TIMEOUT(componentButtonFocused(QStringLiteral("Choose mode")), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Tab, Qt::ShiftModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_Tab, Qt::ShiftModifier);
       QTRY_VERIFY_WITH_TIMEOUT(componentButtonFocused(QStringLiteral("Close with keyboard")), runtime_wait_ms);
-      QTest::keyClick(window_, Qt::Key_Enter, Qt::KeypadModifier);
+      telar::qt::test::keyClick(window_, Qt::Key_Enter, Qt::KeypadModifier);
       QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
     }
 

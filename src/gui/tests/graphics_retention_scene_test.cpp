@@ -3,42 +3,11 @@
 static_assert(true);
 #endif
 
+#include "qtest_macros.hpp"
 #include "platform/window.hpp"
-#include <QColor>
-#include <QDir>
-#include <QGuiApplication>
-#include <QImage>
-#include <QObject>
-#include <QPoint>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QSGNode>
-#include <QSGRendererInterface>
-#include <QSGTransformNode>
-#include <QSizeF>
-#include <QString>
-#include <QTimer>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtenvironmentvariables.h>
-#include <QtCore/qtestsupport_core.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtGui/qtestsupport_gui.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
-#include <memory>
-#include <optional>
-#include <span>
-#include <stdexcept>
-#include <string_view>
-#include <utility>
-#include <vector>
 
 import telar.gui.tests.assertions;
 import telar.gui.features.terminal.graphics;
@@ -53,6 +22,8 @@ import telar.base.diagnostics;
 import telar.base.memory.allocators;
 import telar.gui.application;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 

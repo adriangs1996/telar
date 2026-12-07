@@ -2,42 +2,9 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QAbstractItemModel>
-#include <QColor>
-#include <QDebug>
-#include <QFont>
-#include <QGuiApplication>
-#include <QImage>
-#include <QMetaMethod>
-#include <QObject>
-#include <QPoint>
-#include <QPointF>
-#include <QPointer>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QRegularExpression>
-#include <QSGRendererInterface>
-#include <QSignalSpy>
-#include <QString>
-#include <QTimer>
-#include <QVariant>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qlogging.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qtestsupport_core.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <QtTest/qtestmouse.h>
-#include <algorithm>
-#include <array>
+#include "qtest_macros.hpp"
 #include <cstddef>
 #include <cstdint>
-#include <optional>
-#include <span>
 
 import telar.gui.tests.activity_fixture;
 import telar.gui.tests.agent_fixture;
@@ -56,6 +23,8 @@ import telar.gui.tests.qml_fixture;
 import telar.gui.foundation.core;
 import telar.gui.foundation.model;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 
@@ -251,7 +220,7 @@ namespace {
       const QSignalSpy selected{card.get(), selection};
       constexpr QPoint title_point{200, 34};
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, title_point);
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, title_point);
       QTRY_COMPARE_WITH_TIMEOUT(selected.size(), 1, wait_ms);
       QCOMPARE(selected.front().front().toString(), QStringLiteral("2"));
       agent.status = AgentStatus::done;
@@ -399,7 +368,7 @@ namespace {
       const QSignalSpy selected{card.get(), selection};
       constexpr QPoint title_point{200, 34};
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, title_point);
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, title_point);
       QTRY_COMPARE_WITH_TIMEOUT(selected.size(), 1, wait_ms);
       QCOMPARE(selected.front().front().toString(), record.value(QStringLiteral("key")).toString());
       const auto offline = commandRecord(task, {.machine = "host", .branch = {}, .connected = false});

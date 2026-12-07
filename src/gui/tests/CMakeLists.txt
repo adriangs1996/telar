@@ -127,7 +127,7 @@ if(TELAR_GUI_NATIVE)
   # The tests of src/gui/ui live beside the folders they check, one program per tree. They
   # are declared here, where Qt is found, and see the shared fixtures of this folder.
   telar_add_tests(gui-ui-design-tests LABEL gui.ui.design DIRECTORY ../ui/design RECURSE QT MAIN gui-testing-main
-    LINK gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-window-activation TIMEOUT 30)
+    LINK gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-window-activation TIMEOUT 30)
   telar_add_qt_test_moc(gui-ui-design-tests)
   target_include_directories(gui-ui-design-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   qt_add_resources(gui-ui-design-tests gui-icon-fixtures
@@ -141,14 +141,14 @@ if(TELAR_GUI_NATIVE)
     FILES "${TELAR_PROCESS_SOURCE_DIR}/ui/design/controls/tests/fixtures/shapes/cases.json"
           "${TELAR_PROCESS_SOURCE_DIR}/ui/design/controls/tests/fixtures/shapes/rounded-rectangles.png")
   telar_add_tests(gui-ui-app-tests LABEL gui.ui.app DIRECTORY ../ui/app RECURSE QT MAIN gui-testing-main
-    LINK gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-window-activation gui-test-fixtures TIMEOUT 30)
+    LINK gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-window-activation gui-test-fixtures TIMEOUT 30)
   telar_add_qt_test_moc(gui-ui-app-tests)
   target_include_directories(gui-ui-app-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   # native_pointer_events observes Qt's private window system interface, and on macOS
   # optical_text compares against the CoreText rasterizer of platform/macos.
   # surface_command drives gui-surface-command, whose telar-gui-command lands beside the program.
   telar_add_tests(gui-ui-kit-tests LABEL gui.ui.kit DIRECTORY ../ui/kit RECURSE QT MAIN gui-testing-main
-    LINK gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test Qt6::GuiPrivate gui-surface-command TIMEOUT 30)
+    LINK gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing Qt6::GuiPrivate gui-surface-command TIMEOUT 30)
   telar_add_qt_test_moc(gui-ui-kit-tests)
   target_include_directories(gui-ui-kit-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   if(APPLE)
@@ -165,20 +165,20 @@ if(TELAR_GUI_NATIVE)
   telar_add_test(gui-plugin-packages-test SOURCES plugin_packages_test.cpp LIBRARIES gui-quick-modules gui-posix Qt6::Core OpenSSL::Crypto gui-test-fixtures
     TEST gui-plugin-packages LABELS gui.ui TIMEOUT 30)
   telar_add_test(gui-gateway-runtime-fixture NO_TEST SOURCES gateway_runtime_fixture.cpp LIBRARIES gui-foundation-core)
-  telar_add_test(gui-remote-connection-test QT SOURCES remote_connection_test.cpp LIBRARIES gui-quick gui-quickplugin gui-foundation-system gui-posix Qt6::Concurrent Qt6::Network Qt6::Test gui-platform gui-features-machines gui-application
+  telar_add_test(gui-remote-connection-test QT SOURCES remote_connection_test.cpp LIBRARIES gui-quick gui-quickplugin gui-foundation-system gui-posix Qt6::Concurrent Qt6::Network telar::gui::qt::testing gui-platform gui-features-machines gui-application
     TEST gui-remote-connection LABELS gui.ui TIMEOUT 30)
   telar_add_qt_test_moc(gui-remote-connection-test)
   target_include_directories(gui-remote-connection-test PRIVATE "${TELAR_PROCESS_SOURCE_DIR}")
   add_dependencies(gui-remote-connection-test gui-gateway-runtime-fixture)
-  telar_add_test(gui-remote-bridge-test QT SOURCES remote_bridge_test.cpp LIBRARIES gui-quick gui-quickplugin gui-foundation-system gui-posix Qt6::Concurrent Qt6::Network Qt6::Test gui-platform gui-features-machines gui-application
+  telar_add_test(gui-remote-bridge-test QT SOURCES remote_bridge_test.cpp LIBRARIES gui-quick gui-quickplugin gui-foundation-system gui-posix Qt6::Concurrent Qt6::Network telar::gui::qt::testing gui-platform gui-features-machines gui-application
     TEST gui-remote-bridge LABELS gui.ui TIMEOUT 30)
   telar_add_qt_test_moc(gui-remote-bridge-test)
   target_include_directories(gui-remote-bridge-test PRIVATE "${TELAR_PROCESS_SOURCE_DIR}")
-  telar_add_test(gui-machine-profile-window-test QT SOURCES machine_profile_window_test.cpp LIBRARIES gui-test-assertions gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test
+  telar_add_test(gui-machine-profile-window-test QT SOURCES machine_profile_window_test.cpp LIBRARIES gui-test-assertions gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing
     TEST gui-machine-profile-window LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-machine-profile-window-test)
   add_dependencies(gui-machine-profile-window-test gui-gateway-runtime-fixture)
-  telar_add_test(gui-machine-window-test QT SOURCES machine_window_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-fixtures
+  telar_add_test(gui-machine-window-test QT SOURCES machine_window_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-fixtures
     TEST gui-machine-window LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-machine-window-test)
   if(APPLE)
@@ -194,27 +194,27 @@ if(TELAR_GUI_NATIVE)
     endif()
   endif()
 
-  telar_add_test(gui-prompt-window-test QT SOURCES prompt_window_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-fixtures
+  telar_add_test(gui-prompt-window-test QT SOURCES prompt_window_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-fixtures
     TEST gui-prompt-window LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-prompt-window-test)
   target_include_directories(gui-prompt-window-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-  telar_add_test(gui-machine-profiles-source-test QT SOURCES machine_profiles_source_test.cpp LIBRARIES gui-test-assertions gui-foundation-system gui-machine-profiles Qt6::Test gui-platform gui-features-machines
+  telar_add_test(gui-machine-profiles-source-test QT SOURCES machine_profiles_source_test.cpp LIBRARIES gui-test-assertions gui-foundation-system gui-machine-profiles telar::gui::qt::testing gui-platform gui-features-machines
     TEST gui-machine-profiles-source LABELS gui.ui TIMEOUT 30)
   telar_add_qt_test_moc(gui-machine-profiles-source-test)
   add_dependencies(gui-machine-profiles-source-test gui-gateway-runtime-fixture)
-  telar_add_test(gui-window-frame-pacer-test QT SOURCES window_frame_pacer_test.cpp LIBRARIES gui-foundation-core gui-foundation-system gui-platform gui-application gui-qt-test-fixtures Qt6::Quick Qt6::Test
+  telar_add_test(gui-window-frame-pacer-test QT SOURCES window_frame_pacer_test.cpp LIBRARIES gui-foundation-core gui-foundation-system gui-platform gui-application gui-qt-test-fixtures Qt6::Quick telar::gui::qt::testing
     TEST gui-window-frame-pacer LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-window-frame-pacer-test)
 
   telar_add_test(gui-text-scene-probe QT PROBE SOURCES ${TELAR_PROCESS_SOURCE_DIR}/tools/text_scene_probe.cpp LIBRARIES gui-quick gui-quickplugin)
   telar_add_test(gui-terminal-scene-probe QT PROBE SOURCES ${TELAR_PROCESS_SOURCE_DIR}/tools/terminal_scene_probe.cpp LIBRARIES gui-quick gui-quickplugin)
-  telar_add_test(gui-status-bar-test QT SOURCES status_bar_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-fixtures
+  telar_add_test(gui-status-bar-test QT SOURCES status_bar_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-fixtures
     TEST gui-status-bar LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-status-bar-test)
-  telar_add_test(gui-mode-bar-test QT SOURCES mode_bar_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test
+  telar_add_test(gui-mode-bar-test QT SOURCES mode_bar_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing
     TEST gui-mode-bar LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-mode-bar-test)
-  telar_add_test(gui-tab-activity-scene-test QT SOURCES tab_activity_scene_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test
+  telar_add_test(gui-tab-activity-scene-test QT SOURCES tab_activity_scene_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing
     TEST gui-tab-activity-scene LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-tab-activity-scene-test)
   qt_add_resources(gui-tab-activity-scene-test gui-progress-fixtures
@@ -222,13 +222,13 @@ if(TELAR_GUI_NATIVE)
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tab-activity"
     FILES fixtures/tab-activity/cases.json fixtures/tab-activity/atlas.png)
   target_compile_options(gui-tab-activity-scene-test PRIVATE -ffp-contract=off)
-  telar_add_test(gui-graphics-retention-scene-test QT SOURCES graphics_retention_scene_test.cpp LIBRARIES gui-test-assertions gui-quick gui-quickplugin Qt6::Test
+  telar_add_test(gui-graphics-retention-scene-test QT SOURCES graphics_retention_scene_test.cpp LIBRARIES gui-test-assertions gui-quick gui-quickplugin telar::gui::qt::testing
     TEST gui-graphics-retention-scene LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-graphics-retention-scene-test)
-  telar_add_test(gui-graphics-recovery-scene-test QT SOURCES graphics_recovery_scene_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures gui-controlled-awake-clock Qt6::Test
+  telar_add_test(gui-graphics-recovery-scene-test QT SOURCES graphics_recovery_scene_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures gui-controlled-awake-clock telar::gui::qt::testing
     TEST gui-graphics-recovery-scene LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-graphics-recovery-scene-test)
-  telar_add_test(gui-pane-attention-test QT SOURCES pane_attention_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures gui-controlled-awake-clock Qt6::Test
+  telar_add_test(gui-pane-attention-test QT SOURCES pane_attention_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures gui-controlled-awake-clock telar::gui::qt::testing
     TEST gui-pane-attention LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-pane-attention-test)
   qt_add_resources(gui-pane-attention-test gui-pane-attention-fixtures
@@ -236,41 +236,41 @@ if(TELAR_GUI_NATIVE)
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/pane-attention"
     FILES fixtures/pane-attention/cases.json fixtures/pane-attention/alpha-0.png fixtures/pane-attention/alpha-90000000.png fixtures/pane-attention/alpha-180000000.png fixtures/pane-attention/alpha-360000000.png)
   target_compile_options(gui-pane-attention-test PRIVATE -ffp-contract=off)
-  telar_add_test(gui-notification-overlay-test QT SOURCES notification_overlay_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-window-activation
+  telar_add_test(gui-notification-overlay-test QT SOURCES notification_overlay_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-window-activation
     TEST gui-notification-overlay LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-notification-overlay-test)
-  telar_add_test(gui-chrome-test QT SOURCES chrome_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test
+  telar_add_test(gui-chrome-test QT SOURCES chrome_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing
     TEST gui-chrome LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-chrome-test)
-  telar_add_test(gui-pane-header-test QT SOURCES pane_header_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test
+  telar_add_test(gui-pane-header-test QT SOURCES pane_header_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing
     TEST gui-pane-header LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-pane-header-test)
-  telar_add_test(gui-agent-timeline-test QT SOURCES agent_timeline_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-fixtures
+  telar_add_test(gui-agent-timeline-test QT SOURCES agent_timeline_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-fixtures
     TEST gui-agent-timeline LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-agent-timeline-test)
-  telar_add_test(gui-agent-card-test QT SOURCES agent_card_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test
+  telar_add_test(gui-agent-card-test QT SOURCES agent_card_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing
     TEST gui-agent-card LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-agent-card-test)
-  telar_add_test(gui-task-card-test QT SOURCES task_card_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-fixtures
+  telar_add_test(gui-task-card-test QT SOURCES task_card_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-fixtures
     TEST gui-task-card LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-task-card-test)
-  telar_add_test(gui-configuration-source-test QT SOURCES configuration_source_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-fixtures
+  telar_add_test(gui-configuration-source-test QT SOURCES configuration_source_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-fixtures
     TEST gui-configuration-source LABELS gui.ui ENVIRONMENT QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-configuration-source-test)
   telar_add_test(gui-separators-probe QT PROBE SOURCES ${TELAR_PROCESS_SOURCE_DIR}/tools/separators_probe.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures gui-test-fixtures)
-  telar_add_test(gui-plugin-worker-test QT SOURCES plugin_worker_test.cpp LIBRARIES gui-quick gui-quickplugin gui-foundation-actions gui-posix Qt6::Concurrent Qt6::Test gui-features-plugins gui-application
+  telar_add_test(gui-plugin-worker-test QT SOURCES plugin_worker_test.cpp LIBRARIES gui-quick gui-quickplugin gui-foundation-actions gui-posix Qt6::Concurrent telar::gui::qt::testing gui-features-plugins gui-application
     TEST gui-plugin-worker LABELS gui.ui TIMEOUT 30)
   telar_add_qt_test_moc(gui-plugin-worker-test)
   target_include_directories(gui-plugin-worker-test PRIVATE "${TELAR_PROCESS_SOURCE_DIR}")
   telar_add_test(gui-pick-controller-test SOURCES pick_controller_test.cpp LIBRARIES gui-quick gui-features-machines gui-features-components gui-surface-command gui-application
     TEST gui-pick-controller LABELS gui.ui TIMEOUT 30)
-  telar_add_test(gui-scene-test QT SOURCES scene_test.cpp LIBRARIES gui-quick gui-quickplugin Qt6::Test
+  telar_add_test(gui-scene-test QT SOURCES scene_test.cpp LIBRARIES gui-quick gui-quickplugin telar::gui::qt::testing
     TEST gui-scene LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 60)
   telar_add_qt_test_moc(gui-scene-test)
-  telar_add_test(gui-history-controls-test QT SOURCES history_controls_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-window-activation
+  telar_add_test(gui-history-controls-test QT SOURCES history_controls_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-window-activation
     TEST gui-history-controls LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-history-controls-test)
-  telar_add_test(gui-pane-motion-test QT SOURCES pane_motion_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-window-activation
+  telar_add_test(gui-pane-motion-test QT SOURCES pane_motion_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-window-activation
     TEST gui-pane-motion LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-pane-motion-test)
   target_compile_options(gui-pane-motion-test PRIVATE -ffp-contract=off)
@@ -286,7 +286,7 @@ if(TELAR_GUI_NATIVE)
       target_compile_options(gui-animation-probe PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fno-objc-msgsend-class-selector-stubs>")
     endif()
   endif()
-  telar_add_test(gui-quick-test QT NO_TEST SOURCES quick_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-window-activation gui-test-fixtures)
+  telar_add_test(gui-quick-test QT NO_TEST SOURCES quick_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-window-activation gui-test-fixtures)
   telar_add_qt_test_moc(gui-quick-test)
   target_compile_definitions(gui-quick-test PRIVATE TELAR_REVIEW_FIXTURE="${CMAKE_SOURCE_DIR}/src/runtime/review/tools/review-fixture.sh")
   qt_add_resources(gui-quick-test gui-machine-wizard-fixtures
@@ -301,7 +301,7 @@ if(TELAR_GUI_NATIVE)
     set(gui_runtime_tests ENVIRONMENT "TELAR_GUI_TEST_RUNTIME=${TELAR_GUI_TEST_RUNTIME}")
   endif()
   telar_add_tests(gui-ui-app-runtime-tests LABEL gui.ui.app DIRECTORY ../ui/app/tests/runtime QT MAIN gui-testing-main
-    LINK gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-window-activation
+    LINK gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-window-activation
     ${gui_runtime_tests} TIMEOUT 90)
   telar_add_qt_test_moc(gui-ui-app-runtime-tests)
   target_include_directories(gui-ui-app-runtime-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

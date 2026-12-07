@@ -3,30 +3,8 @@
 static_assert(true);
 #endif
 
-#include <QByteArray>
-#include <QCoreApplication>
-#include <QIODevice>
-#include <QLocalSocket>
-#include <QProcess>
-#include <QString>
-#include <QStringLiteral>
-#include <QTemporaryDir>
-#include <QtCore/qchar.h>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <array>
-#include <chrono>
+#include "qtest_macros.hpp"
 #include <cstddef>
-#include <functional>
-#include <optional>
-#include <span>
-#include <stdexcept>
-#include <string_view>
-#include <utility>
-#include <vector>
 
 import telar.gui.features.machines;
 import telar.client;
@@ -36,6 +14,8 @@ import telar.platform.primitives;
 import telar.wire.vocabulary;
 import telar.gui.ui.kit.machines;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 

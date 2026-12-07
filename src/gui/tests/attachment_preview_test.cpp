@@ -3,25 +3,16 @@
 static_assert(true);
 #endif
 
-#include <QBuffer>
-#include <QByteArray>
-#include <QCoreApplication>
-#include <QIODevice>
-#include <QImage>
-#include <QSize>
-#include <QtCore/qnamespace.h>
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <iostream>
-#include <span>
 
 import telar.gui.tests.assertions;
 import telar.gui.features.terminal.attachments;
 import telar.base.ds;
 import telar.gui.foundation.core;
 import telar.gui.ui.app.panes.attachments.clipboard;
+import std;
+import telar.gui.qt;
 
 namespace {
 

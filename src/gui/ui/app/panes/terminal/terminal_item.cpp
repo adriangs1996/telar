@@ -1140,7 +1140,7 @@ namespace telar::gui::qt {
             .live_session = liveSession(*current),
             .host = host,
             .mapped = mapped,
-            .covers = static_cast<std::uint8_t>(keep ? 0 : 1),
+            .covers = static_cast<std::uint8_t>(!keep),
         };
 
         markCommands(*current, drawn, context, hidden_rows_, lists);
@@ -1167,20 +1167,7 @@ namespace telar::gui::qt {
     }
 
     refreshBlockFilter();
-
-    if (lists.separators != separators_) {
-      QList<QVariantMap> rows;
-
-      rows.reserve(lists.separators.size());
-      for (const auto& separator : lists.separators) {
-        auto row = separator.toMap();
-
-        row.insert(u"key"_s, row.value(u"index"_s));
-        rows.append(std::move(row));
-      }
-
-      separator_rows_.reconcile(std::move(rows));
-    }
+    reconcileSeparators(lists.separators);
 
     if (lists.separators != separators_ || lists.document_rows != document_rows_ || lists.rail != rail_ || lists.remote_rows != remote_rows_ || lists.background_rows != background_rows_ || lists.restored != restored_blocks_ || places.prompt_row != prompt_row_ || font_.cell != shown_cell_) {
       background_rows_ = std::move(lists.background_rows);
@@ -1195,6 +1182,25 @@ namespace telar::gui::qt {
     }
 
     refreshScrollViews();
+  }
+
+  // The separators' rows QML lists, keyed by their block's index, when the separators changed.
+  void TerminalItem::reconcileSeparators(const QVariantList& separators) {
+    if (separators == separators_) {
+      return;
+    }
+
+    QList<QVariantMap> rows;
+
+    rows.reserve(separators.size());
+    for (const auto& separator : separators) {
+      auto row = separator.toMap();
+
+      row.insert(u"key"_s, row.value(u"index"_s));
+      rows.append(std::move(row));
+    }
+
+    separator_rows_.reconcile(std::move(rows));
   }
 
   // The filter of one of this pane's blocks, for the bar that shows it.
