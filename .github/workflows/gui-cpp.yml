@@ -22,6 +22,7 @@ on:
       - 'tools/bootstrap-cpp.py'
       - 'tools/toolchain/**'
       - '.github/actions/cpp-toolchain/**'
+      - '.github/actions/managed-qt/**'
   push:
     branches: [main]
     paths:
@@ -43,6 +44,7 @@ on:
       - 'tools/bootstrap-cpp.py'
       - 'tools/toolchain/**'
       - '.github/actions/cpp-toolchain/**'
+      - '.github/actions/managed-qt/**'
 
 permissions:
   contents: read
@@ -77,22 +79,11 @@ jobs:
           # builds without FreeType and HarfBuzz under the key these restore.
           variant: gui-${{ matrix.configuration }}
 
-      - name: Identify the Qt build toolchain
-        id: toolchain
-        shell: bash
-        run: |
-          { "$CXX" --version; cmake --version; uname -m; if [[ "$RUNNER_OS" == macOS ]]; then xcrun --show-sdk-path; fi; } > "$RUNNER_TEMP/qt-toolchain"
-          echo "key=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$RUNNER_TEMP/qt-toolchain")" >> "$GITHUB_OUTPUT"
-
-      # Qt's installation and completion stamp, about 200 MB, not its 2-4 GB build tree: restored here
-      # and saved once the configure step has built it, whatever the later steps find.
+      # Restored here and saved once the configure step has built it, whatever the later steps find.
       - id: qt
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: ./.github/actions/managed-qt
         with:
-          path: |
-            .qt-cache/*/install
-            .qt-cache/*/complete
-          key: qt-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('tools/toolchain/manifest.json', 'tools/bootstrap-cpp.py', 'cmake/TelarToolchain.cmake', 'cmake/managed_toolchain.cmake', 'src/gui/cmake/qt.cmake', 'src/gui/cmake/qt/**') }}
+          configuration: ${{ matrix.configuration }}
 
       - name: Test dependency integrity and package isolation
         run: python3 -m unittest discover -s src/gui/tools -p test_qt_dependency.py -v
@@ -114,13 +105,10 @@ jobs:
           hit: ${{ steps.cpp.outputs.native-hit }}
 
       - name: Save Qt
-        if: steps.qt.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: ./.github/actions/managed-qt/save
         with:
-          path: |
-            .qt-cache/*/install
-            .qt-cache/*/complete
-          key: ${{ steps.qt.outputs.cache-primary-key }}
+          key: ${{ steps.qt.outputs.key }}
+          hit: ${{ steps.qt.outputs.hit }}
 
       - name: Build GUI and focused regression tests
         run: |
@@ -233,20 +221,10 @@ jobs:
           # The only job that configures the window and the runtime together.
           variant: window
 
-      - name: Identify the Qt build toolchain
-        id: toolchain
-        shell: bash
-        run: |
-          { "$CXX" --version; cmake --version; uname -m; if [[ "$RUNNER_OS" == macOS ]]; then xcrun --show-sdk-path; fi; } > "$RUNNER_TEMP/qt-toolchain"
-          echo "key=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$RUNNER_TEMP/qt-toolchain")" >> "$GITHUB_OUTPUT"
-
       # The Qt the Debug job of the matrix built and saved: restored, never saved from here.
-      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      - uses: ./.github/actions/managed-qt
         with:
-          path: |
-            .qt-cache/*/install
-            .qt-cache/*/complete
-          key: qt-${{ runner.os }}-${{ runner.arch }}-Debug-${{ steps.toolchain.outputs.key }}-${{ hashFiles('tools/toolchain/manifest.json', 'tools/bootstrap-cpp.py', 'cmake/TelarToolchain.cmake', 'cmake/managed_toolchain.cmake', 'src/gui/cmake/qt.cmake', 'src/gui/cmake/qt/**') }}
+          configuration: Debug
 
       - name: Install Zig and build libghostty-vt
         run: |

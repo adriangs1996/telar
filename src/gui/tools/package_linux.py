@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Stage the Linux desktop tree: the headless tools, the GUI and the private Qt it loads.
+"""Stage the Linux desktop tree: the GUI and the private Qt it loads, then the headless tools.
+
+The client and the headless tools can be staged by separate runs, so the
+release builds the client while the headless tools build elsewhere.
 
 The tree is relocatable: every ELF file finds the bundled Qt through an
 $ORIGIN RUNPATH, and bin/qt.conf points Qt at the bundled plugins and QML
@@ -59,20 +62,10 @@ def set_runpath(binary, library):
     run(['patchelf', '--set-rpath', '$ORIGIN' if relative == '.' else f'$ORIGIN/{relative}', binary])
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    base = Path(__file__).resolve().parents[1]
-    root = base.parents[1]
-    parser.add_argument('--build', type=Path, required=True, help='Release tree configured with the managed Qt')
-    parser.add_argument('--headless', type=Path, required=True, help='Unpacked headless tree whose bin holds the static tools')
-    parser.add_argument('--output', type=Path, required=True, help='New directory to stage the tree in')
-    args = parser.parse_args()
-    if not sys.platform.startswith('linux'):
-        parser.error('Linux packaging must run on Linux')
-    tree = args.build.resolve()
+def stage_client(parser, base, root, tree, output):
+    """Stages the GUI's programs, the Qt they load, and the notices and desktop files of the client."""
     # The GUI's programs and QML modules are in its directory of the tree.
     build = tree / 'src/gui'
-    output = args.output.absolute()
     cache = (tree / 'CMakeCache.txt').read_text()
     if 'CMAKE_BUILD_TYPE:STRING=Release\n' not in cache:
         parser.error('the GUI build must be Release')
@@ -90,7 +83,6 @@ def main():
         if not required.exists():
             parser.error(f'missing from the managed Qt: {required}')
     sources = [build / 'telar-gui', build / 'telar-gui-command']
-    sources.extend(args.headless / 'bin' / tool for tool in HEADLESS_TOOLS)
     for required in sources:
         if not required.is_file():
             parser.error(f'missing executable: {required}')
@@ -122,19 +114,54 @@ def main():
     (share / 'icons/hicolor/512x512/apps').mkdir(parents=True)
     shutil.copy2(root / 'packaging/linux/telar.desktop', share / 'applications/telar.desktop')
     shutil.copy2(root / 'packaging/linux/telar.png', share / 'icons/hicolor/512x512/apps/telar.png')
-    # The tree-sitter parsers and queries the editor brings, where its runtime finds them.
-    parsers = args.headless / 'share/telar/editor'
-    if parsers.is_dir():
-        shutil.copytree(parsers, share / 'telar/editor')
     licenses = share / 'telar/licenses'
-    for source, name in ((args.headless / 'share/telar/licenses', 'runtime'),
-                         (root / 'tools/diagram-renderer/licenses', 'diagram-renderer'),
+    for source, name in ((root / 'tools/diagram-renderer/licenses', 'diagram-renderer'),
                          (base / 'licenses', 'gui'),
                          (qt_licenses, 'qt')):
         if source.is_dir():
             shutil.copytree(source, licenses / name)
+    licenses.mkdir(parents=True, exist_ok=True)
     shutil.copy2(root / 'assets/JetBrainsMono-OFL.txt', licenses / 'JetBrainsMono-OFL.txt')
     shutil.copy2(root / 'assets/TelarForma-OFL.txt', licenses / 'TelarForma-OFL.txt')
+
+
+def add_headless(parser, headless, output):
+    """Adds the headless tree's static tools, the editor's parsers and the runtime's notices to a staged client."""
+    sources = [headless / 'bin' / tool for tool in HEADLESS_TOOLS]
+    for required in sources:
+        if not required.is_file():
+            parser.error(f'missing executable: {required}')
+    for source in sources:
+        shutil.copy2(source, output / 'bin' / source.name)
+    share = output / 'share/telar'
+    # The tree-sitter parsers and queries the editor brings, where its runtime finds them.
+    parsers = headless / 'share/telar/editor'
+    if parsers.is_dir():
+        shutil.copytree(parsers, share / 'editor')
+    notices = headless / 'share/telar/licenses'
+    if notices.is_dir():
+        shutil.copytree(notices, share / 'licenses/runtime')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    base = Path(__file__).resolve().parents[1]
+    root = base.parents[1]
+    parser.add_argument('--build', type=Path, help='Release tree configured with the managed Qt: stages the client in a new OUTPUT')
+    parser.add_argument('--headless', type=Path, help='Unpacked headless tree whose bin holds the static tools: adds them to OUTPUT')
+    parser.add_argument('--output', type=Path, required=True, help='The staged tree')
+    args = parser.parse_args()
+    if not sys.platform.startswith('linux'):
+        parser.error('Linux packaging must run on Linux')
+    if args.build is None and args.headless is None:
+        parser.error('give --build, --headless or both')
+    output = args.output.absolute()
+    if args.build is not None:
+        stage_client(parser, base, root, args.build.resolve(), output)
+    elif not (output / 'bin/telar-gui').is_file():
+        parser.error(f'{output} holds no staged client; stage it with --build first')
+    if args.headless is not None:
+        add_headless(parser, args.headless, output)
     print(output)
 
 

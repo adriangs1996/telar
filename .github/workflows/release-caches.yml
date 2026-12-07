@@ -1,0 +1,118 @@
+name: Release caches
+
+# Keeps on main what a release restores: the Alpine toolchain of the headless
+# archives, which takes two to four hours to build, Zig, which ziglang.org
+# serves slowly, and each release builder's native libraries and Qt. A tag's
+# own caches serve no other ref, and GitHub drops an entry no run has read for
+# seven days, longer than releases are apart: this runs when an input of those
+# builds changes on main and every three days, so a release finds them.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cmake/**'
+      - 'packaging/release/**'
+      - 'src/gui/cmake/qt.cmake'
+      - 'src/gui/cmake/qt/**'
+      - 'src/runtime/tools/build_ghostty.py'
+      - 'src/runtime/vendor/**'
+      - 'tools/bootstrap-cpp.py'
+      - 'tools/cpp'
+      - 'tools/toolchain/**'
+      - '.github/actions/**'
+      - '.github/workflows/release-caches.yml'
+  schedule:
+    - cron: '23 5 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The Rust release.yml builds with.
+env:
+  RUST_TOOLCHAIN: 1.93.1
+
+concurrency:
+  group: release-caches-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  alpine-toolchain:
+    name: alpine toolchain (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    # A build from nothing takes up to four hours on a hosted runner.
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/alpine-toolchain
+        with:
+          lookup-only: 'true'
+
+      - uses: ./.github/actions/zig
+        with:
+          install: 'true'
+
+  # The native libraries and the Qt of each release builder, built as the
+  # release builds them when either is missing.
+  builder:
+    name: builder (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: cpp
+        uses: ./.github/actions/cpp-toolchain
+
+      - id: qt
+        uses: ./.github/actions/managed-qt
+        with:
+          configuration: Release
+
+      - uses: ./.github/actions/zig
+        with:
+          install: 'true'
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux' && (steps.cpp.outputs.native-hit != 'true' || steps.qt.outputs.hit != 'true')
+        run: sudo packaging/release/install-linux-deps.sh
+
+      - name: Install Rust
+        if: runner.os == 'macOS' && (steps.cpp.outputs.native-hit != 'true' || steps.qt.outputs.hit != 'true')
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Build as the release does
+        if: steps.cpp.outputs.native-hit != 'true' || steps.qt.outputs.hit != 'true'
+        env:
+          TELAR_QT_CACHE: ${{ github.workspace }}/.qt-cache
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            packaging/release/macos.sh build "$RUNNER_TEMP/stage"
+          else
+            packaging/release/linux.sh build "$RUNNER_TEMP/stage"
+          fi
+
+      - uses: ./.github/actions/cpp-toolchain/save
+        with:
+          key: ${{ steps.cpp.outputs.native-key }}
+          hit: ${{ steps.cpp.outputs.native-hit }}
+
+      - uses: ./.github/actions/managed-qt/save
+        with:
+          key: ${{ steps.qt.outputs.key }}
+          hit: ${{ steps.qt.outputs.hit }}
