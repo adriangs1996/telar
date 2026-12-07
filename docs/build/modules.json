@@ -1073,6 +1073,7 @@
     "src/runtime/state/memory/client_layouts/client_layouts-launch_record.cppm": "telar.runtime.state.memory.client_layouts:launch_record",
     "src/runtime/state/memory/client_layouts/client_layouts.cppm": "telar.runtime.state.memory.client_layouts",
     "src/runtime/state/memory/clients/clients.cppm": "telar.runtime.state.memory.clients",
+    "src/runtime/state/memory/shutdown/shutdown.cppm": "telar.runtime.state.memory.shutdown",
     "src/runtime/state/memory/slot_store/slot_store.cppm": "telar.runtime.state.memory.slot_store",
     "src/runtime/suggestions/engine/engine.cppm": "telar.runtime.suggestions.engine",
     "src/runtime/terminal/command_capture/tracker/tracker.cppm": "telar.runtime.terminal.command_capture.tracker",
@@ -1714,6 +1715,7 @@
     "src/runtime/state": [
       "telar.runtime.state.memory.client_layouts",
       "telar.runtime.state.memory.clients",
+      "telar.runtime.state.memory.shutdown",
       "telar.runtime.state.memory.slot_store"
     ],
     "src/runtime/suggestions": [

@@ -811,7 +811,6 @@ export {
       std::uint64_t pane_revision = 1;
       std::uint64_t next_pane_generation = 1;
       std::uint64_t input_sequence = 0;
-      bool stopping = false;
     };
 
   }

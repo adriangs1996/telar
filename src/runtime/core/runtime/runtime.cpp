@@ -2062,7 +2062,7 @@ namespace telar::runtime {
         return true;
       }
 
-      model_.stopping = true;
+      shutdown_.requested = true;
       return false;
     }
 
@@ -4218,12 +4218,6 @@ namespace telar::runtime {
     if (auto* attachment = requireClient(clients_, identity).attachmentMut(message.pane_id)) {
       attachment->graphics.requestSnapshot();
     }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t /*identity*/, const RuntimeStop& /*message*/) {
-    model_.stopping = true;
   }
 
   template <EventLoop Poller, typename Background>

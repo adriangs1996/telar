@@ -25,6 +25,7 @@ import telar.runtime.plugins.service;
 import telar.runtime.core.attachment_staging;
 import telar.runtime.core.client_control;
 import telar.runtime.resources.clients;
+import telar.runtime.state.memory.shutdown;
 
 import telar.runtime.host.local_listener;
 import telar.runtime.workspaces.worktrees.git_probe;
@@ -638,7 +639,7 @@ export {
           poller_.watch(plugin_descriptor, eventToken(EventSource::worker, 0));
         }
 
-        while (!model_.stopping) {
+        while (!shutdown_.requested) {
           if (captures.collect()) {
             limits_.report(LimitReach{.name = "proxy.capture.joiner_capacity", .noun = "pending exchanges", .value = CaptureJoiner::capacity});
           }
@@ -709,6 +710,8 @@ export {
         [[tbc::generic]] inline auto& lend() {
           if constexpr (std::same_as<Grant, dispatch::Writes<state::memory::Clients>>) {
             return runtime.clients_;
+          } else if constexpr (std::same_as<Grant, dispatch::Writes<state::memory::Shutdown>>) {
+            return runtime.shutdown_;
           } else if constexpr (std::same_as<Grant, dispatch::RequestingClient<state::memory::ClientSession>>) {
             return requireClient(runtime.clients_, identity);
           } else {
@@ -929,7 +932,6 @@ export {
 
       void handle(std::uint64_t identity, const RequestGraphicsSnapshot& message);
 
-      void handle(std::uint64_t, const RuntimeStop&);
 
       template <typename Message>
       static void submitBackground(Background& background, const ClientSession& client, const Message& message, RequestContext context = {});
@@ -1024,6 +1026,7 @@ export {
       ProxyClientConfiguration proxy_;
       LocalListener listener_;
       RuntimeModel model_;
+      state::memory::Shutdown shutdown_;
       Clients clients_;
       LimitService limits_;
       RuntimeClipboardService<> runtime_clipboard_;
