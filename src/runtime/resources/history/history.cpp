@@ -32,7 +32,7 @@ namespace telar::runtime::resources {
 
   void History::record(const HistoryEvent& event) {
     record([&](History& history) {
-      history.database_.getMut().record(event.view());
+      return history.database_.getMut().record(event.view());
     });
   }
 
@@ -46,10 +46,8 @@ namespace telar::runtime::resources {
 
   void History::commit() noexcept {
     if (database_) {
-      try {
-        database_.getMut().flush();
-      } catch (...) { // NOLINT(bugprone-empty-catch): a batch that cannot commit is lost as a crash would lose it; the next one starts afresh
-      }
+      // A batch that cannot commit is lost as a crash would lose it; the next one starts afresh.
+      static_cast<void>(database_.getMut().flush());
     }
 
     signalChanges();
@@ -82,20 +80,16 @@ namespace telar::runtime::resources {
 
   void History::warm() noexcept {
     if (database_) {
-      try {
-        database_.getMut().warm();
-      } catch (...) { // NOLINT(bugprone-empty-catch): an index that cannot load leaves the queries to SQL
-      }
+      // An index that cannot load leaves the queries to SQL.
+      static_cast<void>(database_.getMut().warm());
     }
   }
 
   void History::maintain() noexcept {
     sample();
     if (database_) {
-      try {
-        database_.getMut().maintain(wallMilliseconds());
-      } catch (...) { // NOLINT(bugprone-empty-catch): maintenance that fails is tried again on the next idle
-      }
+      // Maintenance that fails is tried again on the next idle.
+      static_cast<void>(database_.getMut().maintain(wallMilliseconds()));
 
       // Without lanes the one worker also keeps the index warm.
       if (!lanes_) {

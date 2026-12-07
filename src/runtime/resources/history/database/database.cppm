@@ -639,47 +639,47 @@ export {
       void separateLanes();
 
       // Writes.
-      void reportAgentCommand(const ReportAgentCommand& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply);
-      void record(const HistoryEventView& event);
+      [[nodiscard]] dispatch::DiskResult<> reportAgentCommand(const ReportAgentCommand& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> record(const HistoryEventView& event);
       bool accepts(const HistoryEventView& event) const noexcept;
-      void importEntries(const ImportHistory& request, EncodedReply<ConcurrentMemory>& reply);
-      void remove(const DeleteHistory& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> importEntries(const ImportHistory& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> remove(const DeleteHistory& request, EncodedReply<ConcurrentMemory>& reply);
       // Every run of the command the entry ran.
-      void removeCommand(const DeleteHistoryCommand& request, EncodedReply<ConcurrentMemory>& reply);
-      void prune(const PruneHistory& request, EncodedReply<ConcurrentMemory>& reply);
-      void choose(const ChooseHistoryEntry& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> removeCommand(const DeleteHistoryCommand& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> prune(const PruneHistory& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> choose(const ChooseHistoryEntry& request, EncodedReply<ConcurrentMemory>& reply);
       // Removes what today's filters refuse and redacts what they would keep redacted.
-      void rewrite(const RewriteHistory& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> rewrite(const RewriteHistory& request, EncodedReply<ConcurrentMemory>& reply);
       // Commits the events recorded since the last flush.
-      void flush();
+      [[nodiscard]] dispatch::DiskResult<> flush();
       // Keeps the history within its retention and its file tidy; called when the writer idles.
-      void maintain(std::int64_t now_ms);
+      [[nodiscard]] dispatch::DiskResult<> maintain(std::int64_t now_ms);
       // The changes committed since the last call, for the clients that watch, oldest first, in
       // place of what `out` held. Any thread may take them.
       void takeChanges(ds::Vec<HistoryChanged, ConcurrentMemory>& out);
 
       // Reads.
-      void query(QueryHistory request, EncodedReply<ConcurrentMemory>& reply, const std::atomic<bool>* cancelled = nullptr);
-      void readOutput(const ReadHistoryOutput& request, EncodedReply<ConcurrentMemory>& reply);
-      void stats(const HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> query(QueryHistory request, EncodedReply<ConcurrentMemory>& reply, const std::atomic<bool>* cancelled = nullptr);
+      [[nodiscard]] dispatch::DiskResult<> readOutput(const ReadHistoryOutput& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> stats(const HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply);
       // How one command's runs went, for the inspector: from the index once it holds every run,
       // else from SQL.
-      void commandStats(const QueryHistoryCommandStats& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> commandStats(const QueryHistoryCommandStats& request, EncodedReply<ConcurrentMemory>& reply);
       // The workspaces a session was recorded in, each path once.
-      void workspaces(const QueryHistoryWorkspaces& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> workspaces(const QueryHistoryWorkspaces& request, EncodedReply<ConcurrentMemory>& reply);
       // Loads the index and applies what the writer committed; called when the reader idles.
-      void warm();
+      [[nodiscard]] dispatch::DiskResult<> warm();
 
       // Brings an older history to the current version, which can take a while for a large one,
       // so the store opens without it: the writer does it before its first write, and until then
       // a query on separate lanes is answered that the history is upgrading. Then it closes the
       // runs an earlier runtime left running. Once only.
-      void upgrade();
+      [[nodiscard]] dispatch::DiskResult<> upgrade();
 
       // How SQLite runs the statement the query reads it with when the index does not answer:
       // its listing, or with `output` its search of the outputs. One line of EXPLAIN QUERY PLAN
       // each, for a check and a benchmark.
-      void plan(QueryHistory request, ds::String<ConcurrentMemory>& out);
+      [[nodiscard]] dispatch::DiskResult<> plan(QueryHistory request, ds::String<ConcurrentMemory>& out);
 
       // The most a search from SQL scores: runs, or for a list of each command once, commands.
       static constexpr std::size_t maximum_fuzzy_candidates = 10'000;
@@ -687,6 +687,10 @@ export {
       static constexpr std::size_t detail_batch = 64;
 
     private:
+      // upgrade, which throws what it meets: what the other operations call.
+      void upgradeOnce();
+      // flush, which throws what it meets: what the other operations call.
+      void commitBatch();
       static constexpr std::uint64_t command_hash_seed = 0x74656c6172;
       static constexpr std::size_t maximum_stats_results = 10;
       static constexpr std::size_t batch_events = 64;
@@ -820,6 +824,27 @@ export {
       FixedText<PATH_MAX> origin_key_;
       FixedText<PATH_MAX> workspace_key_;
     };
+
+    // What the history's entries do with its file, each operation saying in its signature how it
+    // failed (DiskResult): history::Database, or what a test stands in for it.
+    template <typename Store>
+    concept Storage = requires(Store& store, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context, const std::atomic<bool>* cancelled, const HistoryEventView& event, const ReportAgentCommand& report, const ImportHistory& imported, const DeleteHistory& deleted, const DeleteHistoryCommand& command, const PruneHistory& pruned, const ChooseHistoryEntry& chosen, const RewriteHistory& rewritten, const QueryHistory& query, const ReadHistoryOutput& output, const HistoryStatsQuery& stats, const QueryHistoryCommandStats& command_stats, const QueryHistoryWorkspaces& workspaces) {
+      { store.reportAgentCommand(report, context, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.record(event) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.importEntries(imported, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.remove(deleted, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.removeCommand(command, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.prune(pruned, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.choose(chosen, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.rewrite(rewritten, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.query(query, reply, cancelled) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.readOutput(output, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.stats(stats, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.commandStats(command_stats, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.workspaces(workspaces, reply) } -> std::same_as<dispatch::DiskResult<>>;
+    };
+
+    static_assert(Storage<Database>);
 
   }
 }

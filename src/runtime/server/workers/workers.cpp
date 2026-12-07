@@ -165,9 +165,15 @@ namespace telar::runtime {
     const state::memory::events::CommandFinished finished{.event = event};
 
     history_.record([&](resources::History& history) {
+      dispatch::DiskResult<> done;
+
       dispatch::Entries::announce<state::memory::events::CommandFinished>([&]<typename Entry>() {
-        Entry::run(history, finished);
+        if (auto kept = Entry::run(history, finished); !kept) {
+          done = kept;
+        }
       });
+
+      return done;
     });
   }
 

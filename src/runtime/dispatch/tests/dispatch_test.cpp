@@ -4,6 +4,7 @@ import telar.testing;
 import telar.wire.vocabulary;
 import telar.wire.history;
 import telar.wire.runtime;
+import telar.platform.error;
 
 namespace {
 
@@ -267,11 +268,42 @@ namespace {
     static_assert(dispatch::detail::Checked<dispatch::Entry<"agents", Count>>::owned && !dispatch::detail::Checked<dispatch::Entry<"history", CountAway>>::owned);
   }
 
+  // An operation of a disk state returns what it threw as the failure its request is answered
+  // with, its text copied and cut to what an error holds, and nothing it meets leaves it.
+  void testDiskFailures() {
+    using dispatch::onDisk;
+
+    check(onDisk([] {
+      return 7;
+    }) == 7);
+    const auto refused = onDisk([] {
+      throw telar::runtime::RequestError{telar::FailureCode::permission_denied, "not yours"};
+    });
+    check(!refused && refused.error().code() == telar::FailureCode::permission_denied && refused.error().message() == "not yours");
+    const auto failed = onDisk([] {
+      throw telar::runtime::SystemError{"open history database", 2};
+    });
+    check(!failed && failed.error().code() == telar::FailureCode::internal && failed.error().message() == "open history database");
+    const auto exhausted = onDisk([] {
+      throw std::bad_alloc{};
+    });
+    check(!exhausted && exhausted.error().code() == telar::FailureCode::resource_limit);
+    const auto unknown = onDisk([] {
+      throw 1;
+    });
+    check(!unknown && unknown.error().code() == telar::FailureCode::internal);
+
+    const std::string long_text(400, 'x');
+    const dispatch::DiskError cut{telar::FailureCode::internal, long_text};
+    check(cut.message().size() == 160 && cut.message() == std::string_view{long_text}.substr(0, 160));
+  }
+
   const telar::testing::Case case_declarations{"dispatch.declarations", testDeclarationsRead};
   const telar::testing::Case case_checks{"dispatch.checks", testChecks};
   const telar::testing::Case case_requests{"dispatch.requests", testRequests};
   const telar::testing::Case case_sources{"dispatch.sources", testSources};
   const telar::testing::Case case_events{"dispatch.events", testEvents};
   const telar::testing::Case case_run{"dispatch.run", testRun};
+  const telar::testing::Case case_disk_failures{"dispatch.disk_failures", testDiskFailures};
 
 }

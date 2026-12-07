@@ -434,17 +434,21 @@ namespace telar::runtime::resources::history {
   }
 
   Database::~Database() {
-    try {
-      flush();
-    } catch (...) { // NOLINT(bugprone-empty-catch): a batch that cannot commit as the history closes is lost with the process, as it would be in a crash
-    }
+    // A batch that cannot commit as the history closes is lost with the process, as it would be in a crash.
+    static_cast<void>(flush());
   }
 
   void Database::separateLanes() {
     lanes_ = true;
   }
 
-  void Database::upgrade() {
+  dispatch::DiskResult<> Database::upgrade() {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
+    });
+  }
+
+  void Database::upgradeOnce() {
     if (prepared_) {
       return;
     }
@@ -469,7 +473,7 @@ namespace telar::runtime::resources::history {
   bool Database::readable(std::uint64_t request_id, EncodedReply<ConcurrentMemory>& reply) {
     // One thread does everything: it upgrades the file itself.
     if (!lanes_) {
-      upgrade();
+      upgradeOnce();
       return true;
     }
 
@@ -539,7 +543,13 @@ namespace telar::runtime::resources::history {
     batch_started_ = std::chrono::steady_clock::now();
   }
 
-  void Database::flush() {
+  dispatch::DiskResult<> Database::flush() {
+    return dispatch::onDisk([&] {
+      commitBatch();
+    });
+  }
+
+  void Database::commitBatch() {
     if (!batch_open_) {
       return;
     }
@@ -669,111 +679,115 @@ WHERE status = 2
 )sql");
   }
 
-  void Database::reportAgentCommand(const ReportAgentCommand& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply) {
-    upgrade();
+  dispatch::DiskResult<> Database::reportAgentCommand(const ReportAgentCommand& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
 
-    // A redacted command is copied out of the room, which the next write fills again; only a
-    // command that held a secret is copied.
-    ds::String<ConcurrentMemory> redacted{memory_};
+      // A redacted command is copied out of the room, which the next write fills again; only a
+      // command that held a secret is copied.
+      ds::String<ConcurrentMemory> redacted{memory_};
 
-    {
-      const auto command = keptAgentCommand(filters_, request.command, request.cwd, redaction_.command());
-      if (!command) {
-        reply.send(RequestCompleted{.request_id = request.request_id});
-        return;
+      {
+        const auto command = keptAgentCommand(filters_, request.command, request.cwd, redaction_.command());
+        if (!command) {
+          reply.send(RequestCompleted{.request_id = request.request_id});
+          return;
+        }
+
+        if (command->data() != request.command.data()) {
+          redacted.assign(*command);
+        }
       }
 
-      if (command->data() != request.command.data()) {
-        redacted.assign(*command);
-      }
-    }
+      auto kept = request;
 
-    auto kept = request;
-
-    if (!redacted.empty()) {
-      kept.command = redacted.view();
-    }
-
-    flush();
-    if (!agent_commands_) {
-      agent_commands_.emplace(database_, &log_, writeOptions());
-    }
-
-    write([&] {
-      agent_commands_.getMut().persist(kept, context);
-    });
-
-    reply.send(RequestCompleted{.request_id = request.request_id});
-  }
-
-  void Database::record(const HistoryEventView& event) {
-    upgrade();
-
-    // What the filters keep of the command and its output, redacted where they say: a redaction
-    // is copied out of its room, which the next write fills again, so only what held a secret is.
-    ds::String<ConcurrentMemory> command{memory_};
-    ds::Vec<Byte, ConcurrentMemory> output{memory_};
-    bool command_redacted = false;
-    bool output_redacted = false;
-    auto written = event;
-
-    {
-      const auto kept = keptPaneEvent(filters_, event, redaction_.command(), redaction_.output());
-      if (!kept) {
-        return;
+      if (!redacted.empty()) {
+        kept.command = redacted.view();
       }
 
-      command_redacted = kept->command.command.data() != event.command.command.data();
-      output_redacted = kept->command.output.data() != event.command.output.data();
-      if (command_redacted) {
-        command.assign(kept->command.command);
-      }
-
-      if (output_redacted) {
-        output.extend(kept->command.output);
-      }
-
-      written.command.output_observed = kept->command.output_observed;
-    }
-
-    if (command_redacted) {
-      written.command.command = command.view();
-    }
-
-    if (output_redacted) {
-      written.command.output = output;
-    }
-
-    if (written.kind == HistoryEventKind::launch_failed) {
-      flush();
-      if (!launch_writer_) {
-        launch_writer_.emplace(database_);
+      commitBatch();
+      if (!agent_commands_) {
+        agent_commands_.emplace(database_, &log_, writeOptions());
       }
 
       write([&] {
-        launch_writer_.getMut().persist(written);
+        agent_commands_.getMut().persist(kept, context);
       });
 
-      return;
-    }
-
-    auto& writer = paneWriter();
-
-    // Gathered with the events after it into one transaction, which a few events, a few
-    // milliseconds or an idle writer commit.
-    if (lanes_ && !batch_open_) {
-      const auto lock = readLock();
-
-      beginBatch();
-    }
-
-    write([&] {
-      writer.persist(written);
+      reply.send(RequestCompleted{.request_id = request.request_id});
     });
+  }
 
-    if (batch_open_ && (++batch_count_ >= batch_events || std::chrono::steady_clock::now() - batch_started_ >= batch_age)) {
-      flush();
-    }
+  dispatch::DiskResult<> Database::record(const HistoryEventView& event) {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
+
+      // What the filters keep of the command and its output, redacted where they say: a redaction
+      // is copied out of its room, which the next write fills again, so only what held a secret is.
+      ds::String<ConcurrentMemory> command{memory_};
+      ds::Vec<Byte, ConcurrentMemory> output{memory_};
+      bool command_redacted = false;
+      bool output_redacted = false;
+      auto written = event;
+
+      {
+        const auto kept = keptPaneEvent(filters_, event, redaction_.command(), redaction_.output());
+        if (!kept) {
+          return;
+        }
+
+        command_redacted = kept->command.command.data() != event.command.command.data();
+        output_redacted = kept->command.output.data() != event.command.output.data();
+        if (command_redacted) {
+          command.assign(kept->command.command);
+        }
+
+        if (output_redacted) {
+          output.extend(kept->command.output);
+        }
+
+        written.command.output_observed = kept->command.output_observed;
+      }
+
+      if (command_redacted) {
+        written.command.command = command.view();
+      }
+
+      if (output_redacted) {
+        written.command.output = output;
+      }
+
+      if (written.kind == HistoryEventKind::launch_failed) {
+        commitBatch();
+        if (!launch_writer_) {
+          launch_writer_.emplace(database_);
+        }
+
+        write([&] {
+          launch_writer_.getMut().persist(written);
+        });
+
+        return;
+      }
+
+      auto& writer = paneWriter();
+
+      // Gathered with the events after it into one transaction, which a few events, a few
+      // milliseconds or an idle writer commit.
+      if (lanes_ && !batch_open_) {
+        const auto lock = readLock();
+
+        beginBatch();
+      }
+
+      write([&] {
+        writer.persist(written);
+      });
+
+      if (batch_open_ && (++batch_count_ >= batch_events || std::chrono::steady_clock::now() - batch_started_ >= batch_age)) {
+        commitBatch();
+      }
+    });
   }
 
   bool Database::accepts(const HistoryEventView& event) const noexcept {
@@ -782,125 +796,131 @@ WHERE status = 2
     return !command || filters_.recordsPane(event.command.command, event.command.directory);
   }
 
-  void Database::importEntries(const ImportHistory& request, EncodedReply<ConcurrentMemory>& reply) {
-    upgrade();
-    flush();
-    write([&] {
-      const ImportIdentity identity{request.source};
-      WriteScope scope{database_};
-      HistoryTexts texts{database_};
-      Statement session{database_, "INSERT OR IGNORE INTO session(id, pane_id, location_kind, location_id, tab_id, workspace_path, shell, started_at_ms) VALUES(?1, ?2, 0, ?2, ?2, '', ?3, ?4)"};
+  dispatch::DiskResult<> Database::importEntries(const ImportHistory& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
+      commitBatch();
+      write([&] {
+        const ImportIdentity identity{request.source};
+        WriteScope scope{database_};
+        HistoryTexts texts{database_};
+        Statement session{database_, "INSERT OR IGNORE INTO session(id, pane_id, location_kind, location_id, tab_id, workspace_path, shell, started_at_ms) VALUES(?1, ?2, 0, ?2, ?2, '', ?3, ?4)"};
 
-      session.bind(1, std::span{identity.session});
-      session.bind(2, integer(identity.pane));
-      session.bind(3, request.source);
-      session.bind(4, request.entries.front().started_at_ms);
-      session.finish();
+        session.bind(1, std::span{identity.session});
+        session.bind(2, integer(identity.pane));
+        session.bind(3, request.source);
+        session.bind(4, request.entries.front().started_at_ms);
+        session.finish();
 
-      // An entry is known by what it ran and when, not by where the file holds it, so importing
-      // a file again, grown or trimmed, adds only the runs it did not have; base_sequence numbers
-      // nothing. Two runs of one command at one time differ by the milliseconds the importer adds
-      // to the later ones, or, sent in one request, by their order in it. A line passes the
-      // filters a recorded command passes, with the directory its source knew.
-      Statement command{database_, "INSERT OR IGNORE INTO command(session_id, pane_id, location_kind, location_id, tab_id, sequence, text_id, cwd, workspace_path, started_at_ms, duration_ns, exit_code, status, author, origin, host, shell, cwd_key) VALUES(?1, ?2, 0, ?2, ?2, ?3, ?4, ?7, '', ?5, ?9, ?10, 0, 0, 0, ?6, '', ?8) RETURNING id"};
-      ds::Map<std::uint64_t, std::uint32_t, ConcurrentMemory> runs{memory_};
-      FixedText<PATH_MAX> key;
+        // An entry is known by what it ran and when, not by where the file holds it, so importing
+        // a file again, grown or trimmed, adds only the runs it did not have; base_sequence numbers
+        // nothing. Two runs of one command at one time differ by the milliseconds the importer adds
+        // to the later ones, or, sent in one request, by their order in it. A line passes the
+        // filters a recorded command passes, with the directory its source knew.
+        Statement command{database_, "INSERT OR IGNORE INTO command(session_id, pane_id, location_kind, location_id, tab_id, sequence, text_id, cwd, workspace_path, started_at_ms, duration_ns, exit_code, status, author, origin, host, shell, cwd_key) VALUES(?1, ?2, 0, ?2, ?2, ?3, ?4, ?7, '', ?5, ?9, ?10, 0, 0, 0, ?6, '', ?8) RETURNING id"};
+        ds::Map<std::uint64_t, std::uint32_t, ConcurrentMemory> runs{memory_};
+        FixedText<PATH_MAX> key;
 
-      for (const auto& entry : request.entries) {
-        const auto hash = ImportIdentity::hash(static_cast<std::uint64_t>(entry.started_at_ms), entry.command);
-        auto* count = runs.findMut(hash);
-        const auto run = count == nullptr ? 0 : (*count)++;
+        for (const auto& entry : request.entries) {
+          const auto hash = ImportIdentity::hash(static_cast<std::uint64_t>(entry.started_at_ms), entry.command);
+          auto* count = runs.findMut(hash);
+          const auto run = count == nullptr ? 0 : (*count)++;
 
-        if (count == nullptr) {
-          runs.insert(hash, 1);
+          if (count == nullptr) {
+            runs.insert(hash, 1);
+          }
+
+          const auto kept = keptImportedCommand(filters_, entry.command, entry.cwd, redaction_.command());
+          if (!kept) {
+            continue;
+          }
+
+          keys_.key(entry.cwd, key);
+          command.reset();
+          command.bind(import_command_parameter::session, std::span{identity.session});
+          command.bind(import_command_parameter::pane, integer(identity.pane));
+          command.bind(import_command_parameter::sequence, ImportIdentity::entry(entry.started_at_ms, entry.command, run));
+          command.bind(import_command_parameter::text, texts.idOf(*kept));
+          command.bind(import_command_parameter::started_at, entry.started_at_ms);
+          command.bind(import_command_parameter::host, host_.view());
+          command.bind(import_command_parameter::cwd, writtenDirectory(entry.cwd));
+          command.bind(import_command_parameter::cwd_key, entry.cwd.empty() ? std::string_view{} : key.view());
+          command.bind(import_command_parameter::duration, std::max<std::int64_t>(0, entry.duration_ns));
+          if (entry.exit_code) {
+            command.bind(import_command_parameter::exit_code, *entry.exit_code);
+          } else {
+            command.bindNull(import_command_parameter::exit_code);
+          }
+
+          if (command.next()) {
+            log_.ran(command.integer(0), identity.pane);
+          }
         }
 
-        const auto kept = keptImportedCommand(filters_, entry.command, entry.cwd, redaction_.command());
-        if (!kept) {
-          continue;
-        }
-
-        keys_.key(entry.cwd, key);
         command.reset();
-        command.bind(import_command_parameter::session, std::span{identity.session});
-        command.bind(import_command_parameter::pane, integer(identity.pane));
-        command.bind(import_command_parameter::sequence, ImportIdentity::entry(entry.started_at_ms, entry.command, run));
-        command.bind(import_command_parameter::text, texts.idOf(*kept));
-        command.bind(import_command_parameter::started_at, entry.started_at_ms);
-        command.bind(import_command_parameter::host, host_.view());
-        command.bind(import_command_parameter::cwd, writtenDirectory(entry.cwd));
-        command.bind(import_command_parameter::cwd_key, entry.cwd.empty() ? std::string_view{} : key.view());
-        command.bind(import_command_parameter::duration, std::max<std::int64_t>(0, entry.duration_ns));
-        if (entry.exit_code) {
-          command.bind(import_command_parameter::exit_code, *entry.exit_code);
-        } else {
-          command.bindNull(import_command_parameter::exit_code);
-        }
-
-        if (command.next()) {
-          log_.ran(command.integer(0), identity.pane);
-        }
-      }
-
-      command.reset();
-      scope.commit();
-    });
-
-    reply.send(RequestCompleted{.request_id = request.request_id});
-  }
-
-  void Database::remove(const DeleteHistory& request, EncodedReply<ConcurrentMemory>& reply) {
-    upgrade();
-    const auto id = integer(request.id);
-    std::int64_t removed = 0;
-
-    flush();
-    write([&] {
-      Statement statement{database_, "DELETE FROM command WHERE id = ?1"};
-
-      statement.bind(1, id);
-      statement.finish();
-      removed = database_.changes();
-      if (removed != 0) {
-        log_.removed(id);
-      }
-    });
-
-    reply.send(HistoryPruned{.request_id = request.request_id, .removed = static_cast<std::uint64_t>(removed)});
-  }
-
-  void Database::removeCommand(const DeleteHistoryCommand& request, EncodedReply<ConcurrentMemory>& reply) {
-    upgrade();
-    const auto id = integer(request.id);
-    std::int64_t removed = 0;
-
-    flush();
-    write([&] {
-      WriteScope scope{database_};
-      Statement text{database_, "SELECT text_id FROM command WHERE id = ?1"};
-
-      text.bind(1, id);
-      if (!text.next()) {
         scope.commit();
-        return;
-      }
+      });
 
-      // The runs refer to the text, so deleting them all is one lookup of an index.
-      const auto text_id = text.integer(0);
-      Statement runs{database_, "DELETE FROM command WHERE text_id = ?1"};
-      Statement drop{database_, "DELETE FROM command_text WHERE id = ?1"};
-
-      runs.bind(1, text_id);
-      runs.finish();
-      removed = database_.changes();
-      drop.bind(1, text_id);
-      drop.finish();
-      scope.commit();
-      forgetTexts();
-      log_.removedText(text_id, id);
+      reply.send(RequestCompleted{.request_id = request.request_id});
     });
+  }
 
-    reply.send(HistoryPruned{.request_id = request.request_id, .removed = static_cast<std::uint64_t>(removed)});
+  dispatch::DiskResult<> Database::remove(const DeleteHistory& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
+      const auto id = integer(request.id);
+      std::int64_t removed = 0;
+
+      commitBatch();
+      write([&] {
+        Statement statement{database_, "DELETE FROM command WHERE id = ?1"};
+
+        statement.bind(1, id);
+        statement.finish();
+        removed = database_.changes();
+        if (removed != 0) {
+          log_.removed(id);
+        }
+      });
+
+      reply.send(HistoryPruned{.request_id = request.request_id, .removed = static_cast<std::uint64_t>(removed)});
+    });
+  }
+
+  dispatch::DiskResult<> Database::removeCommand(const DeleteHistoryCommand& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
+      const auto id = integer(request.id);
+      std::int64_t removed = 0;
+
+      commitBatch();
+      write([&] {
+        WriteScope scope{database_};
+        Statement text{database_, "SELECT text_id FROM command WHERE id = ?1"};
+
+        text.bind(1, id);
+        if (!text.next()) {
+          scope.commit();
+          return;
+        }
+
+        // The runs refer to the text, so deleting them all is one lookup of an index.
+        const auto text_id = text.integer(0);
+        Statement runs{database_, "DELETE FROM command WHERE text_id = ?1"};
+        Statement drop{database_, "DELETE FROM command_text WHERE id = ?1"};
+
+        runs.bind(1, text_id);
+        runs.finish();
+        removed = database_.changes();
+        drop.bind(1, text_id);
+        drop.finish();
+        scope.commit();
+        forgetTexts();
+        log_.removedText(text_id, id);
+      });
+
+      reply.send(HistoryPruned{.request_id = request.request_id, .removed = static_cast<std::uint64_t>(removed)});
+    });
   }
 
   void Database::appendPruneFilters(ds::String<ConcurrentMemory>& sql, const RewriteHistory& request) {
@@ -933,166 +953,174 @@ WHERE status = 2
     bindScope(statement, request.scope, request.scope_value, keys, key);
   }
 
-  void Database::prune(const PruneHistory& request, EncodedReply<ConcurrentMemory>& reply) {
-    const RewriteHistory matched{.scope = request.scope, .scope_value = request.scope_value, .before_ms = request.before_ms, .failed_only = request.failed_only, .match = request.match};
+  dispatch::DiskResult<> Database::prune(const PruneHistory& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      const RewriteHistory matched{.scope = request.scope, .scope_value = request.scope_value, .before_ms = request.before_ms, .failed_only = request.failed_only, .match = request.match};
 
-    upgrade();
-    std::int64_t removed = 0;
+      upgradeOnce();
+      std::int64_t removed = 0;
 
-    flush();
-    write([&] {
-      auto filters = string(" WHERE 1=1");
+      commitBatch();
+      write([&] {
+        auto filters = string(" WHERE 1=1");
 
-      appendPruneFilters(filters, matched);
-      // A dry run counts what the same selection would remove, so a preview is exactly the prune.
-      auto sql = string(request.dry_run ? "SELECT COUNT(*) FROM command WHERE id IN (" : "DELETE FROM command WHERE id IN (");
+        appendPruneFilters(filters, matched);
+        // A dry run counts what the same selection would remove, so a preview is exactly the prune.
+        auto sql = string(request.dry_run ? "SELECT COUNT(*) FROM command WHERE id IN (" : "DELETE FROM command WHERE id IN (");
 
-      if (request.keep_runs != 0) {
-        // The newest keep_runs runs of each command in each directory on each machine stay.
-        sql.append("SELECT id FROM (SELECT c.id, ROW_NUMBER() OVER (PARTITION BY c.text_id, c.cwd_key, c.host ORDER BY c.started_at_ms DESC, c.id DESC) AS kept FROM command c");
-        sql.append(filters.view());
-        sql.append(") WHERE kept > ?7)");
-      } else {
-        sql.append("SELECT c.id FROM command c");
-        sql.append(filters.view());
-        sql.append(")");
-      }
+        if (request.keep_runs != 0) {
+          // The newest keep_runs runs of each command in each directory on each machine stay.
+          sql.append("SELECT id FROM (SELECT c.id, ROW_NUMBER() OVER (PARTITION BY c.text_id, c.cwd_key, c.host ORDER BY c.started_at_ms DESC, c.id DESC) AS kept FROM command c");
+          sql.append(filters.view());
+          sql.append(") WHERE kept > ?7)");
+        } else {
+          sql.append("SELECT c.id FROM command c");
+          sql.append(filters.view());
+          sql.append(")");
+        }
 
-      Statement statement{database_, sql};
+        Statement statement{database_, sql};
 
-      bindPruneFilters(statement, matched, keys_, prune_scope_key_);
-      if (request.keep_runs != 0) {
-        statement.bind(query_parameter::keep, std::int64_t{request.keep_runs});
-      }
+        bindPruneFilters(statement, matched, keys_, prune_scope_key_);
+        if (request.keep_runs != 0) {
+          statement.bind(query_parameter::keep, std::int64_t{request.keep_runs});
+        }
 
-      if (request.dry_run) {
-        removed = statement.next() ? statement.integer(0) : 0;
-        statement.reset();
-        return;
-      }
+        if (request.dry_run) {
+          removed = statement.next() ? statement.integer(0) : 0;
+          statement.reset();
+          return;
+        }
 
-      statement.finish();
-      removed = database_.changes();
-      if (removed != 0) {
-        log_.many();
-      }
+        statement.finish();
+        removed = database_.changes();
+        if (removed != 0) {
+          log_.many();
+        }
+      });
+
+      reply.send(HistoryPruned{.request_id = request.request_id, .removed = static_cast<std::uint64_t>(removed)});
     });
-
-    reply.send(HistoryPruned{.request_id = request.request_id, .removed = static_cast<std::uint64_t>(removed)});
   }
 
-  void Database::rewrite(const RewriteHistory& request, EncodedReply<ConcurrentMemory>& reply) {
-    constexpr std::int64_t page_rows = 256;
-    HistoryRewritten result{.request_id = request.request_id};
+  dispatch::DiskResult<> Database::rewrite(const RewriteHistory& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      constexpr std::int64_t page_rows = 256;
+      HistoryRewritten result{.request_id = request.request_id};
 
-    upgrade();
-    flush();
-    write([&] {
-      auto sql = string("SELECT c.id, t.text, c.cwd, c.author FROM command c JOIN command_text t ON t.id = c.text_id WHERE c.id > ?1");
+      upgradeOnce();
+      commitBatch();
+      write([&] {
+        auto sql = string("SELECT c.id, t.text, c.cwd, c.author FROM command c JOIN command_text t ON t.id = c.text_id WHERE c.id > ?1");
 
-      appendPruneFilters(sql, request);
-      sql.append(" ORDER BY c.id LIMIT ?8");
-      WriteScope scope{database_};
-      HistoryTexts known{database_};
-      Statement rows{database_, sql};
-      Statement output{database_, "SELECT content, observed_bytes FROM command_output WHERE command_id = ?1"};
-      Statement output_index{database_, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'command_output_fts'"};
-      const bool indexed = output_index.next();
-      ds::String<ConcurrentMemory> plain{memory_};
+        appendPruneFilters(sql, request);
+        sql.append(" ORDER BY c.id LIMIT ?8");
+        WriteScope scope{database_};
+        HistoryTexts known{database_};
+        Statement rows{database_, sql};
+        Statement output{database_, "SELECT content, observed_bytes FROM command_output WHERE command_id = ?1"};
+        Statement output_index{database_, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'command_output_fts'"};
+        const bool indexed = output_index.next();
+        ds::String<ConcurrentMemory> plain{memory_};
 
-      output_index.reset();
-      RewriteWriters writers{
-          .remove = Statement{database_, "DELETE FROM command WHERE id = ?1"},
-          .command = Statement{database_, "UPDATE command SET text_id = ?2 WHERE id = ?1"},
-          .output = Statement{database_, "UPDATE command_output SET content = ?2, observed_bytes = ?3 WHERE command_id = ?1"},
-          .unindex = indexed ? ds::Option<Statement>{std::in_place, database_, "DELETE FROM command_output_fts WHERE rowid = ?1"} : ds::none,
-          .index = indexed ? ds::Option<Statement>{std::in_place, database_, "INSERT INTO command_output_fts(rowid, content) VALUES (?1, ?2)"} : ds::none,
-      };
+        output_index.reset();
+        RewriteWriters writers{
+            .remove = Statement{database_, "DELETE FROM command WHERE id = ?1"},
+            .command = Statement{database_, "UPDATE command SET text_id = ?2 WHERE id = ?1"},
+            .output = Statement{database_, "UPDATE command_output SET content = ?2, observed_bytes = ?3 WHERE command_id = ?1"},
+            .unindex = indexed ? ds::Option<Statement>{std::in_place, database_, "DELETE FROM command_output_fts WHERE rowid = ?1"} : ds::none,
+            .index = indexed ? ds::Option<Statement>{std::in_place, database_, "INSERT INTO command_output_fts(rowid, content) VALUES (?1, ?2)"} : ds::none,
+        };
 
-      ds::Vec<RewriteChange, ConcurrentMemory> changes{memory_};
-      ds::String<ConcurrentMemory> texts{memory_};
-      RewritePage page{.filters = filters_, .redaction = redaction_, .rows = rows, .output = output, .writers = writers, .known = known, .texts = texts, .plain = plain, .changes = changes, .result = result, .dry_run = request.dry_run};
-      std::int64_t after = 0;
+        ds::Vec<RewriteChange, ConcurrentMemory> changes{memory_};
+        ds::String<ConcurrentMemory> texts{memory_};
+        RewritePage page{.filters = filters_, .redaction = redaction_, .rows = rows, .output = output, .writers = writers, .known = known, .texts = texts, .plain = plain, .changes = changes, .result = result, .dry_run = request.dry_run};
+        std::int64_t after = 0;
 
-      // A page of entries past the last one read is decided, its statements finished, then written.
-      for (std::int64_t read = page_rows; read == page_rows;) {
-        page.rows.reset();
-        page.rows.bind(rewrite_parameter::after, after);
-        bindPruneFilters(page.rows, request, keys_, prune_scope_key_);
-        page.rows.bind(rewrite_parameter::limit, page_rows);
-        read = rewritePage(page, after);
-      }
+        // A page of entries past the last one read is decided, its statements finished, then written.
+        for (std::int64_t read = page_rows; read == page_rows;) {
+          page.rows.reset();
+          page.rows.bind(rewrite_parameter::after, after);
+          bindPruneFilters(page.rows, request, keys_, prune_scope_key_);
+          page.rows.bind(rewrite_parameter::limit, page_rows);
+          read = rewritePage(page, after);
+        }
 
-      if (request.dry_run || result.removed + result.redacted == 0) {
-        return;
-      }
+        if (request.dry_run || result.removed + result.redacted == 0) {
+          return;
+        }
 
-      // The texts no run points at any more go, and the index loads again.
-      Statement orphans{database_, "DELETE FROM command_text WHERE NOT EXISTS (SELECT 1 FROM command WHERE command.text_id = command_text.id)"};
+        // The texts no run points at any more go, and the index loads again.
+        Statement orphans{database_, "DELETE FROM command_text WHERE NOT EXISTS (SELECT 1 FROM command WHERE command.text_id = command_text.id)"};
 
-      orphans.finish();
-      scope.commit();
-      forgetTexts();
-      log_.many();
-    });
-
-    reply.send(result);
-  }
-
-  void Database::choose(const ChooseHistoryEntry& request, EncodedReply<ConcurrentMemory>& reply) {
-    upgrade();
-    flush();
-
-    auto& writer = paneWriter();
-    const auto lock = readLock();
-    Statement entry{database_, "SELECT text_id, cwd_key FROM command WHERE id = ?1"};
-
-    entry.bind(1, integer(request.id));
-    if (entry.next()) {
-      writer.choose(request.pane_id, entry.integer(0), entry.text(1), wallMilliseconds());
-    }
-
-    reply.send(RequestCompleted{.request_id = request.request_id});
-  }
-
-  void Database::maintain(std::int64_t now_ms) {
-    upgrade();
-    constexpr std::int64_t interval_ms = std::int64_t{10} * 60 * 1000;
-
-    flush();
-    checkpoint();
-    if (maintained_ms_ != 0 && now_ms - maintained_ms_ < interval_ms) {
-      return;
-    }
-
-    maintained_ms_ = now_ms;
-    retain(now_ms);
-
-    const auto lock = readLock();
-
-    // The texts no run refers to any more, and the indexed outputs of runs that went.
-    {
-      Statement orphans{database_, "DELETE FROM command_text WHERE NOT EXISTS (SELECT 1 FROM command c WHERE c.text_id = command_text.id) RETURNING id"};
-      ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory> changes{memory_};
-
-      while (orphans.next()) {
-        auto& change = changes.emplace(memory_);
-
-        change.kind = HistoryIndexFeed::Kind::remove_text;
-        change.run.text_id = orphans.integer(0);
-      }
-
-      if (!changes.empty()) {
+        orphans.finish();
+        scope.commit();
         forgetTexts();
-        feed_.publish(changes);
+        log_.many();
+      });
+
+      reply.send(result);
+    });
+  }
+
+  dispatch::DiskResult<> Database::choose(const ChooseHistoryEntry& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
+      commitBatch();
+
+      auto& writer = paneWriter();
+      const auto lock = readLock();
+      Statement entry{database_, "SELECT text_id, cwd_key FROM command WHERE id = ?1"};
+
+      entry.bind(1, integer(request.id));
+      if (entry.next()) {
+        writer.choose(request.pane_id, entry.integer(0), entry.text(1), wallMilliseconds());
       }
-    }
 
-    database_.tryExecute("DELETE FROM command_output_fts WHERE rowid NOT IN (SELECT command_id FROM command_output)");
+      reply.send(RequestCompleted{.request_id = request.request_id});
+    });
+  }
 
-    convertVacuum();
-    database_.tryExecute("PRAGMA incremental_vacuum(4096)");
-    database_.tryExecute("PRAGMA optimize");
+  dispatch::DiskResult<> Database::maintain(std::int64_t now_ms) {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
+      constexpr std::int64_t interval_ms = std::int64_t{10} * 60 * 1000;
+
+      commitBatch();
+      checkpoint();
+      if (maintained_ms_ != 0 && now_ms - maintained_ms_ < interval_ms) {
+        return;
+      }
+
+      maintained_ms_ = now_ms;
+      retain(now_ms);
+
+      const auto lock = readLock();
+
+      // The texts no run refers to any more, and the indexed outputs of runs that went.
+      {
+        Statement orphans{database_, "DELETE FROM command_text WHERE NOT EXISTS (SELECT 1 FROM command c WHERE c.text_id = command_text.id) RETURNING id"};
+        ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory> changes{memory_};
+
+        while (orphans.next()) {
+          auto& change = changes.emplace(memory_);
+
+          change.kind = HistoryIndexFeed::Kind::remove_text;
+          change.run.text_id = orphans.integer(0);
+        }
+
+        if (!changes.empty()) {
+          forgetTexts();
+          feed_.publish(changes);
+        }
+      }
+
+      database_.tryExecute("DELETE FROM command_output_fts WHERE rowid NOT IN (SELECT command_id FROM command_output)");
+
+      convertVacuum();
+      database_.tryExecute("PRAGMA incremental_vacuum(4096)");
+      database_.tryExecute("PRAGMA optimize");
+    });
   }
 
   void Database::convertVacuum() {
@@ -1342,15 +1370,17 @@ WHERE status = 2
     throw;
   }
 
-  void Database::warm() {
-    if (!upgraded_.load(std::memory_order_acquire)) {
-      return;
-    }
+  dispatch::DiskResult<> Database::warm() {
+    return dispatch::onDisk([&] {
+      if (!upgraded_.load(std::memory_order_acquire)) {
+        return;
+      }
 
-    const auto lock = readLock();
+      const auto lock = readLock();
 
-    apply();
-    loadIndex(0);
+      apply();
+      loadIndex(0);
+    });
   }
 
   std::int64_t Database::newestId() {
@@ -1360,66 +1390,68 @@ WHERE status = 2
     return boundary.integer(0);
   }
 
-  void Database::query(QueryHistory request, EncodedReply<ConcurrentMemory>& reply, const std::atomic<bool>* cancelled) {
-    TELAR_TRACE("history.query");
-    if (!readable(request.request_id, reply)) {
-      return;
-    }
-
-    const auto lock = readLock();
-
-    rows_.clear();
-    apply();
-    if (!match_scratch_) {
-      match_scratch_.emplace(memory_);
-    }
-
-    if (request.snapshot_id == 0) {
-      request.snapshot_id = static_cast<std::uint64_t>(newestId());
-    }
-
-    if (request.entry_id != 0 || request.output) {
-      if (request.output && request.entry_id == 0) {
-        queryOutput(request, reply);
+  dispatch::DiskResult<> Database::query(QueryHistory request, EncodedReply<ConcurrentMemory>& reply, const std::atomic<bool>* cancelled) {
+    return dispatch::onDisk([&] {
+      TELAR_TRACE("history.query");
+      if (!readable(request.request_id, reply)) {
         return;
       }
 
-      // The browser pastes the row it selected, whatever the other fields of the query say.
-      ds::String<ConcurrentMemory> sql{memory_, "SELECT "};
-
-      sql.append(HistoryRows::entry_columns);
-      sql.append(" FROM command c JOIN command_text t ON t.id = c.text_id WHERE c.id = ?1");
-      Statement statement{readerOf(reader_, database_), sql.view(), Preparation::kept};
-
-      statement.bind(1, integer(request.entry_id));
-      if (statement.next()) {
-        rows_.append(statement);
-      }
-
-      reply.send(HistoryResults{.request_id = request.request_id, .snapshot_id = request.snapshot_id, .entries = rows_.entries()});
-      return;
-    }
-
-    const Matcher matcher{memory_, request.match, request.query};
-
-    loadIndex(0);
-    if (index_.complete()) {
-      queryIndex(request, matcher, reply, cancelled);
-      return;
-    }
-
-    try {
-      [[tbc::unsafe("cancelled is this call's parameter, alive until it returns, and the scope ends inside it")]] const InterruptScope interrupt{readerOf(reader_, database_), cancelled};
-
-      querySql(request, matcher, reply);
-    } catch (const RequestError&) {
-      if (!cancelledBy(cancelled)) {
-        throw;
-      }
+      const auto lock = readLock();
 
       rows_.clear();
-      superseded(request, reply);
-    }
+      apply();
+      if (!match_scratch_) {
+        match_scratch_.emplace(memory_);
+      }
+
+      if (request.snapshot_id == 0) {
+        request.snapshot_id = static_cast<std::uint64_t>(newestId());
+      }
+
+      if (request.entry_id != 0 || request.output) {
+        if (request.output && request.entry_id == 0) {
+          queryOutput(request, reply);
+          return;
+        }
+
+        // The browser pastes the row it selected, whatever the other fields of the query say.
+        ds::String<ConcurrentMemory> sql{memory_, "SELECT "};
+
+        sql.append(HistoryRows::entry_columns);
+        sql.append(" FROM command c JOIN command_text t ON t.id = c.text_id WHERE c.id = ?1");
+        Statement statement{readerOf(reader_, database_), sql.view(), Preparation::kept};
+
+        statement.bind(1, integer(request.entry_id));
+        if (statement.next()) {
+          rows_.append(statement);
+        }
+
+        reply.send(HistoryResults{.request_id = request.request_id, .snapshot_id = request.snapshot_id, .entries = rows_.entries()});
+        return;
+      }
+
+      const Matcher matcher{memory_, request.match, request.query};
+
+      loadIndex(0);
+      if (index_.complete()) {
+        queryIndex(request, matcher, reply, cancelled);
+        return;
+      }
+
+      try {
+        [[tbc::unsafe("cancelled is this call's parameter, alive until it returns, and the scope ends inside it")]] const InterruptScope interrupt{readerOf(reader_, database_), cancelled};
+
+        querySql(request, matcher, reply);
+      } catch (const RequestError&) {
+        if (!cancelledBy(cancelled)) {
+          throw;
+        }
+
+        rows_.clear();
+        superseded(request, reply);
+      }
+    });
   }
 
   HistoryIndexQuery Database::indexQuery(const QueryHistory& request, const Matcher& matcher, const std::atomic<bool>* cancelled) {
@@ -1640,26 +1672,28 @@ WHERE status = 2
     }
   }
 
-  void Database::plan(QueryHistory request, ds::String<ConcurrentMemory>& out) {
-    const auto lock = readLock();
-    auto sql = string("EXPLAIN QUERY PLAN ");
+  dispatch::DiskResult<> Database::plan(QueryHistory request, ds::String<ConcurrentMemory>& out) {
+    return dispatch::onDisk([&] {
+      const auto lock = readLock();
+      auto sql = string("EXPLAIN QUERY PLAN ");
 
-    if (request.snapshot_id == 0) {
-      request.snapshot_id = static_cast<std::uint64_t>(newestId());
-    }
+      if (request.snapshot_id == 0) {
+        request.snapshot_id = static_cast<std::uint64_t>(newestId());
+      }
 
-    sqlOf(request, sql);
-    Statement statement{readerOf(reader_, database_), sql};
-    const bool indexed = !request.query.empty() && useIndex(request.query);
+      sqlOf(request, sql);
+      Statement statement{readerOf(reader_, database_), sql};
+      const bool indexed = !request.query.empty() && useIndex(request.query);
 
-    bindQuery(statement, request, indexed, keys_, scope_key_);
-    out.clear();
-    while (statement.next()) {
-      constexpr int detail_column = 3;
+      bindQuery(statement, request, indexed, keys_, scope_key_);
+      out.clear();
+      while (statement.next()) {
+        constexpr int detail_column = 3;
 
-      out.append(statement.text(detail_column));
-      out.push('\n');
-    }
+        out.append(statement.text(detail_column));
+        out.push('\n');
+      }
+    });
   }
 
   void Database::querySql(const QueryHistory& request, const Matcher& matcher, EncodedReply<ConcurrentMemory>& reply) {
@@ -1777,97 +1811,103 @@ WHERE status = 2
     reply.send(HistoryResults{.request_id = request.request_id, .snapshot_id = request.snapshot_id, .has_more = more, .entries = rows_.entries()});
   }
 
-  void Database::readOutput(const ReadHistoryOutput& request, EncodedReply<ConcurrentMemory>& reply) {
-    // An older file's outputs may still hold the marks its upgrade strips.
-    if (!readable(request.request_id, reply)) {
-      return;
-    }
-
-    const auto lock = readLock();
-    Statement statement{readerOf(reader_, database_), "SELECT content, truncated, observed_bytes FROM command_output WHERE command_id = ?1", Preparation::kept};
-
-    statement.bind(1, integer(request.id));
-    HistoryOutput result{.request_id = request.request_id, .id = request.id};
-
-    if (statement.next()) {
-      const auto text = statement.text(0);
-
-      result.content = byteView(text);
-      result.truncated = statement.integer(1) != 0;
-      result.observed_bytes = static_cast<std::uint64_t>(statement.integer(2));
-    }
-
-    reply.send(result);
-  }
-
-  void Database::workspaces(const QueryHistoryWorkspaces& request, EncodedReply<ConcurrentMemory>& reply) {
-    const auto lock = readLock();
-
-    rows_.clear();
-    // The paths that name no directory are left out here, not counted against the limit.
-    Statement recorded{readerOf(reader_, database_), "SELECT DISTINCT workspace_path FROM session WHERE workspace_path != '' AND length(CAST(workspace_path AS BLOB)) < ?2 AND instr(workspace_path, char(0)) = 0 LIMIT ?1", Preparation::kept};
-
-    // One more than a reply lists, to tell a full reply from a truncated one.
-    recorded.bind(1, static_cast<std::int64_t>(HistoryWorkspaces::maximum_paths) + 1);
-    recorded.bind(2, static_cast<std::int64_t>(max_path_bytes));
-    ds::Vec<std::string_view, ConcurrentMemory> paths{memory_};
-    HistoryWorkspaces result{.request_id = request.request_id};
-    std::size_t bytes = 0;
-
-    while (recorded.next()) {
-      const auto path = recorded.text(0);
-
-      // No directory has such a path, so it names no workspace to look for.
-      if (path.empty() || path.size() >= max_path_bytes || path.contains('\0')) {
-        continue;
+  dispatch::DiskResult<> Database::readOutput(const ReadHistoryOutput& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      // An older file's outputs may still hold the marks its upgrade strips.
+      if (!readable(request.request_id, reply)) {
+        return;
       }
 
-      if (paths.size() == HistoryWorkspaces::maximum_paths || bytes + path.size() > HistoryWorkspaces::maximum_bytes) {
-        result.truncated = true;
-        break;
+      const auto lock = readLock();
+      Statement statement{readerOf(reader_, database_), "SELECT content, truncated, observed_bytes FROM command_output WHERE command_id = ?1", Preparation::kept};
+
+      statement.bind(1, integer(request.id));
+      HistoryOutput result{.request_id = request.request_id, .id = request.id};
+
+      if (statement.next()) {
+        const auto text = statement.text(0);
+
+        result.content = byteView(text);
+        result.truncated = statement.integer(1) != 0;
+        result.observed_bytes = static_cast<std::uint64_t>(statement.integer(2));
       }
 
-      bytes += path.size();
-      paths.push(rows_.copy(path));
-    }
-
-    result.paths = paths;
-    reply.send(result);
+      reply.send(result);
+    });
   }
 
-  void Database::stats(const HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply) {
-    if (!readable(request.request_id, reply)) {
-      return;
-    }
+  dispatch::DiskResult<> Database::workspaces(const QueryHistoryWorkspaces& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      const auto lock = readLock();
 
-    const auto lock = readLock();
+      rows_.clear();
+      // The paths that name no directory are left out here, not counted against the limit.
+      Statement recorded{readerOf(reader_, database_), "SELECT DISTINCT workspace_path FROM session WHERE workspace_path != '' AND length(CAST(workspace_path AS BLOB)) < ?2 AND instr(workspace_path, char(0)) = 0 LIMIT ?1", Preparation::kept};
 
-    rows_.clear();
-    apply();
-    loadIndex(0);
-    if (!index_.complete()) {
-      statsSql(request, reply);
-      return;
-    }
+      // One more than a reply lists, to tell a full reply from a truncated one.
+      recorded.bind(1, static_cast<std::int64_t>(HistoryWorkspaces::maximum_paths) + 1);
+      recorded.bind(2, static_cast<std::int64_t>(max_path_bytes));
+      ds::Vec<std::string_view, ConcurrentMemory> paths{memory_};
+      HistoryWorkspaces result{.request_id = request.request_id};
+      std::size_t bytes = 0;
 
-    HistoryIndexStatsQuery query{.scope = request.scope, .since_ms = request.since_ms};
+      while (recorded.next()) {
+        const auto path = recorded.text(0);
 
-    if (request.scope == HistoryScope::cwd || request.scope == HistoryScope::workspace) {
-      keys_.key(std::get<std::string_view>(request.scope_value), scope_key_);
-      query.scope_key = scope_key_.view();
-    } else if (request.scope == HistoryScope::pane) {
-      query.pane = std::get<std::uint64_t>(request.scope_value);
-    }
+        // No directory has such a path, so it names no workspace to look for.
+        if (path.empty() || path.size() >= max_path_bytes || path.contains('\0')) {
+          continue;
+        }
 
-    const auto counted = index_.stats(query);
-    ds::Array<HistoryStatsEntry, maximum_stats_results> top;
-    const auto count = std::min(counted.top.size(), maximum_stats_results);
+        if (paths.size() == HistoryWorkspaces::maximum_paths || bytes + path.size() > HistoryWorkspaces::maximum_bytes) {
+          result.truncated = true;
+          break;
+        }
 
-    for (std::size_t index = 0; index < count; ++index) {
-      top.atMut(index) = {.count = counted.top[index].count, .command = rows_.copy(counted.top[index].group)};
-    }
+        bytes += path.size();
+        paths.push(rows_.copy(path));
+      }
 
-    reply.send(HistoryStatsResult{.request_id = request.request_id, .total = counted.total, .unique = counted.unique, .top = std::span{top}.first(count)});
+      result.paths = paths;
+      reply.send(result);
+    });
+  }
+
+  dispatch::DiskResult<> Database::stats(const HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      if (!readable(request.request_id, reply)) {
+        return;
+      }
+
+      const auto lock = readLock();
+
+      rows_.clear();
+      apply();
+      loadIndex(0);
+      if (!index_.complete()) {
+        statsSql(request, reply);
+        return;
+      }
+
+      HistoryIndexStatsQuery query{.scope = request.scope, .since_ms = request.since_ms};
+
+      if (request.scope == HistoryScope::cwd || request.scope == HistoryScope::workspace) {
+        keys_.key(std::get<std::string_view>(request.scope_value), scope_key_);
+        query.scope_key = scope_key_.view();
+      } else if (request.scope == HistoryScope::pane) {
+        query.pane = std::get<std::uint64_t>(request.scope_value);
+      }
+
+      const auto counted = index_.stats(query);
+      ds::Array<HistoryStatsEntry, maximum_stats_results> top;
+      const auto count = std::min(counted.top.size(), maximum_stats_results);
+
+      for (std::size_t index = 0; index < count; ++index) {
+        top.atMut(index) = {.count = counted.top[index].count, .command = rows_.copy(counted.top[index].group)};
+      }
+
+      reply.send(HistoryStatsResult{.request_id = request.request_id, .total = counted.total, .unique = counted.unique, .top = std::span{top}.first(count)});
+    });
   }
 
   void Database::statsSql(const HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply) {

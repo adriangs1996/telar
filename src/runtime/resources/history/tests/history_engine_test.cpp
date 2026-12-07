@@ -16,6 +16,7 @@ import telar.wire.history;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 import telar.base.ds;
+import telar.runtime.dispatch;
 
 // What the history's search, its write path and its upkeep do, as a client and a pane see them:
 // commands recorded through the store, read back through its queries.
@@ -79,7 +80,7 @@ namespace {
         request.limit = 100;
       }
 
-      store.query(request, reply);
+      check(store.query(request, reply).has_value());
       DecodeStorage decoded{storage_};
 
       return Codec::decode<HistoryResults>(reply.payload(), decoded);
@@ -97,8 +98,8 @@ namespace {
     }
 
     template <typename Reply, typename Request>
-    Reply answer(void (Database::*call)(const Request&, EncodedReply<ConcurrentMemory>&), const Request& request) {
-      (store.*call)(request, reply);
+    Reply answer(dispatch::DiskResult<> (Database::*call)(const Request&, EncodedReply<ConcurrentMemory>&), const Request& request) {
+      check((store.*call)(request, reply).has_value());
       DecodeStorage decoded{storage_};
 
       return Codec::decode<Reply>(reply.payload(), decoded);
@@ -128,19 +129,21 @@ namespace {
   };
 
   void finished(History& history, const HistorySession& owner, const Run& run) {
-    history.store.record({
-        .kind = HistoryEventKind::command_finished,
-        .session = owner,
-        .command = {.command = run.command, .directory = run.directory, .host = run.host, .branch = run.branch, .started = {.milliseconds = run.started_ms}, .duration_ns = run.duration_ns, .exit_code = run.exit_code, .output = run.output, .output_observed = run.output.size()},
-    });
+    check(history.store.record({
+                                   .kind = HistoryEventKind::command_finished,
+                                   .session = owner,
+                                   .command = {.command = run.command, .directory = run.directory, .host = run.host, .branch = run.branch, .started = {.milliseconds = run.started_ms}, .duration_ns = run.duration_ns, .exit_code = run.exit_code, .output = run.output, .output_observed = run.output.size()},
+                               })
+            .has_value());
   }
 
   void started(History& history, const HistorySession& owner, const Run& run) {
-    history.store.record({
-        .kind = HistoryEventKind::command_started,
-        .session = owner,
-        .command = {.command = run.command, .directory = run.directory, .started = {.milliseconds = run.started_ms}, .status = HistoryStatus::running},
-    });
+    check(history.store.record({
+                                   .kind = HistoryEventKind::command_started,
+                                   .session = owner,
+                                   .command = {.command = run.command, .directory = run.directory, .started = {.milliseconds = run.started_ms}, .status = HistoryStatus::running},
+                               })
+            .has_value());
   }
 
   std::string matched(const HistoryEntry& entry) {
@@ -153,13 +156,13 @@ namespace {
     return text;
   }
 
-  ds::Option<FailureCode> failureOf(History& history, const QueryHistory& request) {
-    try {
-      history.query(request);
-      return ds::none;
-    } catch (const RequestError& error) {
-      return error.code();
+  ds::Option<FailureCode> failureOf(History& history, QueryHistory request) {
+    request.limit = 100;
+    if (const auto done = history.store.query(request, history.reply); !done) {
+      return done.error().code();
     }
+
+    return ds::none;
   }
 
   // Every mode of search finds what it should, ranked or by time, and says exactly where it
@@ -261,7 +264,7 @@ namespace {
 
       started(history, pane(1), {.command = "sleep 1000", .started_ms = 1000});
       started(history, pane(2, "/work", 2), {.command = "watch date", .started_ms = 1000});
-      history.store.record({.kind = HistoryEventKind::session_finished, .session = pane(2, "/work", 2), .finished_at_ms = 4000});
+      check(history.store.record({.kind = HistoryEventKind::session_finished, .session = pane(2, "/work", 2), .finished_at_ms = 4000}).has_value());
 
       const auto entries = history.query({.query = "watch"});
 
@@ -318,7 +321,7 @@ namespace {
     const auto mine = pane(2, "/work", 2, 5000);
     const auto other = pane(3, "/work", 3, 5000);
 
-    history.store.record({.kind = HistoryEventKind::session_started, .session = mine});
+    check(history.store.record({.kind = HistoryEventKind::session_started, .session = mine}).has_value());
     finished(history, older, {.command = "before the pane", .started_ms = 1000});
     finished(history, mine, {.command = "in the pane", .started_ms = 6000});
     finished(history, other, {.command = "elsewhere since", .started_ms = 7000});
@@ -515,7 +518,7 @@ namespace {
       finished(history, owner, {.command = std::format("command {}", index), .started_ms = 100 + index});
     }
 
-    history.store.maintain(std::int64_t{1} << 40U);
+    check(history.store.maintain(std::int64_t{1} << 40U).has_value());
     const auto left = history.query({.limit = 100});
 
     check(left.entries.size() == 10, "as many as the bound");
@@ -550,12 +553,12 @@ namespace {
 
     finished(history, owner, {.command = "ls", .directory = "/a", .started_ms = 300});
     started(history, pane(2, "/work", 2), {.command = "make", .directory = "/a", .started_ms = 400});
-    history.store.maintain(now);
+    check(history.store.maintain(now).has_value());
     check(starts() == std::vector<std::int64_t>{400, 300, 203, 202, 103, 102}, "the two newest of each, and the running one");
 
     finished(history, owner, {.command = "make", .directory = "/a", .started_ms = 500});
     finished(history, owner, {.command = "make", .directory = "/a", .started_ms = 501});
-    history.store.maintain(now + past_interval);
+    check(history.store.maintain(now + past_interval).has_value());
     check(starts() == std::vector<std::int64_t>{501, 500, 400, 300, 203, 202}, "the runs recorded since push the older ones out");
   }
 
@@ -644,12 +647,12 @@ INSERT INTO command_output VALUES (9, 'built', 0, 5);
     std::vector<Byte> storage(64 * 1024);
 
     history.store.separateLanes();
-    history.store.query(QueryHistory{.request_id = 5, .limit = 10}, history.reply);
+    check(history.store.query(QueryHistory{.request_id = 5, .limit = 10}, history.reply).has_value());
     DecodeStorage decoded{storage};
     const auto upgrading = Codec::decode<RequestFailed>(history.reply.payload(), decoded);
 
     check(upgrading.request_id == 5 && upgrading.message == "History is upgrading", "a search before the upgrade is told so");
-    history.store.maintain(std::int64_t{1} << 40U);
+    check(history.store.maintain(std::int64_t{1} << 40U).has_value());
     check(history.query({}).entries.size() == 4, "once upgraded, every run is there");
   }
 
@@ -779,7 +782,7 @@ INSERT INTO command_output VALUES (9, 'built', 0, 5);
     const std::atomic<bool> cancelled{true};
     std::vector<Byte> storage(64 * 1024);
 
-    history.store.query(QueryHistory{.request_id = 9, .query = "cmd", .match = HistoryMatch::fuzzy, .limit = 10}, history.reply, &cancelled);
+    check(history.store.query(QueryHistory{.request_id = 9, .query = "cmd", .match = HistoryMatch::fuzzy, .limit = 10}, history.reply, &cancelled).has_value());
     DecodeStorage decoded{storage};
     const auto failed = Codec::decode<RequestFailed>(history.reply.payload(), decoded);
 
@@ -833,15 +836,15 @@ INSERT INTO command_output VALUES (9, 'built', 0, 5);
     }
 
     for (const auto& query : {QueryHistory{.request_id = 1, .limit = 10, .snapshot_id = 20}, QueryHistory{.request_id = 2, .failed_only = true, .limit = 10}}) {
-      history.store.plan(query, plan);
+      check(history.store.plan(query, plan).has_value());
       check(plan.view().contains("command_started_at") && !plan.view().contains("TEMP B-TREE"), std::string{plan.view()});
     }
 
-    history.store.plan(QueryHistory{.request_id = 3, .scope = HistoryScope::cwd, .scope_value = std::string_view{"/work"}, .limit = 10}, plan);
+    check(history.store.plan(QueryHistory{.request_id = 3, .scope = HistoryScope::cwd, .scope_value = std::string_view{"/work"}, .limit = 10}, plan).has_value());
     check(plan.view().contains("command_cwd_key_started") && !plan.view().contains("TEMP B-TREE"), std::string{plan.view()});
 
     // The outputs a query matches come from their index, each found by its id.
-    history.store.plan(QueryHistory{.request_id = 4, .query = "error", .limit = 10, .output = true}, plan);
+    check(history.store.plan(QueryHistory{.request_id = 4, .query = "error", .limit = 10, .output = true}, plan).has_value());
     check(plan.view().contains("command_output_fts") && !plan.view().contains("SCAN c USING"), std::string{plan.view()});
   }
 

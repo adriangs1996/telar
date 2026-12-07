@@ -63,13 +63,12 @@ namespace {
   }
 
   void finished(Database& store, const HistorySession& owner, std::string_view command, std::string_view directory, ds::Option<int> exit_code = 0) {
-    store.record({.kind = HistoryEventKind::command_finished, .session = owner, .command = {.command = command, .directory = directory, .started = {}, .exit_code = exit_code}});
+    check(store.record({.kind = HistoryEventKind::command_finished, .session = owner, .command = {.command = command, .directory = directory, .started = {}, .exit_code = exit_code}}).has_value());
   }
 
-  std::vector<std::string> commands(Database& store, EncodedReply<ConcurrentMemory>& reply, QueryHistory query) {
+  // The commands `reply` lists, sorted.
+  std::vector<std::string> listed(EncodedReply<ConcurrentMemory>& reply) {
     std::vector<Byte> storage(8 * 1024 * 1024);
-
-    store.query(query, reply);
     const auto result = decodeReply<HistoryResults>(reply, storage);
     std::vector<std::string> found;
 
@@ -79,6 +78,11 @@ namespace {
 
     std::ranges::sort(found);
     return found;
+  }
+
+  std::vector<std::string> commands(Database& store, EncodedReply<ConcurrentMemory>& reply, QueryHistory query) {
+    check(store.query(query, reply).has_value());
+    return listed(reply);
   }
 
   struct IndexAllocationGate {
@@ -115,22 +119,21 @@ namespace {
     const std::vector<std::string> expected{"printf first", "printf second"};
 
     finished(store, owner, "printf first", "/one");
-    store.flush();
+    check(store.flush().has_value());
     if (already_loaded) {
       check(commands(store, reply, query) == std::vector<std::string>{"printf first"});
     }
 
     finished(store, owner, "printf second", "/two");
-    store.flush();
+    check(store.flush().has_value());
 
     const auto before = gate.allocations;
-    bool refused = false;
-
     gate.remaining = permitted;
-    try {
-      check(commands(store, reply, query) == expected);
-    } catch (const std::bad_alloc&) {
-      refused = true;
+    const auto done = store.query(query, reply);
+    const bool refused = !done && done.error().code() == FailureCode::resource_limit;
+
+    if (done) {
+      check(listed(reply) == expected);
     }
 
     const auto allocations = gate.allocations - before;
@@ -185,7 +188,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     EncodedReply reply{memory};
     std::vector<Byte> storage(64 * 1024);
 
-    store.query(QueryHistory{.request_id = 1, .limit = 10}, reply);
+    check(store.query(QueryHistory{.request_id = 1, .limit = 10}, reply).has_value());
     auto result = decodeReply<HistoryResults>(reply, storage);
 
     check(result.entries.size() == 1 && result.entries[0].command == "legacy command");
@@ -227,7 +230,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     EncodedReply reply{memory};
     std::vector<Byte> storage(64 * 1024);
 
-    store.readOutput(ReadHistoryOutput{.request_id = 1, .id = 1}, reply);
+    check(store.readOutput(ReadHistoryOutput{.request_id = 1, .id = 1}, reply).has_value());
     const auto result = decodeReply<HistoryOutput>(reply, storage);
     const std::string_view content{reinterpret_cast<const char*>(result.content.data()), result.content.size()};
 
@@ -249,7 +252,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
       finished(store, owner, command, "/work");
     }
 
-    store.removeCommand(DeleteHistoryCommand{.request_id = 1, .id = 4}, reply);
+    check(store.removeCommand(DeleteHistoryCommand{.request_id = 1, .id = 4}, reply).has_value());
     check(decodeReply<HistoryPruned>(reply, storage).removed == 3, "every run of the command goes");
     check(commands(store, reply, QueryHistory{.request_id = 2, .limit = 10}) == std::vector<std::string>{"pwd"}, "the other commands stay");
   }
@@ -310,7 +313,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     std::vector<Byte> storage(64 * 1024);
 
     finished(store, session(1, linked + "/"), "in the tree", linked + "/");
-    store.query(QueryHistory{.request_id = 1, .limit = 10}, reply);
+    check(store.query(QueryHistory{.request_id = 1, .limit = 10}, reply).has_value());
     const auto shown = decodeReply<HistoryResults>(reply, storage);
 
     check(shown.entries.size() == 1 && shown.entries[0].cwd == linked && shown.entries[0].workspace_path == linked, "the directory is shown as it was written");
@@ -356,13 +359,8 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     ConcurrentMemory& memory = adapter;
     Database store{memory, ":memory:"};
     EncodedReply reply{memory};
-    bool refused = false;
-
-    try {
-      store.record({.kind = HistoryEventKind::session_title, .session = session(7, "/tmp"), .title = {.session = {7}}});
-    } catch (const RequestError& error) {
-      refused = error.code() == FailureCode::invalid_request;
-    }
+    const auto done = store.record({.kind = HistoryEventKind::session_title, .session = session(7, "/tmp"), .title = {.session = {7}}});
+    const bool refused = !done && done.error().code() == FailureCode::invalid_request;
 
     check(refused, "a title for an unknown session was accepted");
 
@@ -389,7 +387,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     for (const auto match : {HistoryMatch::fts, HistoryMatch::fuzzy}) {
       QueryHistory query{.request_id = 1, .query = match == HistoryMatch::fuzzy ? "x" : "", .match = match, .limit = 100};
 
-      store.query(query, reply);
+      check(store.query(query, reply).has_value());
       check(reply.payload().size() <= max_payload_size, "a history page exceeds the frame limit");
       const auto first = decodeReply<HistoryResults>(reply, storage);
       std::set<std::string> seen;
@@ -403,7 +401,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
       query.request_id = 2;
       query.snapshot_id = first.snapshot_id;
       query.offset = static_cast<std::uint32_t>(first.entries.size());
-      store.query(query, reply);
+      check(store.query(query, reply).has_value());
       check(reply.payload().size() <= max_payload_size);
       const auto second = decodeReply<HistoryResults>(reply, storage);
 
@@ -426,7 +424,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     finished(store, owner, "failed", "/tmp", 2);
     finished(store, owner, "unknown exit", "/tmp", ds::none);
     finished(store, owner, "also failed", "/tmp", 1);
-    store.prune(PruneHistory{.request_id = 1, .failed_only = true}, reply);
+    check(store.prune(PruneHistory{.request_id = 1, .failed_only = true}, reply).has_value());
     check(decodeReply<HistoryPruned>(reply, storage.viewMut()).removed == 2);
     check(commands(store, reply, QueryHistory{.request_id = 2, .limit = 10}) == std::vector<std::string>{"succeeded", "unknown exit"});
   }
@@ -445,9 +443,9 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     const HistoryScopeValue project_a = std::string_view{"/project-a"};
 
     check(commands(store, reply, QueryHistory{.request_id = 1, .scope = HistoryScope::workspace, .scope_value = project_a, .limit = 10}) == std::vector<std::string>{"also in a", "in a"});
-    store.stats(HistoryStatsQuery{.request_id = 2, .scope = HistoryScope::workspace, .scope_value = project_a}, reply);
+    check(store.stats(HistoryStatsQuery{.request_id = 2, .scope = HistoryScope::workspace, .scope_value = project_a}, reply).has_value());
     check(decodeReply<HistoryStatsResult>(reply, storage.viewMut()).total == 2);
-    store.prune(PruneHistory{.request_id = 3, .scope = HistoryScope::workspace, .scope_value = project_a}, reply);
+    check(store.prune(PruneHistory{.request_id = 3, .scope = HistoryScope::workspace, .scope_value = project_a}, reply).has_value());
     check(decodeReply<HistoryPruned>(reply, storage.viewMut()).removed == 2);
     check(commands(store, reply, QueryHistory{.request_id = 4, .limit = 10}) == std::vector<std::string>{"in b"}, "pruning one workspace removed another's commands");
   }
@@ -459,13 +457,13 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     EncodedReply reply{memory};
     ds::Array<Byte, 4096> storage;
 
-    store.workspaces(QueryHistoryWorkspaces{.request_id = 1}, reply);
+    check(store.workspaces(QueryHistoryWorkspaces{.request_id = 1}, reply).has_value());
     check(decodeReply<HistoryWorkspaces>(reply, storage.viewMut()).paths.empty(), "a history without sessions records no workspace");
 
     finished(store, session(1, "/project-a"), "one", "/project-a");
     finished(store, session(2, "/project-a"), "two", "/project-a/src");
     finished(store, session(3, "/project-b"), "three", "/project-b");
-    store.workspaces(QueryHistoryWorkspaces{.request_id = 2}, reply);
+    check(store.workspaces(QueryHistoryWorkspaces{.request_id = 2}, reply).has_value());
     const auto listed = decodeReply<HistoryWorkspaces>(reply, storage.viewMut());
     std::vector<std::string> paths{listed.paths.begin(), listed.paths.end()};
 
@@ -490,7 +488,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
       finished(store, HistorySession{.id = {static_cast<Byte>(index % 256), static_cast<Byte>(index / 256), 1}, .pane = 1, .workspace_path = path, .shell = "/bin/sh"}, "work", path);
     }
 
-    store.workspaces(QueryHistoryWorkspaces{.request_id = 1}, reply);
+    check(store.workspaces(QueryHistoryWorkspaces{.request_id = 1}, reply).has_value());
     const auto listed = decodeReply<HistoryWorkspaces>(reply, storage);
 
     check(listed.paths.size() == HistoryWorkspaces::maximum_paths && !listed.truncated, "every workspace is listed");
@@ -505,17 +503,22 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     std::vector<Byte> storage(256 * 1024);
 
     finished(store, session(1, "/work"), std::string(std::size_t{64} * 1024, 'x'), "/work");
-    store.stats(HistoryStatsQuery{.request_id = 1}, reply);
+    check(store.stats(HistoryStatsQuery{.request_id = 1}, reply).has_value());
     const auto stats = decodeReply<HistoryStatsResult>(reply, storage);
 
     check(stats.total == 1 && stats.top.size() == 1 && stats.top.front().command.size() < std::size_t{64} * 1024, "the group is cut to what its entry carries");
   }
 
-  // The failure code `run` threw, or nothing when it returned.
+  // The failure code `run` threw or returned, or nothing when it succeeded.
   template <typename Run>
   ds::Option<FailureCode> requestFailure(Run run) {
     try {
-      run();
+      if constexpr (std::is_void_v<std::invoke_result_t<Run&>>) {
+        run();
+      } else if (const auto done = run(); !done) {
+        return done.error().code();
+      }
+
       return ds::none;
     } catch (const RequestError& error) {
       return error.code();
@@ -596,7 +599,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
 
     context.history_session.atMut(0) = 2;
     finished(store, session(1, "/tmp"), "typed by a human", "/tmp");
-    store.reportAgentCommand(ReportAgentCommand{.request_id = 1, .pane_id = 1, .pane_generation = 1, .phase = AgentCommandPhase::finished, .provider = "codex", .tool_call_id = "tool", .command = "run by an agent", .cwd = "/tmp", .exit_code = 0}, context, reply);
+    check(store.reportAgentCommand(ReportAgentCommand{.request_id = 1, .pane_id = 1, .pane_generation = 1, .phase = AgentCommandPhase::finished, .provider = "codex", .tool_call_id = "tool", .command = "run by an agent", .cwd = "/tmp", .exit_code = 0}, context, reply).has_value());
 
     check(commands(store, reply, QueryHistory{.request_id = 2, .author = HistoryAuthorFilter::agent, .limit = 10}) == std::vector<std::string>{"run by an agent"});
     check(commands(store, reply, QueryHistory{.request_id = 3, .author = HistoryAuthorFilter::human, .limit = 10}) == std::vector<std::string>{"typed by a human"});
@@ -663,7 +666,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     finished(store, owner, "the selected one", "/tmp");
     finished(store, owner, "newer", "/tmp");
     finished(store, owner, "newest", "/tmp");
-    store.query(QueryHistory{.request_id = 1, .limit = 10}, reply);
+    check(store.query(QueryHistory{.request_id = 1, .limit = 10}, reply).has_value());
     const auto all = decodeReply<HistoryResults>(reply, storage);
     const auto selected = std::ranges::find(all.entries, std::string_view{"the selected one"}, &HistoryEntry::command);
 
@@ -672,7 +675,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
 
     // The browser pastes the row it selected, whatever the other fields of the query say.
     for (const auto& query : {QueryHistory{.request_id = 2, .limit = 1, .entry_id = identity}, QueryHistory{.request_id = 3, .match = HistoryMatch::fuzzy, .distinct = true, .limit = 1, .entry_id = identity}}) {
-      store.query(query, reply);
+      check(store.query(query, reply).has_value());
       const auto result = decodeReply<HistoryResults>(reply, storage);
 
       check(result.entries.size() == 1 && result.entries[0].id == identity && result.entries[0].command == "the selected one");
@@ -703,7 +706,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
       EncodedReply reply{memory};
 
       const auto query = [&] {
-        store.query(QueryHistory{.request_id = 1, .limit = 10}, reply);
+        return store.query(QueryHistory{.request_id = 1, .limit = 10}, reply);
       };
 
       check(requestFailure(query) == FailureCode::internal, corruption);
@@ -722,13 +725,13 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     ReportAgentCommand request{.request_id = 1, .pane_id = 1, .pane_generation = 1, .phase = AgentCommandPhase::started, .provider = "codex", .command = "make", .cwd = "/tmp"};
 
     // A start nothing could later finish leaves no row running forever.
-    store.reportAgentCommand(request, context, reply);
+    check(store.reportAgentCommand(request, context, reply).has_value());
     check(commands(store, reply, QueryHistory{.request_id = 2, .limit = 10}).empty(), "a start without a tool call made a row");
 
     request.phase = AgentCommandPhase::finished;
     request.exit_code = 3;
-    store.reportAgentCommand(request, context, reply);
-    store.query(QueryHistory{.request_id = 3, .limit = 10}, reply);
+    check(store.reportAgentCommand(request, context, reply).has_value());
+    check(store.query(QueryHistory{.request_id = 3, .limit = 10}, reply).has_value());
     const auto result = decodeReply<HistoryResults>(reply, storage);
 
     check(result.entries.size() == 1 && result.entries[0].status == HistoryStatus::completed && result.entries[0].exit_code == 3);
@@ -742,11 +745,11 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     constexpr auto beyond = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) + 1;
 
     const auto remove = [&] {
-      store.remove(DeleteHistory{.request_id = 1, .id = beyond}, reply);
+      return store.remove(DeleteHistory{.request_id = 1, .id = beyond}, reply);
     };
 
     const auto read = [&] {
-      store.readOutput(ReadHistoryOutput{.request_id = 2, .id = beyond}, reply);
+      return store.readOutput(ReadHistoryOutput{.request_id = 2, .id = beyond}, reply);
     };
 
     check(requestFailure(remove) == FailureCode::invalid_request);
@@ -757,14 +760,14 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     const ds::Array<ImportHistoryEntry, 2> entries{ImportHistoryEntry{1, "first imported"}, ImportHistoryEntry{2, "second imported"}};
 
     for (const auto base : {static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()), beyond}) {
-      store.importEntries(ImportHistory{.request_id = 3, .source = "zsh", .base_sequence = base, .entries = entries}, reply);
+      check(store.importEntries(ImportHistory{.request_id = 3, .source = "zsh", .base_sequence = base, .entries = entries}, reply).has_value());
     }
 
     check(commands(store, reply, QueryHistory{.request_id = 4, .limit = 10}) == std::vector<std::string>{"first imported", "second imported"});
   }
 
   void importLines(Database& store, EncodedReply<ConcurrentMemory>& reply, std::string_view source, std::span<const ImportHistoryEntry> entries) {
-    store.importEntries(ImportHistory{.request_id = 1, .source = source, .entries = entries}, reply);
+    check(store.importEntries(ImportHistory{.request_id = 1, .source = source, .entries = entries}, reply).has_value());
   }
 
   // A histfile its shell trimmed from the front and then grew, imported again, adds exactly the
@@ -826,8 +829,8 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     const auto printed = "HOME=/home/me\n" + name + std::string(13, 'x') + "\nSHELL=/bin/zsh\n";
     const auto bytes = std::span{reinterpret_cast<const Byte*>(printed.data()), printed.size()};
 
-    store.record({.kind = HistoryEventKind::command_finished, .session = session(1, "/tmp"), .command = {.command = "env", .directory = "/tmp", .started = {}, .output = bytes, .output_observed = printed.size()}});
-    store.readOutput(ReadHistoryOutput{.request_id = 2, .id = 1}, reply);
+    check(store.record({.kind = HistoryEventKind::command_finished, .session = session(1, "/tmp"), .command = {.command = "env", .directory = "/tmp", .started = {}, .output = bytes, .output_observed = printed.size()}}).has_value());
+    check(store.readOutput(ReadHistoryOutput{.request_id = 2, .id = 1}, reply).has_value());
     ds::Array<Byte, 4096> storage;
     const auto output = decodeReply<HistoryOutput>(reply, storage.viewMut());
     const std::string_view kept{reinterpret_cast<const char*>(output.content.data()), output.content.size()};
@@ -897,7 +900,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     };
 
     importLines(store, reply, "atuin:/home/me/.local/share/atuin/history.db", entries);
-    store.query(QueryHistory{.request_id = 2, .limit = 10}, reply);
+    check(store.query(QueryHistory{.request_id = 2, .limit = 10}, reply).has_value());
     ds::Array<Byte, 4096> storage;
     const auto result = decodeReply<HistoryResults>(reply, storage.viewMut());
 
@@ -925,7 +928,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
 
       finished(before, session(1, "/tmp"), "vault login", "/tmp");
       finished(before, session(1, "/tmp"), "export API_TOKEN=abc123", "/tmp");
-      before.record({.kind = HistoryEventKind::command_finished, .session = session(1, "/tmp"), .command = {.command = "env", .directory = "/tmp", .started = {}, .output = bytes, .output_observed = printed.size()}});
+      check(before.record({.kind = HistoryEventKind::command_finished, .session = session(1, "/tmp"), .command = {.command = "env", .directory = "/tmp", .started = {}, .output = bytes, .output_observed = printed.size()}}).has_value());
       finished(before, session(1, "/tmp"), "make", "/tmp");
     }
 
@@ -936,18 +939,18 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     EncodedReply reply{memory};
     ds::Array<Byte, 4096> storage;
 
-    store.rewrite(RewriteHistory{.request_id = 1, .dry_run = true}, reply);
+    check(store.rewrite(RewriteHistory{.request_id = 1, .dry_run = true}, reply).has_value());
     const auto counted = decodeReply<HistoryRewritten>(reply, storage.viewMut());
 
     check(counted.removed == 1 && counted.redacted == 2);
     check(commands(store, reply, QueryHistory{.request_id = 2, .limit = 10}) == std::vector<std::string>{"env", "export API_TOKEN=abc123", "make", "vault login"});
 
-    store.rewrite(RewriteHistory{.request_id = 3}, reply);
+    check(store.rewrite(RewriteHistory{.request_id = 3}, reply).has_value());
     const auto done = decodeReply<HistoryRewritten>(reply, storage.viewMut());
 
     check(done.removed == 1 && done.redacted == 2);
     check(commands(store, reply, QueryHistory{.request_id = 4, .limit = 10}) == std::vector<std::string>{"env", "export API_TOKEN=[redacted]", "make"});
-    store.readOutput(ReadHistoryOutput{.request_id = 5, .id = 3}, reply);
+    check(store.readOutput(ReadHistoryOutput{.request_id = 5, .id = 3}, reply).has_value());
     const auto output = decodeReply<HistoryOutput>(reply, storage.viewMut());
 
     check(std::string_view{reinterpret_cast<const char*>(output.content.data()), output.content.size()} == "GITHUB_TOKEN=[redacted]\nok\n" && !output.truncated);

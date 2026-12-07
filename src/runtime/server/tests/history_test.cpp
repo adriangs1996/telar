@@ -123,7 +123,7 @@ namespace {
       EncodedReply reply{memory};
 
       if (!entries.empty()) {
-        store.importEntries(ImportHistory{.request_id = 1, .source = "fuzzy-ordering-shapes", .entries = entries}, reply);
+        check(store.importEntries(ImportHistory{.request_id = 1, .source = "fuzzy-ordering-shapes", .entries = entries}, reply).has_value());
       }
 
       // Listed by time, recency alone determines the reference pages, the fuzzy match only
@@ -154,7 +154,7 @@ namespace {
           }
 
           for (std::size_t offset = 0; offset <= expected.size() + page_size; offset += page_size) {
-            store.query(QueryHistory{.request_id = 2, .query = query, .match = HistoryMatch::fuzzy, .distinct = distinct, .limit = page_size, .offset = static_cast<std::uint32_t>(offset), .sort = HistorySort::time}, reply);
+            check(store.query(QueryHistory{.request_id = 2, .query = query, .match = HistoryMatch::fuzzy, .distinct = distinct, .limit = page_size, .offset = static_cast<std::uint32_t>(offset), .sort = HistorySort::time}, reply).has_value());
             const auto result = decodeReply<HistoryResults>(reply, storage.viewMut());
             const auto start = std::min(offset, expected.size());
             const auto size = std::min(page_size, expected.size() - start);
@@ -190,13 +190,13 @@ namespace {
 
     const ImportHistory import{.request_id = 1, .source = "test-history", .base_sequence = 10, .entries = entries};
 
-    store.importEntries(import, reply);
+    check(store.importEntries(import, reply).has_value());
     check(decodeReply<RequestCompleted>(reply, storage.viewMut()).request_id == 1);
-    store.importEntries(import, reply);
+    check(store.importEntries(import, reply).has_value());
 
     QueryHistory query{.request_id = 2, .limit = 2};
 
-    store.query(query, reply);
+    check(store.query(query, reply).has_value());
     auto results = decodeReply<HistoryResults>(reply, storage.viewMut());
 
     check(results.entries.size() == 2 && results.has_more);
@@ -208,43 +208,43 @@ namespace {
 
     const ds::Array<ImportHistoryEntry, 1> later{{{700, "newer command"}}};
 
-    store.importEntries(ImportHistory{.request_id = 3, .source = import.source, .base_sequence = 16, .entries = later}, reply);
-    store.query(query, reply);
+    check(store.importEntries(ImportHistory{.request_id = 3, .source = import.source, .base_sequence = 16, .entries = later}, reply).has_value());
+    check(store.query(query, reply).has_value());
     results = decodeReply<HistoryResults>(reply, storage.viewMut());
     check(results.entries[0].command == "cargo build" && results.entries[0].started_at_ms == 400);
     check(results.snapshot_id == query.snapshot_id);
 
     query = QueryHistory{.request_id = 4, .query = "gst", .match = HistoryMatch::fuzzy, .distinct = true, .limit = 10};
-    store.query(query, reply);
+    check(store.query(query, reply).has_value());
     results = decodeReply<HistoryResults>(reply, storage.viewMut());
     check(results.entries.size() == 1 && results.entries[0].command == "git status");
     query.query = "café";
     query.match = HistoryMatch::fts;
-    store.query(query, reply);
+    check(store.query(query, reply).has_value());
     results = decodeReply<HistoryResults>(reply, storage.viewMut());
     check(results.entries.size() == 1 && results.entries[0].id == newest);
 
     query.scope = HistoryScope::cwd;
     query.scope_value = std::string_view{"/not-imported"};
-    store.query(query, reply);
+    check(store.query(query, reply).has_value());
     check(decodeReply<HistoryResults>(reply, storage.viewMut()).entries.empty());
 
-    store.stats(HistoryStatsQuery{.request_id = 5}, reply);
+    check(store.stats(HistoryStatsQuery{.request_id = 5}, reply).has_value());
     const auto stats = decodeReply<HistoryStatsResult>(reply, storage.viewMut());
 
     check(stats.total == 7 && stats.unique == 4);
     check(stats.top[0].command == "git status" && stats.top[0].count == 3);
     check(stats.top[1].command == "cargo build" && stats.top[1].count == 2);
 
-    store.readOutput(ReadHistoryOutput{.request_id = 6, .id = newest}, reply);
+    check(store.readOutput(ReadHistoryOutput{.request_id = 6, .id = newest}, reply).has_value());
     check(decodeReply<HistoryOutput>(reply, storage.viewMut()).content.empty());
-    store.remove(DeleteHistory{.request_id = 7, .id = newest}, reply);
+    check(store.remove(DeleteHistory{.request_id = 7, .id = newest}, reply).has_value());
     check(decodeReply<HistoryPruned>(reply, storage.viewMut()).removed == 1);
-    store.remove(DeleteHistory{.request_id = 7, .id = newest}, reply);
+    check(store.remove(DeleteHistory{.request_id = 7, .id = newest}, reply).has_value());
     check(decodeReply<HistoryPruned>(reply, storage.viewMut()).removed == 0);
-    store.prune(PruneHistory{.request_id = 8, .before_ms = 400, .match = "git"}, reply);
+    check(store.prune(PruneHistory{.request_id = 8, .before_ms = 400, .match = "git"}, reply).has_value());
     check(decodeReply<HistoryPruned>(reply, storage.viewMut()).removed == 3);
-    store.stats(HistoryStatsQuery{.request_id = 9}, reply);
+    check(store.stats(HistoryStatsQuery{.request_id = 9}, reply).has_value());
     check(decodeReply<HistoryStatsResult>(reply, storage.viewMut()).total == 3);
   }
 
@@ -269,11 +269,11 @@ namespace {
       entries[2].command = zero_score_command;
       entries.front().command = "gb";
       entries[1].command = entries.back().command = "git build";
-      store.importEntries(ImportHistory{.request_id = 1, .source = "fuzzy-recency-boundary", .entries = entries}, reply);
+      check(store.importEntries(ImportHistory{.request_id = 1, .source = "fuzzy-recency-boundary", .entries = entries}, reply).has_value());
       ds::Array<Byte, 4096> storage;
       QueryHistory query{.request_id = 2, .query = "gb", .match = HistoryMatch::fuzzy, .limit = 10};
 
-      store.query(query, reply);
+      check(store.query(query, reply).has_value());
       auto result = decodeReply<HistoryResults>(reply, storage.viewMut());
 
       // Every run is searched, however many came after it: the oldest "gb", past 10,000 runs,
@@ -284,28 +284,28 @@ namespace {
       // A list of each command once counts commands toward the cap, not runs: the oldest "gb",
       // past 10,000 runs, is found, and scores first.
       query.distinct = true;
-      store.query(query, reply);
+      check(store.query(query, reply).has_value());
       result = decodeReply<HistoryResults>(reply, storage.viewMut());
       check(result.entries.size() == 3 && result.entries[0].id == 1 && result.entries[1].id == entry_count && result.entries[2].id == 3 && !result.has_more);
 
       query.snapshot_id = candidate_limit;
-      store.query(query, reply);
+      check(store.query(query, reply).has_value());
       result = decodeReply<HistoryResults>(reply, storage.viewMut());
       check(result.snapshot_id == candidate_limit && result.entries.size() == 3 && !result.has_more);
       check(result.entries[0].id == 1 && result.entries[1].id == 2 && result.entries[2].id == 3);
 
       query.limit = 1;
-      store.query(query, reply);
+      check(store.query(query, reply).has_value());
       result = decodeReply<HistoryResults>(reply, storage.viewMut());
       check(result.entries.size() == 1 && result.entries[0].id == 1 && result.has_more);
 
       query.offset = 1;
-      store.query(query, reply);
+      check(store.query(query, reply).has_value());
       result = decodeReply<HistoryResults>(reply, storage.viewMut());
       check(result.entries.size() == 1 && result.entries[0].id == 2 && result.has_more);
 
       query.offset = 2;
-      store.query(query, reply);
+      check(store.query(query, reply).has_value());
       result = decodeReply<HistoryResults>(reply, storage.viewMut());
       check(result.entries.size() == 1 && result.entries[0].id == 3 && !result.has_more);
     }
@@ -321,9 +321,9 @@ namespace {
     context.history_session.atMut(0) = 1;
     ReportAgentCommand request{.request_id = 1, .pane_id = 3, .pane_generation = 4, .phase = AgentCommandPhase::started, .provider = "codex", .tool_call_id = "tool-1", .command = "git status", .cwd = "/project"};
 
-    store.reportAgentCommand(request, context, reply);
-    store.reportAgentCommand(request, context, reply);
-    store.query(QueryHistory{.request_id = 2, .limit = 10}, reply);
+    check(store.reportAgentCommand(request, context, reply).has_value());
+    check(store.reportAgentCommand(request, context, reply).has_value());
+    check(store.query(QueryHistory{.request_id = 2, .limit = 10}, reply).has_value());
     auto result = decodeReply<HistoryResults>(reply, storage.viewMut());
 
     check(result.entries.size() == 1 && result.entries[0].status == HistoryStatus::running && result.entries[0].author == HistoryAuthor::agent);
@@ -334,15 +334,15 @@ namespace {
     request.command = "git status --short";
     request.cwd = "/project/subdirectory";
     context.received_at_ms = 1250;
-    store.reportAgentCommand(request, context, reply);
-    store.query(QueryHistory{.request_id = 3, .limit = 10}, reply);
+    check(store.reportAgentCommand(request, context, reply).has_value());
+    check(store.query(QueryHistory{.request_id = 3, .limit = 10}, reply).has_value());
     result = decodeReply<HistoryResults>(reply, storage.viewMut());
     check(result.entries.size() == 1 && result.entries[0].id == identity && result.entries[0].status == HistoryStatus::completed && result.entries[0].exit_code == 9);
     check(result.entries[0].command == request.command && result.entries[0].cwd == request.cwd);
     check(result.entries[0].started_at_ms == 1000 && result.entries[0].duration_ns == 250'000'000);
     request.tool_call_id = "tool-2";
-    store.reportAgentCommand(request, context, reply);
-    store.query(QueryHistory{.request_id = 4, .limit = 10}, reply);
+    check(store.reportAgentCommand(request, context, reply).has_value());
+    check(store.query(QueryHistory{.request_id = 4, .limit = 10}, reply).has_value());
     check(decodeReply<HistoryResults>(reply, storage.viewMut()).entries.size() == 2);
   }
 
@@ -359,13 +359,13 @@ namespace {
       resources::history::Database store{memory, path.c_str()};
       const ds::Array<ImportHistoryEntry, 1> entries{{{100, "retained after restart"}}};
 
-      store.importEntries(ImportHistory{.request_id = 1, .source = "persistence-test", .entries = entries}, reply);
+      check(store.importEntries(ImportHistory{.request_id = 1, .source = "persistence-test", .entries = entries}, reply).has_value());
     }
 
     {
       resources::history::Database reopened{memory, path.c_str()};
 
-      reopened.query(QueryHistory{.request_id = 2, .limit = 10}, reply);
+      check(reopened.query(QueryHistory{.request_id = 2, .limit = 10}, reply).has_value());
       ds::Array<Byte, 4096> storage;
       const auto result = decodeReply<HistoryResults>(reply, storage.viewMut());
 
@@ -563,10 +563,10 @@ namespace {
     EncodedReply reply{memory};
     const HistorySession session{.id = {9}, .pane = 3, .workspace_path = "/tmp", .shell = "/bin/sh"};
 
-    store.record({.kind = HistoryEventKind::command_finished, .session = session, .command = {.command = "export API_KEY=synthetic-test-value", .directory = "/tmp", .started = {}}});
-    store.reportAgentCommand(ReportAgentCommand{.request_id = 1, .pane_id = 3, .provider = "codex", .command = "token=synthetic-test-value"}, {}, reply);
-    store.record({.kind = HistoryEventKind::command_finished, .session = session, .command = {.command = "echo visible", .directory = "/tmp", .started = {}}});
-    store.query(QueryHistory{.request_id = 2, .limit = 10}, reply);
+    check(store.record({.kind = HistoryEventKind::command_finished, .session = session, .command = {.command = "export API_KEY=synthetic-test-value", .directory = "/tmp", .started = {}}}).has_value());
+    check(store.reportAgentCommand(ReportAgentCommand{.request_id = 1, .pane_id = 3, .provider = "codex", .command = "token=synthetic-test-value"}, {}, reply).has_value());
+    check(store.record({.kind = HistoryEventKind::command_finished, .session = session, .command = {.command = "echo visible", .directory = "/tmp", .started = {}}}).has_value());
+    check(store.query(QueryHistory{.request_id = 2, .limit = 10}, reply).has_value());
     ds::Array<Byte, 4096> storage;
     const auto result = decodeReply<HistoryResults>(reply, storage.viewMut());
 

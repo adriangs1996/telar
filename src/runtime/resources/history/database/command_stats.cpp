@@ -16,39 +16,41 @@ namespace telar::runtime::resources::history {
 
   }
 
-  void Database::commandStats(const QueryHistoryCommandStats& request, EncodedReply<ConcurrentMemory>& reply) {
-    if (!readable(request.request_id, reply)) {
-      return;
-    }
+  dispatch::DiskResult<> Database::commandStats(const QueryHistoryCommandStats& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      if (!readable(request.request_id, reply)) {
+        return;
+      }
 
-    const auto lock = readLock();
+      const auto lock = readLock();
 
-    apply();
-    loadIndex(0);
+      apply();
+      loadIndex(0);
 
-    ds::Array<std::uint32_t, QueryHistoryCommandStats::maximum_days> days{};
-    const auto per_day = days.viewMut().first(std::min<std::size_t>(request.days, QueryHistoryCommandStats::maximum_days));
-    const auto until_ms = request.until_ms != 0 ? request.until_ms : wallMilliseconds();
-    HistoryCommandStats result{.request_id = request.request_id, .per_day = per_day};
-    const auto text_id = commandTextId(request);
-    ds::Option<HistoryIndexCommandStats> found;
+      ds::Array<std::uint32_t, QueryHistoryCommandStats::maximum_days> days{};
+      const auto per_day = days.viewMut().first(std::min<std::size_t>(request.days, QueryHistoryCommandStats::maximum_days));
+      const auto until_ms = request.until_ms != 0 ? request.until_ms : wallMilliseconds();
+      HistoryCommandStats result{.request_id = request.request_id, .per_day = per_day};
+      const auto text_id = commandTextId(request);
+      ds::Option<HistoryIndexCommandStats> found;
 
-    if (text_id) {
-      found = index_.complete() ? index_.commandStats(*text_id, until_ms, per_day) : commandStatsSql(*text_id, until_ms, per_day);
-    }
+      if (text_id) {
+        found = index_.complete() ? index_.commandStats(*text_id, until_ms, per_day) : commandStatsSql(*text_id, until_ms, per_day);
+      }
 
-    if (found) {
-      result.found = true;
-      result.runs = found->runs;
-      result.measured = found->measured;
-      result.mean_duration_ms = found->measured != 0 ? found->measured_ms / found->measured : 0;
-      result.ended = found->ended;
-      result.succeeded = found->succeeded;
-      result.last_started_ms = found->last_started_ms;
-      result.last_exit = found->last_exit;
-    }
+      if (found) {
+        result.found = true;
+        result.runs = found->runs;
+        result.measured = found->measured;
+        result.mean_duration_ms = found->measured != 0 ? found->measured_ms / found->measured : 0;
+        result.ended = found->ended;
+        result.succeeded = found->succeeded;
+        result.last_started_ms = found->last_started_ms;
+        result.last_exit = found->last_exit;
+      }
 
-    reply.send(result);
+      reply.send(result);
+    });
   }
 
   ds::Option<std::int64_t> Database::commandTextId(const QueryHistoryCommandStats& request) {

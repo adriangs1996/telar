@@ -38,14 +38,10 @@ export namespace telar::runtime::resources {
     [[tbc::generic]] inline void execute(const Message& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
       TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{counters_.template operation<Message>()});
       if (database_) {
-        try {
-          Entry::run(*this, request, reply, context);
+        const auto done = Entry::run(*this, request, reply, context);
+        if (done || done.error().code() != FailureCode::internal) {
+          dispatch::answer(done, request, reply);
           return;
-        } catch (const RequestError& error) {
-          if (error.code() != FailureCode::internal) {
-            throw;
-          }
-        } catch (...) { // NOLINT(bugprone-empty-catch): any other failure is answered below as the history being unavailable
         }
       }
 
@@ -62,12 +58,8 @@ export namespace telar::runtime::resources {
     [[tbc::generic]] inline void record(Keep&& keep) {
       sample();
       TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{&counters_.writes});
-      if (database_) {
-        try {
-          keep(*this);
-          return;
-        } catch (...) { // NOLINT(bugprone-empty-catch): a record the database cannot write is counted below as a failed write
-        }
+      if (database_ && keep(*this)) {
+        return;
       }
 
       TELAR_DIAGNOSTIC(timing.fail());

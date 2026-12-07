@@ -239,7 +239,7 @@ namespace {
       const std::span output{reinterpret_cast<const Byte*>(printed.data()), printed.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): an output is the bytes of its text
 
       time_ms += static_cast<std::int64_t>(random() % 60'000);
-      store.record({.kind = HistoryEventKind::command_finished, .session = session, .command = {.command = command, .directory = directory, .started = {.milliseconds = time_ms}, .duration_ns = static_cast<std::int64_t>(random() % 5'000'000'000ULL), .exit_code = exit_code, .output = output, .output_observed = output.size()}});
+      store.record({.kind = HistoryEventKind::command_finished, .session = session, .command = {.command = command, .directory = directory, .started = {.milliseconds = time_ms}, .duration_ns = static_cast<std::int64_t>(random() % 5'000'000'000ULL), .exit_code = exit_code, .output = output, .output_observed = output.size()}}).value();
     }
 
     std::println(R"({{"workload":"populate","runs":{},"seconds":{:.2f}}})", runs, std::chrono::duration<double>(Clock::now() - started).count());
@@ -278,7 +278,7 @@ namespace {
 
           const auto start = Clock::now();
 
-          store.query(asked, reply);
+          store.query(asked, reply).value();
           samples.add(Clock::now() - start);
           reply_bytes = std::max(reply_bytes, reply.payload().size());
         }
@@ -298,7 +298,7 @@ namespace {
       EncodedReply reply{memory};
       const auto start = Clock::now();
 
-      store.query(query, reply);
+      store.query(query, reply).value();
       samples.add(Clock::now() - start);
       reply_bytes = reply.payload().size();
     }
@@ -318,7 +318,7 @@ namespace {
       EncodedReply reply{memory};
       const auto start = Clock::now();
 
-      store.query(query, reply);
+      store.query(query, reply).value();
       samples.add(Clock::now() - start);
 
       DecodeStorage decoded{storage};
@@ -349,13 +349,13 @@ namespace {
       EncodedReply entry{memory};
       auto start = Clock::now();
 
-      store.query(QueryHistory{.request_id = request++, .limit = 1, .entry_id = id}, entry);
+      store.query(QueryHistory{.request_id = request++, .limit = 1, .entry_id = id}, entry).value();
       entries.add(Clock::now() - start);
 
       EncodedReply output{memory};
 
       start = Clock::now();
-      store.readOutput(ReadHistoryOutput{.request_id = request++, .id = id}, output);
+      store.readOutput(ReadHistoryOutput{.request_id = request++, .id = id}, output).value();
       outputs.add(Clock::now() - start);
     }
 
@@ -455,7 +455,7 @@ int main(int argc, char** argv) {
   // What the writer does before its first write: an older file's upgrade, off the runtime's start.
   const auto upgrading = Clock::now();
 
-  store.upgrade();
+  store.upgrade().value();
   std::println(R"({{"workload":"upgrade","seconds":{:.3f}}})", std::chrono::duration<double>(Clock::now() - upgrading).count());
   if (fresh) {
     populate(store, options.runs);
@@ -464,14 +464,14 @@ int main(int argc, char** argv) {
   const auto directory = directoryOf(0);
   const auto warming = Clock::now();
 
-  store.warm();
+  store.warm().value();
   std::println(R"({{"workload":"warm","seconds":{:.3f}}})", std::chrono::duration<double>(Clock::now() - warming).count());
 
   // How SQLite reads what the index does not answer: listings while it loads, and outputs.
   const auto plan = [&](std::string_view name, const QueryHistory& query) {
     ds::String<ConcurrentMemory> text{memory};
 
-    store.plan(query, text);
+    store.plan(query, text).value();
     std::string line{text.view()};
 
     std::ranges::replace(line, '\n', ';');
@@ -503,7 +503,7 @@ int main(int argc, char** argv) {
   // The writer's first idle: retention, and the vacuum a migrated file waits for until then.
   const auto maintained = Clock::now();
 
-  store.maintain(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+  store.maintain(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()).value();
   std::println(R"({{"workload":"first_maintenance","seconds":{:.3f}}})", std::chrono::duration<double>(Clock::now() - maintained).count());
 
   if (!root.empty()) {

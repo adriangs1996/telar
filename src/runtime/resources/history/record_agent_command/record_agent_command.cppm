@@ -15,7 +15,10 @@ export namespace telar::runtime::resources::history {
     static constexpr dispatch::Thread thread = dispatch::Thread::history;
     using Access = dispatch::Access<dispatch::Writes<Database>>;
 
-    static void run(Database& database, const telar::ReportAgentCommand& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    template <Storage Store>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Store& database, const telar::ReportAgentCommand& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+      return database.reportAgentCommand(request, context, reply);
+    }
   };
 
 }

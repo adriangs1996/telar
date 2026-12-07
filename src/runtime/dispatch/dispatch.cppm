@@ -39,6 +39,60 @@ export namespace telar::runtime::dispatch {
     shared,
   };
 
+  // How an operation of a disk state failed, in its signature (DiskResult) rather than thrown:
+  // the code and the text its request is answered with, copied, so that it borrows nothing.
+  class DiskError {
+  public:
+    DiskError(FailureCode code, std::string_view message) noexcept;
+
+    [[nodiscard]] FailureCode code() const noexcept;
+    [[nodiscard]] std::string_view message() const noexcept;
+
+  private:
+    static constexpr std::size_t maximum_message = 160;
+
+    FailureCode code_;
+    std::uint8_t length_ = 0;
+    ds::Array<char, maximum_message> text_{};
+  };
+
+  template <typename Value = void>
+  using DiskResult = std::expected<Value, DiskError>;
+
+  // Runs `operation`, the work of a disk state, and returns what it threw as its failure, so
+  // that nothing it meets leaves as an exception: a refused request keeps its code, a malformed
+  // text is the request's, and memory running out is the request's budget.
+  template <typename Operation>
+  [[tbc::generic]] inline auto onDisk(Operation&& operation) noexcept -> DiskResult<std::invoke_result_t<Operation&>> {
+    try {
+      if constexpr (std::is_void_v<std::invoke_result_t<Operation&>>) {
+        operation();
+        return {};
+      } else {
+        return operation();
+      }
+    } catch (const RequestError& error) {
+      return std::unexpected{DiskError{error.code(), error.what()}};
+    } catch (const SystemError& error) {
+      return std::unexpected{DiskError{FailureCode::internal, error.what()}};
+    } catch (const JsonError& error) {
+      return std::unexpected{DiskError{FailureCode::invalid_request, error.what()}};
+    } catch (const std::bad_alloc&) {
+      return std::unexpected{DiskError{FailureCode::resource_limit, "Background request exceeded its memory budget"}};
+    } catch (...) {
+      return std::unexpected{DiskError{FailureCode::internal, "Disk operation failed"}};
+    }
+  }
+
+  // Answers `request` with the failure `done` reports, if it reports one: what an entry on a
+  // disk state returns.
+  template <typename Message, typename Reply>
+  [[tbc::generic]] inline void answer(const DiskResult<>& done, const Message& request, Reply& reply) {
+    if (!done) {
+      reply.send(RequestFailed{.request_id = request.request_id, .code = done.error().code(), .message = done.error().message()});
+    }
+  }
+
   // ---- Triggers: what runs an entry. Every one starts with On.
 
   // A request whose client becomes a control client when it is its first one: it classifies an
