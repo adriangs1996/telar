@@ -1,10 +1,7 @@
 {
   "versions": {
-    "llvm": "23.1.5",
     "cmake": "4.4.5",
-    "ninja": "1.13.2",
-    "zig": "0.17.0",
-    "just": "1.59.0"
+    "zig": "0.17.0"
   },
   "artifacts": {
     "llvm": {
