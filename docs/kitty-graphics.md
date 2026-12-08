@@ -90,7 +90,7 @@ The runtime's Kitty command handling lives in `src/runtime/terminal/graphics/`.
   `C=1` cursor policy.
 - Cursor movement after a placement in the interactive terminal too, which
   ignores graphics APCs: `KittyCursor` reads each command's control data (and
-  a direct PNG's IHDR) as `vtscan.KittyCommandScanner` finds it end, and moves
+  a direct PNG's IHDR) as `KittyCommandScanner` (`src/runtime/terminal/kitty`) finds it end, and moves
   the cursor past `a=T`/`a=p` placements the way Ghostty does, unless `C=1`,
   `U=1` or `P` keeps it. Sizes for `a=p` come from a bounded table of the
   pane's transmissions.

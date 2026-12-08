@@ -368,7 +368,8 @@ explicitly instantiates the parser without test code.
 ## Project-derived implementation specifications
 
 [`tests/spec/README.md`](tests/spec/README.md) describes a compile-only corpus
-based on `runtime-cpp`, `gui-cpp`, and `lib/ebnf`. Each case names its source,
+based on `src/runtime`, `src/gui` and `lib/` (`runtime-cpp` and `gui-cpp` are their
+former names). Each case names its source,
 contract, scenario, exact expected diagnostics, and implementation status.
 Accepted and rejected examples are grouped together. Borrowed types use public
 `view` aliases with region labels or elision directly in signatures and fields.

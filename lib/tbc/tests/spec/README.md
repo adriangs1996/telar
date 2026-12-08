@@ -1,8 +1,11 @@
 # Project-derived lifetime specifications
 
 These are implemented regressions and pending implementation targets for `tbc`.
-They are reduced, compile-only C++23 examples based on `runtime-cpp`,
-`gui-cpp`, and projects under `lib/`. They do not include those projects or
+They are reduced, compile-only C++23 examples based on `src/runtime`,
+`src/gui` and projects under `lib/`. The table below names the trees and headers as they were
+when each fixture was written (`runtime-cpp` and `gui-cpp` are the former names of `src/runtime`
+and `src/gui`, and most headers are modules today); a case's `// SOURCE:` line names the
+current file. They do not include those projects or
 require Qt, SQLite, FreeType, HarfBuzz, the protocol generators, or a running GUI.
 The trusted stubs include proposed foreign-library contracts; these examples do
 not independently validate those libraries' behavior.

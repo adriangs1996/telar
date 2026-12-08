@@ -68,8 +68,8 @@ tools/cpp test dev
 ```
 
 Un solo árbol, `out/<preset>`, construye las bibliotecas, el runtime, el CLI, la GUI
-y el daemon de auth; los presets de `CMakePresets.json` son `dev`, `release`, `dist`
-(runtime y CLI para distribución), `sanitize` y `ci`, y `-DTELAR_BUILD_{RUNTIME,CLI,GUI,AUTH}=OFF`
+y el gateway; los presets de `CMakePresets.json` son `dev`, `release`, `dist`
+(runtime y CLI para distribución), `sanitize` y `ci`, y `-DTELAR_BUILD_{RUNTIME,CLI,GUI,GATEWAY}=OFF`
 deja fuera un proceso. Los programas de cada proceso quedan en
 `out/<preset>/src/<proceso>`. El primer configure prepara Zig y VT
 automáticamente y construye Qt antes de resolver sus paquetes. No abre una ventana
