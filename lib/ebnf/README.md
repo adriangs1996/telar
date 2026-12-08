@@ -245,7 +245,7 @@ for compiler flags and include paths. Do not edit or commit the generated
 database. No symlink is needed.
 
 Use `clangd` as the editor's C++ language server and `clang-format` as its C++
-formatter. `.editorconfig` sets two-space indentation and LF line endings.
+formatter. The root's `.editorconfig` sets two-space indentation and LF line endings.
 Debug symbols are available in `out/ci/lib/ebnf/ebnf` for LLDB or GDB.
 
 ## Debug in LazyVim

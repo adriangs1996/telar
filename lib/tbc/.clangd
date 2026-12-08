@@ -5,8 +5,3 @@ If:
   PathMatch: (linter|tests)/.*|main\.cpp
 CompileFlags:
   CompilationDatabase: out
-
----
-
-Index:
-  Background: Build

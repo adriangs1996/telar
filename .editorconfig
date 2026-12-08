@@ -1,6 +1,7 @@
 root = true
 
-[*]
+# Two-space indentation and LF for these libraries; elsewhere the formatters decide.
+[lib/{clipboard,ebnf,tbc}/**]
 charset = utf-8
 end_of_line = lf
 insert_final_newline = true
@@ -8,5 +9,5 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 2
 
-[*.md]
+[lib/{clipboard,ebnf,tbc}/**.md]
 trim_trailing_whitespace = false

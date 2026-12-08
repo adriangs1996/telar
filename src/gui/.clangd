@@ -1,5 +1,0 @@
-If:
-  PathMatch: tests/.*
-Diagnostics:
-  ClangTidy:
-    Remove: '*'

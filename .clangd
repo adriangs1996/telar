@@ -5,3 +5,12 @@ CompileFlags:
   # The compilation database supplies the source graph for import discovery.
   Remove: ['-fmodule-file=*', '-fmodule-output=*', '-fplugin=*', '-fplugin-arg-tbc-*']
   Add: ['-Wno-unknown-attributes']
+
+---
+
+# clang-tidy's rules are for product code; the tests of every process, nested ones included, skip them.
+If:
+  PathMatch: src/.*/tests/.*
+Diagnostics:
+  ClangTidy:
+    Remove: '*'

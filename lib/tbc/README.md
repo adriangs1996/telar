@@ -362,8 +362,8 @@ compilation database first. Diagnostics use `vim.diagnostic` with source
 `.tbc.json` specifies a project-relative `linter`, `build_directory`, and
 `header_translation_unit`. Header checks use that translation unit so templates
 are instantiated. Absolute paths are supported; `TBC_LINTER` overrides the command.
-`lib/ebnf/.tbc.json` points at the sibling checker and at `main.cpp`, which
-explicitly instantiates the parser without test code.
+`src/gui/.tbc.json` points at the repository's checker and at the GUI's `main.cpp`,
+in which its headers are checked.
 
 ## Project-derived implementation specifications
 
@@ -398,7 +398,7 @@ cmake --build --preset debug --target blank-lines
 
 `format` uses the repository root's `.clang-format`, and `blank-lines` checks the
 blank lines of `docs/code-style.md` with the `tbc-lint` this project builds. Generic
-clang-tidy tooling follows `lib/ebnf` and forces no trailing return types. `.editorconfig` defines UTF-8, LF, and final newlines.
+clang-tidy tooling follows `lib/ebnf` and forces no trailing return types. The repository's `.editorconfig` defines UTF-8, LF, and final newlines.
 `lint` is clang-tidy; `lifetime-check` is the annotation-aware linter. Both fail on
 selected diagnostics. Builds, generated sources, and dependencies are excluded.
 C++ types, aliases, concepts, and type template parameters use `snake_case`, as
