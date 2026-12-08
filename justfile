@@ -81,7 +81,7 @@ domain-test label *args: (configure "dev")
     "{{ cpp }}" test dev -- -L '^{{ replace(label, ".", "\\.") }}$' {{ args }}
 
 # Build the history's benchmark optimized and fail when a workload of a fresh 100,000-run history is
-# over its p99 budget: `just bench-check`. A gate run by hand or by CI, never by the test suites.
+# over its p99 budget: `just bench-check`. A gate run by hand, never by the test suites or CI.
 bench-check: tbc-plugin
     "{{ cpp }}" configure release -B "{{ build_dir }}/bench" --headless -- -DBUILD_TESTING=ON -DTELAR_BUILD_GUI=OFF
     "{{ cpp }}" build release -B "{{ build_dir }}/bench" -- --target history-store-bench
@@ -124,6 +124,9 @@ tbc-plugin: tbc-configure
 qt-moc:
     "{{ cpp }}" configure qt-moc -B tools/qt_moc/out/release --config Release
     "{{ cpp }}" build qt-moc -B tools/qt_moc/out/release -- --target telar-qt-plugin telar-moc qt-moc-emit-test
+
+# Run the tests of the Qt module generator.
+qt-moc-test: qt-moc
     "{{ cpp }}" exec -- ctest --test-dir tools/qt_moc/out/release --output-on-failure
 
 # Lower the code the lifetime check covers to tbc-core and check every function with the checker
@@ -148,29 +151,13 @@ certified-build preset="release" *args: lifetime-checker tbc-plugin
 lifetime-checker: tbc-configure
     "{{ cpp }}" build tbc -B lib/tbc/out/release -- --target tbc-lint
 
-# Check the lifetimes of the C++ sources of the dev tree.
-lifetime: lifetime-checker (configure "dev")
-    "{{ cpp }}" exec -- cmake -DCHECK=lifetime "-DBUILD_DIRECTORY={{ build_dir }}/dev" -P cmake/scripts/check.cmake
-
-# Check static indexing bounds of the C++ sources of the dev tree.
-bounds: lifetime-checker (configure "dev")
-    "{{ cpp }}" exec -- cmake -DCHECK=bounds "-DBUILD_DIRECTORY={{ build_dir }}/dev" -P cmake/scripts/check.cmake
+# Run one tbc-lint check over the dev tree: lifetime, bounds, interface_bodies, standard_containers or blank_lines (fix=ON inserts blank lines).
+check name fix="OFF": lifetime-checker (configure "dev")
+    "{{ cpp }}" exec -- cmake -DCHECK={{ name }} "-DBUILD_DIRECTORY={{ build_dir }}/dev" "-DFIX={{ fix }}" -P cmake/scripts/check.cmake
 
 # Run tbc-lint's four checks over the dev tree in one pass, which parses each source once.
 checks: lifetime-checker (configure "dev")
     "{{ cpp }}" exec -- cmake -DCHECK=lifetime+interface_bodies+blank_lines+standard_containers "-DBUILD_DIRECTORY={{ build_dir }}/dev" -P cmake/scripts/check.cmake
-
-# Check that the module interfaces keep no function body outside the allowlist.
-interface-bodies: lifetime-checker (configure "dev")
-    "{{ cpp }}" exec -- cmake -DCHECK=interface_bodies "-DBUILD_DIRECTORY={{ build_dir }}/dev" -P cmake/scripts/check.cmake
-
-# Check that telar code uses telar::ds rather than the standard containers it replaces, outside the allowlist.
-standard-containers: lifetime-checker (configure "dev")
-    "{{ cpp }}" exec -- cmake -DCHECK=standard_containers "-DBUILD_DIRECTORY={{ build_dir }}/dev" -P cmake/scripts/check.cmake
-
-# Check the blank lines of docs/code-style.md; FIX=ON inserts them.
-blank-lines fix="OFF": lifetime-checker (configure "dev")
-    "{{ cpp }}" exec -- cmake -DCHECK=blank_lines "-DBUILD_DIRECTORY={{ build_dir }}/dev" "-DFIX={{ fix }}" -P cmake/scripts/check.cmake
 
 # Check the layers of src/gui/ui at a revision: no cycle, and no folder using one the UI rules forbid.
 ui-rules rev="HEAD":
@@ -213,9 +200,10 @@ ebnf-test *args:
 configure preset="dev": tbc-plugin qt-moc
     "{{ cpp }}" configure {{ preset }} -- {{ if preset == "release" { "" } else if preset == "dist" { "" } else { test_options } }}
 
-playground:
-  cmake --build out/dev --target gui-playground
-  out/dev/src/gui/gui-playground src/gui/playground/play.qml
+# Show a prototype QML file in the window's design system: `just playground src/gui/playground/play.qml`.
+playground qml: (configure "dev")
+    "{{ cpp }}" build dev -- --target gui-playground
+    "{{ build_dir }}/dev/src/gui/gui-playground" "{{ qml }}"
 
 [private]
 tbc-configure:
