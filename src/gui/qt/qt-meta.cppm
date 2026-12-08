@@ -37,13 +37,6 @@ export namespace telar::qt {
       return copy;
     }
 
-    [[tbc::generic]] constexpr auto finalProperty() const noexcept {
-      auto copy = *this;
-
-      copy.is_final = true;
-      return copy;
-    }
-
     [[tbc::generic]] constexpr auto required() const noexcept {
       auto copy = *this;
 

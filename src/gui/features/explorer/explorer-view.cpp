@@ -5801,13 +5801,6 @@ namespace telar::gui::features::explorer {
     return run(view, state, context, {.command = Command::enter});
   }
 
-  void toggle(View& view, const State& state, const Context& context, const Pick& pick) {
-    select(view, state, context, {.window = pick.window, .row = pick.row});
-    if (pick.window < view.windows.size() && pick.row < windowAt(view.windows, view.current).rows.size()) {
-      setExpanded(view, state, context, pick.row, !windowAt(view.windows, view.current).rows[pick.row].expanded);
-    }
-  }
-
   void openMenu(View& view, const State& state, const Context& context, const Pick& pick) {
     if (view.mode == Mode::menu) {
       closeMenu(view);

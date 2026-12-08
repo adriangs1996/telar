@@ -50,7 +50,6 @@ export {
       static constexpr float switcher_disc = 7;
       static constexpr float switcher_padding = 8;
       static constexpr float switcher_gap = 4;
-      static constexpr float maximum_control = 120;
       static constexpr float segment_disc = 8;
       static constexpr float segment_padding = 10;
       static constexpr float segment_gap = 6;

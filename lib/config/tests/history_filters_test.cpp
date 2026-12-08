@@ -112,7 +112,7 @@ namespace {
     const HistoryFilters filters;
 
     check(filters.recordsPane("export API_TOKEN=abc123 && make", "/tmp") && !filters.allowsPane("export API_TOKEN=abc123 && make", "/tmp"));
-    check(filters.recordsAgent("token=abc", "/tmp") && !filters.allowsAgent("token=abc", "/tmp"));
+    check(!filters.allowsAgent("token=abc", "/tmp"));
     check(!filters.recordsPane("ghp_" + std::string(36, 'x'), "/tmp") && !filters.allowsPane("ghp_" + std::string(36, 'x'), "/tmp"));
     check(filters.recordsPane("make", "/tmp") && filters.allowsPane("make", "/tmp"));
   }

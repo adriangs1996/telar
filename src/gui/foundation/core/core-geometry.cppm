@@ -78,7 +78,6 @@ export {
       static constexpr float logical_top_bar = 44;
       static constexpr float logical_status_bar = 38;
       static constexpr float logical_pane_header = 32;
-      static constexpr float logical_pane_gap = 8;
       static constexpr float logical_pane_border = 1;
       static constexpr float title_ratio = 1;
       static constexpr float body_ratio = 0.93F;

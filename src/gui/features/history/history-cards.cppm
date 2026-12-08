@@ -41,7 +41,6 @@ export {
       static constexpr float provider_side = 16;
       static constexpr float minimum_command = 160;
       static constexpr float corner_radius = 8;
-      static constexpr float heading_inset = 18;
       static constexpr float provider_radius = 3;
       static constexpr float selection_tint_alpha = 0.08F;
       static constexpr float selection_ring_alpha = 0.28F;

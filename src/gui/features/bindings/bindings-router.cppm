@@ -212,10 +212,6 @@ export {
         repeating_.reset();
       }
 
-      inline void relinquish(std::uint64_t physical) noexcept {
-        release(physical);
-      }
-
       inline Decision interrupt() {
         repeating_.reset();
 

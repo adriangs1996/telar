@@ -10,7 +10,6 @@ export {
 
     struct ApplicationMark {
       static constexpr float dimmed_alpha = 0.6F;
-      static constexpr float atlas_cell_side = 20;
       static constexpr int minimum_cell = 8;
       static constexpr int maximum_cell = 96;
 

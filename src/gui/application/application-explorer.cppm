@@ -122,7 +122,6 @@ export namespace telar::gui::application::explorer {
   using features::explorer::step;
   using features::explorer::submit;
   using features::explorer::tall;
-  using features::explorer::toggle;
   using features::explorer::toward;
   using features::explorer::typed;
 

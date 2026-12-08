@@ -186,10 +186,6 @@ export namespace telar::gui::qt {
       return caret_;
     }
 
-    [[tbc::hot_path]] [[nodiscard]] inline bool cursorOn() const noexcept {
-      return cursor_on_;
-    }
-
     // Where the input method draws what it composes: at the cursor.
     [[nodiscard]] QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 

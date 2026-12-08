@@ -1429,20 +1429,6 @@ namespace telar::gui::qt {
     }
   }
 
-  void ExplorerController::toggleRow(int window, int row) {
-    if (window < 0 || row < 0) {
-      return;
-    }
-
-    observe();
-
-    const auto around = explorer::around(scene_);
-    const auto machine = machineOf(static_cast<std::size_t>(window));
-
-    explorer::toggle(view_, cacheOf(machine), explorer::contextOf(around, machine), {.window = static_cast<std::size_t>(window), .row = static_cast<std::size_t>(row)});
-    finish(Effect::none);
-  }
-
   void ExplorerController::setViewport(int window, int room) {
     // Taller than the list of any screen, in hundredths of one of the design's pixels.
     constexpr int most_room = 4'000'000;

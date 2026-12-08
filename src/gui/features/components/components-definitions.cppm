@@ -69,11 +69,9 @@ export {
     inline constexpr int no_reference = -2;
 
     struct Source {
-      static constexpr std::chrono::milliseconds default_interval{1000};
       static constexpr std::chrono::milliseconds default_timeout{2000};
       static constexpr std::uint64_t minimum_interval_ms = 100;
       static constexpr std::uint64_t maximum_interval_ms = 3600000;
-      static constexpr std::uint64_t minimum_timeout_ms = 100;
       static constexpr std::uint64_t maximum_timeout_ms = 10000;
       SourceKind kind = SourceKind::empty;
       ds::Option<std::chrono::milliseconds> interval = ds::none;

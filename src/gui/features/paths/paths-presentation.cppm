@@ -19,7 +19,6 @@ export {
 
     class PathInsertion {
     public:
-      static constexpr std::string_view paste_begin = BracketedPaste::begin;
       static constexpr std::string_view paste_end = BracketedPaste::end;
       static constexpr std::size_t paste_capacity = PathPickerLimits::quoted_bytes + BracketedPaste::framing_bytes;
       using Text = BoundedText<paste_capacity>;

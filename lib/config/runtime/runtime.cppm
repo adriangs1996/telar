@@ -278,7 +278,6 @@ export {
 
       // Whether the history records the command in some form: as it is written, or redacted.
       [[nodiscard]] bool recordsPane(std::string_view command, std::string_view directory) const noexcept;
-      [[nodiscard]] bool recordsAgent(std::string_view command, std::string_view directory) const noexcept;
       // Whether it keeps the command as it is written: no filter refuses it and it holds no secret.
       // What would be kept only redacted is not offered back as written, as a suggestion.
       [[nodiscard]] bool allowsPane(std::string_view command, std::string_view directory) const noexcept;

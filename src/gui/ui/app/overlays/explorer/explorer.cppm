@@ -84,7 +84,6 @@ export namespace telar::gui::qt {
     // The pointer chose a directory of the path a window's head shows.
     [[qt::invokable]] void climb(int window, const QString& directory);
     [[qt::invokable]] void activate(int window, int row);
-    [[qt::invokable]] void toggleRow(int window, int row);
     // The pointer asked for the menu of a row, at a place of the explorer; a row below zero is
     // the window itself, and a place below zero the selected row's. And chose a line of it.
     [[qt::invokable]] void openMenu(int window, int row, const QPointF& place);

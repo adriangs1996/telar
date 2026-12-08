@@ -547,10 +547,6 @@ namespace telar::runtime {
     return !command.empty() && command.front() != ' ' && verdict(command, directory, true) != HistoryVerdict::drop;
   }
 
-  bool HistoryFilters::recordsAgent(std::string_view command, std::string_view directory) const noexcept {
-    return verdict(command, directory, true) != HistoryVerdict::drop;
-  }
-
   bool HistoryFilters::allowsPane(std::string_view command, std::string_view directory) const noexcept {
     return !command.empty() && command.front() != ' ' && verdict(command, directory, true) == HistoryVerdict::keep;
   }

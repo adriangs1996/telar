@@ -93,9 +93,8 @@ export namespace telar::gui::features::explorer {
   // below it the diff of a file git says something of.
   void click(View& view, const State& state, const Context& context, const Pick& pick);
 
-  // The pointer asked for what Enter does on a row; and to fold or unfold a directory.
+  // The pointer asked for what Enter does on a row.
   [[nodiscard]] Action activate(View& view, State& state, const Context& context, const Pick& pick);
-  void toggle(View& view, const State& state, const Context& context, const Pick& pick);
 
   // The pointer asked for the menu of a row of a window, or of the window itself with a row
   // past its last. A row outside the selection is selected first. The keys then move in the

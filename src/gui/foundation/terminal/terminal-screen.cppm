@@ -140,7 +140,6 @@ export namespace telar::gui::inline foundation::inline terminal {
       modes_ = frame.input_modes;
       scroll_ = frame.scroll;
       cells_offset_ = frame.scroll.offset;
-      pointer_shape_ = frame.pointer_shape;
       ++revision_;
 
       return FrameApplication::applied;
@@ -353,17 +352,12 @@ export namespace telar::gui::inline foundation::inline terminal {
       scroll_.offset = std::min(offset, maximum);
     }
 
-    [[nodiscard]] PointerShape pointerShape() const noexcept {
-      return pointer_shape_;
-    }
-
   private:
     Cursor cursor_;
     Mouse mouse_;
     InputModes modes_;
     Scroll scroll_;
     std::uint32_t cells_offset_ = 0;
-    PointerShape pointer_shape_{};
     MetadataStatus metadata_status_ = MetadataStatus::complete;
 
     // Decodes the cells of `spans`, in order, before any of them replaces a cell.
