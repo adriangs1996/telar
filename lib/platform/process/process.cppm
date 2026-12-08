@@ -13,7 +13,6 @@ import telar.sys.posix;
 import telar.sys.process;
 import telar.base.ds;
 
-// Interface: telar_platform/child_descriptors.cppm
 export {
   namespace telar::runtime {
 
@@ -31,7 +30,6 @@ export {
   }
 }
 
-// Interface: telar_platform/pty_process.cppm
 export {
   namespace telar::runtime {
 
@@ -74,7 +72,6 @@ export {
   }
 }
 
-// Interface: telar_platform/shell_exit_code.cppm
 export {
   namespace telar::runtime {
 
@@ -88,7 +85,6 @@ export {
   }
 }
 
-// Interface: telar_platform/command.cppm
 export {
   namespace telar::runtime {
 
@@ -163,7 +159,6 @@ export {
   }
 }
 
-// Interface: telar_platform/pipe_process.cppm
 export {
   namespace telar::runtime {
 
@@ -204,7 +199,6 @@ export {
   }
 }
 
-// Interface: telar_platform/command_output.cppm
 export {
   namespace telar::runtime {
 
@@ -282,7 +276,6 @@ export {
   }
 }
 
-// Interface: telar_platform/executable_path.cppm
 export {
   namespace telar::runtime {
 
@@ -312,7 +305,6 @@ export {
   }
 }
 
-// Interface: telar_platform/login_shell.cppm
 export {
   namespace telar::runtime {
 
@@ -329,7 +321,6 @@ export {
   }
 }
 
-// Interface: telar_platform/spawn_options.cppm
 export {
   namespace telar::runtime {
 

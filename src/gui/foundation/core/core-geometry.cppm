@@ -5,7 +5,6 @@ import std;
 import :terminal_size;
 import :configuration;
 
-// Interface: core/geometry.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 
@@ -58,7 +57,6 @@ export {
   }
 }
 
-// Interface: core/metrics.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 
@@ -133,7 +131,6 @@ export {
   }
 }
 
-// Interface: core/terminal_surface.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 
@@ -149,7 +146,6 @@ export {
   }
 }
 
-// Interface: core/cell_rectangle.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 

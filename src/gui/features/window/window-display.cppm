@@ -6,7 +6,6 @@ import std;
 
 import telar.gui.foundation.core;
 
-// Interface: presentation/chrome_surfaces.cppm
 export {
   namespace telar::gui::features::window {
 
@@ -29,7 +28,6 @@ export {
   }
 }
 
-// Interface: presentation/display_metrics.cppm
 export {
   namespace telar::gui::features::window {
 

@@ -37,7 +37,6 @@ import telar.sys.apple;
 
 #endif
 
-// Interface: redirect/local_addresses.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -59,7 +58,6 @@ export {
 // pfctl and the sessions that drive it exist on macOS only.
 #ifdef __APPLE__
 
-// Interface: redirect/pf_command.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -89,7 +87,6 @@ export {
   }
 }
 
-// Interface: redirect/pf_session.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -238,7 +235,6 @@ export {
 
 #endif
 
-// Interface: redirect/process_token.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -258,7 +254,6 @@ export {
 }
 
 #ifdef __APPLE__
-// Interface: redirect/socket_accounts.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -289,7 +284,6 @@ export {
 #endif
 
 #ifdef __linux__
-// Interface: redirect/linux/tcp_table.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -382,7 +376,6 @@ export {
 
 #endif
 
-// Interface: redirect/socket_owners.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -425,7 +418,6 @@ export {
 }
 
 #ifdef __APPLE__
-// Interface: redirect/helper.cppm
 export {
   namespace telar::runtime::redirect {
 

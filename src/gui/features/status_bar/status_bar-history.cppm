@@ -7,7 +7,6 @@ import std;
 import telar.tbc;
 import telar.base.ds;
 
-// Interface: core/cpu_history.cppm
 export {
   namespace telar::gui::features::status_bar {
 

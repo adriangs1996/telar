@@ -5,7 +5,6 @@ import std;
 import telar.gui.foundation.actions;
 import telar.base.ds;
 
-// Interface: config/default_bindings.cppm
 export {
   namespace telar::gui::inline foundation::inline keys {
 
@@ -68,7 +67,6 @@ export {
   }
 }
 
-// Interface: input/configuration.cppm
 export {
   namespace telar::gui::inline foundation::inline keys {
 

@@ -14,7 +14,6 @@ import telar.platform.primitives;
 import telar.sys.process;
 import telar.base.ds;
 
-// Interface: platform/event_loop.cppm
 export {
   namespace telar::runtime {
 

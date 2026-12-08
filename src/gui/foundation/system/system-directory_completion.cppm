@@ -7,7 +7,6 @@ import telar.sys.posix;
 import telar.base.ds;
 import telar.base.memory.containers;
 
-// Interface: paths/directory_completion.cppm
 export {
   namespace telar::gui::inline foundation::inline system {
 

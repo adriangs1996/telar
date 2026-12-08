@@ -14,7 +14,6 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: machines/setup_report.cppm
 export {
   namespace telar::runtime::cli::machine {
 
@@ -132,7 +131,6 @@ export {
   }
 }
 
-// Interface: window.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -144,7 +142,6 @@ export {
   }
 }
 
-// Interface: window_json.cppm
 export {
   namespace telar::runtime::cli::window {
 
@@ -154,7 +151,6 @@ export {
   }
 }
 
-// Interface: window_options.cppm
 export {
   namespace telar::runtime::cli::window {
 

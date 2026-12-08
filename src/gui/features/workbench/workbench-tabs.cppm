@@ -8,7 +8,6 @@ import telar.gui.foundation.core;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: presentation/tab_strip_geometry.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -107,7 +106,6 @@ export {
   }
 }
 
-// Interface: input/tab_drag.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -149,7 +147,6 @@ export {
   }
 }
 
-// Interface: input/tab_drop_slots.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -174,7 +171,6 @@ export {
   }
 }
 
-// Interface: input/tab_drop_surface.cppm
 export {
   namespace telar::gui::features::workbench {
 

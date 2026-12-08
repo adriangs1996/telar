@@ -11,7 +11,6 @@ import :cards;
 import telar.gui.foundation.core;
 import telar.base.ds;
 
-// Interface: input/history_action_capture.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -55,7 +54,6 @@ export {
   }
 }
 
-// Interface: input/history_hover.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -124,7 +122,6 @@ export {
   }
 }
 
-// Interface: input/history_scroll.cppm
 export {
   namespace telar::gui::features::history {
 

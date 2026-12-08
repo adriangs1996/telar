@@ -4,7 +4,6 @@ import std;
 
 import :sidebar;
 
-// Interface: application/client_view_state.cppm
 export {
   namespace telar::gui::application {
 

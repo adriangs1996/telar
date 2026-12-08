@@ -3,7 +3,6 @@ export module telar.platform.events;
 import std;
 import telar.base.ds;
 
-// Interface: telar_platform/observation_time.cppm
 export {
   namespace telar::runtime {
 
@@ -18,7 +17,6 @@ export {
   }
 }
 
-// Interface: telar_platform/earliest.cppm
 export {
   namespace telar::runtime {
 

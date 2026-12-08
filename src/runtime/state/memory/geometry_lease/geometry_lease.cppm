@@ -14,7 +14,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/geometry_lease.cppm
 export {
   namespace telar::runtime::state::memory {
 

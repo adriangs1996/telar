@@ -7,7 +7,6 @@ import telar.gui.foundation.terminal;
 import :glyphs;
 import telar.base.ds;
 
-// Interface: terminal/glyphs/ink.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 
@@ -35,7 +34,6 @@ export {
   }
 }
 
-// Interface: terminal/glyphs/block.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 
@@ -71,7 +69,6 @@ export {
   }
 }
 
-// Interface: terminal/glyphs/box_metrics.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 
@@ -87,7 +84,6 @@ export {
   }
 }
 
-// Interface: terminal/glyphs/box_edge_table.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 
@@ -227,7 +223,6 @@ export {
   }
 }
 
-// Interface: terminal/glyphs/box.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 
@@ -285,7 +280,6 @@ export {
   }
 }
 
-// Interface: terminal/glyphs/box_curve.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 
@@ -354,7 +348,6 @@ export {
   }
 }
 
-// Interface: terminal/glyphs/braille.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 
@@ -388,7 +381,6 @@ export {
   }
 }
 
-// Interface: terminal/glyphs/curve_cache.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 

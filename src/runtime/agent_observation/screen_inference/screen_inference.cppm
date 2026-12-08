@@ -13,7 +13,6 @@ import telar.runtime.host.session_host;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: agents/prompt_budget.cppm
 export {
   namespace telar::runtime {
 
@@ -38,7 +37,6 @@ export {
   }
 }
 
-// Interface: agents/resume.cppm
 export {
   namespace telar::runtime {
 
@@ -63,7 +61,6 @@ export {
   }
 }
 
-// Interface: agents/screen_observation.cppm
 export {
   namespace telar::runtime {
 
@@ -129,7 +126,6 @@ export {
   }
 }
 
-// Interface: agents/screen_inference.cppm
 export {
   namespace telar::runtime {
 

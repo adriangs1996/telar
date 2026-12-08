@@ -18,7 +18,6 @@ import telar.base.memory.containers;
 import telar.runtime.host.session_host;
 import telar.base.ds;
 
-// Interface: agents/evidence_state.cppm
 export {
   namespace telar::runtime {
 
@@ -71,7 +70,6 @@ export {
   }
 }
 
-// Interface: agents/progress.cppm
 export {
   namespace telar::runtime {
 
@@ -106,7 +104,6 @@ export {
   }
 }
 
-// Interface: agents/session_file.cppm
 export {
   namespace telar::runtime {
 
@@ -142,7 +139,6 @@ export {
   }
 }
 
-// Interface: agents/agent.cppm
 export {
   namespace telar::runtime {
 
@@ -209,7 +205,6 @@ export {
   }
 }
 
-// Interface: agents/registry.cppm
 export {
   namespace telar::runtime {
 
@@ -253,7 +248,6 @@ export {
   }
 }
 
-// Interface: agents/session_file_reader.cppm
 export {
   namespace telar::runtime {
 

@@ -11,7 +11,6 @@ import telar.wire.layout;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: application/layout_token.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -44,7 +43,6 @@ export {
   }
 }
 
-// Interface: application/navigation_history.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -82,7 +80,6 @@ export {
   }
 }
 
-// Interface: application/saved_layouts.cppm
 export {
   namespace telar::gui::features::workbench {
 

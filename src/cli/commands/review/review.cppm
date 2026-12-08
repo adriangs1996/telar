@@ -8,7 +8,6 @@ import telar.wire.review;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: review.cppm
 export {
   // `telar review --json [SOURCE]` and `telar review comment`: the review of the worktree the
   // command runs in, read and commented through the runtime. `telar review [SOURCE]` alone opens

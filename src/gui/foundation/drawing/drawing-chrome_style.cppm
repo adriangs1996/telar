@@ -2,7 +2,6 @@ export module telar.gui.foundation.drawing:chrome_style;
 
 import std;
 
-// Interface: presentation/chrome_style.cppm
 export {
   namespace telar::gui::inline foundation::inline drawing {
 

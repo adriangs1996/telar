@@ -14,7 +14,6 @@ import telar.base.memory.allocators;
 import telar.gui.foundation.model;
 import telar.base.ds;
 
-// Interface: application/records.cppm
 export {
   namespace telar::gui::application {
 

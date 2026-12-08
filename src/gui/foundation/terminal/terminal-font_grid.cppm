@@ -4,7 +4,6 @@ import std;
 
 import telar.gui.foundation.core;
 
-// Interface: terminal/font_grid.cppm
 export {
   namespace telar::gui::inline foundation::inline terminal {
 
@@ -31,7 +30,6 @@ export {
   }
 }
 
-// Interface: terminal/glyphs/alpha_raster.cppm
 export {
   namespace telar::gui::inline foundation::inline terminal {
 

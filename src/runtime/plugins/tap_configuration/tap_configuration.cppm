@@ -21,7 +21,6 @@ import telar.base.memory.allocators;
 import telar.platform.net;
 import telar.base.ds;
 
-// Interface: plugins/action_encoder.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -58,7 +57,6 @@ export {
   }
 }
 
-// Interface: plugins/package_snapshots.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -82,7 +80,6 @@ export {
   }
 }
 
-// Interface: plugins/pipe_stream.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -208,7 +205,6 @@ export {
   }
 }
 
-// Interface: plugins/restart_window.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -224,7 +220,6 @@ export {
   }
 }
 
-// Interface: plugins/tap_budget.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -263,7 +258,6 @@ export {
   }
 }
 
-// Interface: plugins/shared_exchange.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -280,7 +274,6 @@ export {
   }
 }
 
-// Interface: plugins/tap_configuration.cppm
 export {
   namespace telar::runtime::plugins {
 

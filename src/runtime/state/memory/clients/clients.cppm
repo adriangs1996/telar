@@ -28,7 +28,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: model/pending_clipboard.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -55,7 +54,6 @@ export {
   }
 }
 
-// Interface: model/client.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -233,7 +231,6 @@ export {
   }
 }
 
-// Interface: model/clients.cppm
 export {
   namespace telar::runtime::state::memory {
 

@@ -14,7 +14,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/workspace_notifications.cppm
 export {
   namespace telar::runtime::state::memory {
 

@@ -9,7 +9,6 @@ import telar.gui.foundation.actions;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: attachments/capture_state.cppm
 export {
   namespace telar::gui::features::terminal::attachments {
 
@@ -35,7 +34,6 @@ export {
   }
 }
 
-// Interface: attachments/marker_input.cppm
 export {
   namespace telar::gui::features::terminal::attachments {
 
@@ -55,7 +53,6 @@ export {
   }
 }
 
-// Interface: attachments/preview_size.cppm
 export {
   namespace telar::gui::features::terminal::attachments {
 

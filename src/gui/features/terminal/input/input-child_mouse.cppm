@@ -8,7 +8,6 @@ import telar.gui.foundation.core;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: input/child_mouse.cppm
 export {
   namespace telar::gui::features::terminal::input {
 

@@ -2,7 +2,6 @@ export module telar.gui.foundation.core:motion;
 
 import std;
 
-// Interface: core/cosine.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 
@@ -18,7 +17,6 @@ export {
   }
 }
 
-// Interface: core/smoothstep.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 

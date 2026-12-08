@@ -8,7 +8,6 @@ import telar.base.text.json;
 import telar.vocabulary;
 import telar.base.ds;
 
-// Interface: failure.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -36,7 +35,6 @@ export {
   }
 }
 
-// Interface: family.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -89,7 +87,6 @@ export {
   }
 }
 
-// Interface: output.cppm
 export {
   namespace telar::runtime::cli {
 

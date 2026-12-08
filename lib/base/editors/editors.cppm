@@ -4,7 +4,6 @@ export module telar.base.editors;
 
 import std;
 
-// Interface: telar_base/editors/kind.cppm
 export {
   namespace telar::runtime {
 

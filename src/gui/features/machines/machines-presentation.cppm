@@ -10,7 +10,6 @@ import telar.gui.foundation.drawing;
 import telar.gui.foundation.text;
 import telar.base.ds;
 
-// Interface: presentation/machine_facts.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -44,7 +43,6 @@ export {
   }
 }
 
-// Interface: presentation/machine_chrome_geometry.cppm
 export {
   namespace telar::gui::features::machines {
 

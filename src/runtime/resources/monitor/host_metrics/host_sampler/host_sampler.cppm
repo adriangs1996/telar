@@ -9,7 +9,6 @@ import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.host.host_metrics;
 import telar.base.ds;
 
-// Interface: metrics/host_sample.cppm
 export {
   namespace telar::runtime::resources::monitor::host_metrics {
 
@@ -25,7 +24,6 @@ export {
   }
 }
 
-// Interface: metrics/host_sampler.cppm
 export {
   namespace telar::runtime::resources::monitor::host_metrics {
 

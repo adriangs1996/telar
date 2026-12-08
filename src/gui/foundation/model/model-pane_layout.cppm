@@ -6,7 +6,6 @@ import telar.gui.foundation.core;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: application/pane_bottom_reservation.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 
@@ -26,7 +25,6 @@ export {
   }
 }
 
-// Interface: application/pane_layout.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 
@@ -142,7 +140,6 @@ export {
   }
 }
 
-// Interface: application/workbench_geometry.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 

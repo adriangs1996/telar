@@ -3,7 +3,6 @@ export module telar.runtime.traffic.proxy.http2.frame_reader;
 import std;
 import telar.base.ds;
 
-// Interface: http2/frame.cppm
 export {
   namespace telar::runtime {
 
@@ -43,7 +42,6 @@ export {
   }
 }
 
-// Interface: http2/frame_reader.cppm
 export {
   namespace telar::runtime {
 
@@ -111,7 +109,6 @@ export {
   }
 }
 
-// Interface: http2/stream_ids.cppm
 export {
   namespace telar::runtime {
 
@@ -134,7 +131,6 @@ export {
   }
 }
 
-// Interface: http2/stream_tracker.cppm
 export {
   namespace telar::runtime {
 

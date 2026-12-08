@@ -9,7 +9,6 @@ import std;
 import telar.runtime.dispatch;
 import telar.wire.vocabulary;
 
-// Interface: model/runtime_limits.cppm
 export {
   namespace telar::runtime::state::memory {
 

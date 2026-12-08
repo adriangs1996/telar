@@ -7,7 +7,6 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.drawing;
 import telar.base.ds;
 
-// Interface: presentation/mode_bar_geometry.cppm
 export {
   namespace telar::gui::features::status_bar {
 

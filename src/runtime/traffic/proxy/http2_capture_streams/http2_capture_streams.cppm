@@ -33,7 +33,6 @@ import telar.runtime.traffic.tap.exchange;
 import telar.runtime.host.name_resolutions;
 import telar.base.ds;
 
-// Interface: proxy/responses.cppm
 export {
   namespace telar::runtime::proxy_responses {
 
@@ -49,7 +48,6 @@ export {
   }
 }
 
-// Interface: proxy/connect_head.cppm
 export {
   namespace telar::runtime {
 
@@ -75,7 +73,6 @@ export {
   }
 }
 
-// Interface: proxy/connection_policy.cppm
 export {
   namespace telar::runtime {
 
@@ -140,7 +137,6 @@ export {
   }
 }
 
-// Interface: proxy/counters.cppm
 export {
   namespace telar::runtime {
 
@@ -218,7 +214,6 @@ export {
   }
 }
 
-// Interface: proxy/connect_handshake.cppm
 export {
   namespace telar::runtime {
 
@@ -570,7 +565,6 @@ export {
   }
 }
 
-// Interface: proxy/http2_capture_policy.cppm
 export {
   namespace telar::runtime {
 
@@ -591,7 +585,6 @@ export {
   }
 }
 
-// Interface: proxy/http2_capture_streams.cppm
 export {
   namespace telar::runtime {
 
@@ -742,7 +735,6 @@ export {
   }
 }
 
-// Interface: proxy/metrics.cppm
 export {
   namespace telar::runtime {
 

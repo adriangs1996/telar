@@ -10,7 +10,6 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.text;
 import telar.base.ds;
 
-// Interface: input/key_character.cppm
 export {
   namespace telar::gui::inline foundation::inline keys {
 
@@ -25,7 +24,6 @@ export {
   }
 }
 
-// Interface: input/key_event.cppm
 export {
   namespace telar::gui::inline foundation::inline keys {
 
@@ -51,7 +49,6 @@ export {
   }
 }
 
-// Interface: input/terminal_key.cppm
 export {
   namespace telar::gui::inline foundation::inline keys {
 
@@ -82,7 +79,6 @@ export {
   }
 }
 
-// Interface: input/key_encoder.cppm
 export {
   namespace telar::gui::inline foundation::inline keys {
 
@@ -165,7 +161,6 @@ export {
   }
 }
 
-// Interface: input/paste_encoding.cppm
 export {
   namespace telar::gui::inline foundation::inline keys {
 

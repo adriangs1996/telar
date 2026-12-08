@@ -10,7 +10,6 @@ import telar.gui.foundation.model;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: presentation/attention_fades.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -57,7 +56,6 @@ export {
   }
 }
 
-// Interface: presentation/tab_motion_frame.cppm
 export {
   namespace telar::gui::features::workbench {
     struct TabMotionFrame {
@@ -76,7 +74,6 @@ export {
   }
 }
 
-// Interface: presentation/pane_motions.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -197,7 +194,6 @@ export {
   }
 }
 
-// Interface: presentation/tab_motions.cppm
 export {
   namespace telar::gui::features::workbench {
 

@@ -36,7 +36,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// observation_service
 export {
   namespace telar::runtime::resources::agents {
 

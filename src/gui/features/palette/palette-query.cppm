@@ -7,7 +7,6 @@ import telar.gui.foundation.actions;
 import telar.gui.foundation.text;
 import telar.base.ds;
 
-// Interface: palette/navigation_label.cppm
 export {
   namespace telar::gui::features::palette {
 
@@ -28,7 +27,6 @@ export {
   }
 }
 
-// Interface: palette/query.cppm
 export {
   namespace telar::gui::features::palette {
 
@@ -100,7 +98,6 @@ export {
   }
 }
 
-// Interface: config/palette_actions.cppm
 export {
   namespace telar::gui::features::palette {
 

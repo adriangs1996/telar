@@ -15,7 +15,6 @@ import telar.runtime.terminal.kitty;
 import telar.runtime.terminal.control;
 import telar.base.ds;
 
-// Interface: graphics/frozen_image.cppm
 export {
   namespace telar::runtime {
 
@@ -65,7 +64,6 @@ export {
   }
 }
 
-// Interface: graphics/prepared_images.cppm
 export {
   namespace telar::runtime {
 
@@ -124,7 +122,6 @@ export {
   }
 }
 
-// Interface: graphics/transfer_requests.cppm
 export {
   namespace telar::runtime {
 

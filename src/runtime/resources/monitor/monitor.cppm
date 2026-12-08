@@ -30,7 +30,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/monitor_service.cppm
 export {
   namespace telar::runtime::resources {
 

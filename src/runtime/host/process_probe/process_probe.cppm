@@ -14,7 +14,6 @@ import telar.platform.primitives;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: platform/process_arguments.cppm
 export {
   namespace telar::runtime {
 
@@ -49,7 +48,6 @@ export {
   }
 }
 
-// Interface: platform/process_lineage.cppm
 export {
   namespace telar::runtime {
 
@@ -66,7 +64,6 @@ export {
   }
 }
 
-// Interface: platform/process_inspector.cppm
 export {
   namespace telar::runtime {
 
@@ -157,7 +154,6 @@ export {
   }
 }
 
-// Interface: platform/descent_probe.cppm
 export {
   namespace telar::runtime {
 
@@ -220,7 +216,6 @@ export {
   }
 }
 
-// Interface: platform/process_cache.cppm
 export {
   namespace telar::runtime {
 
@@ -242,7 +237,6 @@ export {
   }
 }
 
-// Interface: platform/process_probe.cppm
 export {
   namespace telar::runtime {
 

@@ -16,7 +16,6 @@ import telar.base.memory.containers;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: machines/machine_row.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -84,7 +83,6 @@ export {
   }
 }
 
-// Interface: machines/machine_token.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -98,7 +96,6 @@ export {
   }
 }
 
-// Interface: machines/machines.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -162,7 +159,6 @@ export {
   }
 }
 
-// Interface: machines/opening.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -176,7 +172,6 @@ export {
   }
 }
 
-// Interface: machines/picker.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -202,7 +197,6 @@ export {
   }
 }
 
-// Interface: machines/picker_target.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -213,7 +207,6 @@ export {
   }
 }
 
-// Interface: machines/machine_client_key.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -227,7 +220,6 @@ export {
   }
 }
 
-// Interface: machines/machine_activity_target.cppm
 export {
   namespace telar::gui::features::machines {
 

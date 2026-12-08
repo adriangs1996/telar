@@ -13,7 +13,6 @@ import telar.wire.vocabulary;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: plugins/effects.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -35,7 +34,6 @@ export {
   }
 }
 
-// Interface: plugins/exchange_view.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -77,7 +75,6 @@ export {
   }
 }
 
-// Interface: plugins/protocol.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -128,7 +125,6 @@ export {
   }
 }
 
-// Interface: plugins/service_spec.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -158,7 +154,6 @@ export {
   }
 }
 
-// Interface: traffic/connection.cppm
 export {
   namespace telar::runtime::traffic {
 

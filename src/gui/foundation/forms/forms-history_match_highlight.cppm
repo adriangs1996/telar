@@ -6,7 +6,6 @@ import telar.base.ds;
 import telar.gui.foundation.core;
 import telar.gui.foundation.text;
 
-// Interface: presentation/history_match_highlight.cppm
 export {
   namespace telar::gui::inline foundation::inline forms {
 

@@ -2,7 +2,6 @@ export module telar.gui.foundation.terminal:selection;
 
 import std;
 
-// Interface: terminal/selection.cppm
 export {
   namespace telar::gui::inline foundation::inline terminal {
 

@@ -6,7 +6,6 @@ import telar.msgpack;
 import telar.base.ds;
 import telar.base.memory.allocators;
 
-// Interface: nvim/rpc.cppm
 export {
   namespace telar::runtime {
 

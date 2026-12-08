@@ -13,7 +13,6 @@ import telar.gui.foundation.terminal;
 import :face_views;
 import telar.base.ds;
 
-// Interface: fonts/glyph_bitmap_view.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -55,7 +54,6 @@ export {
   }
 }
 
-// Interface: fonts/ligature_role.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -68,7 +66,6 @@ export {
   }
 }
 
-// Interface: fonts/ligature_coverage.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -100,7 +97,6 @@ export {
   }
 }
 
-// Interface: fonts/native_match.cppm
 export {
   extern "C" {
   }
@@ -115,7 +111,6 @@ export {
   }
 }
 
-// Interface: fonts/face.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 

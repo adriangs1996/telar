@@ -6,13 +6,11 @@ import telar.tbc;
 import telar.machines;
 import telar.base.ds;
 
-// Interface: text/bounded_text.cppm
 // Shared with the CLI: telar.machines defines it.
 export namespace telar::gui::inline foundation::inline text {
   using telar::runtime::machines::BoundedText;
 }
 
-// Interface: text/label_text.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 
@@ -22,7 +20,6 @@ export {
   }
 }
 
-// Interface: text/text_fit.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 

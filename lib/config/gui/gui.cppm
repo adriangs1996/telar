@@ -7,7 +7,6 @@ import telar.lua;
 import telar.base.ds;
 import telar.tbc;
 
-// Interface: telar_config/gui_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -119,7 +118,6 @@ export {
   }
 }
 
-// Interface: telar_config/theme_reader.cppm
 export {
   namespace telar::runtime::config {
 

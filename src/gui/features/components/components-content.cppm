@@ -12,7 +12,6 @@ import telar.gui.foundation.actions;
 import telar.gui.foundation.core;
 import telar.base.ds;
 
-// Interface: components/node.cppm
 export {
   namespace telar::gui::features::components {
 
@@ -96,7 +95,6 @@ export {
   }
 }
 
-// Interface: components/content.cppm
 export {
   namespace telar::gui::features::components {
 
@@ -187,7 +185,6 @@ export {
   }
 }
 
-// Interface: components/value_reader.cppm
 export {
   namespace telar::gui::features::components {
 

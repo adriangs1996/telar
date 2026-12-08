@@ -11,7 +11,6 @@ import telar.base.text;
 import telar.platform.primitives;
 import telar.base.ds;
 
-// Interface: proxy/origin_connection.cppm
 export {
   namespace telar::runtime {
 
@@ -146,7 +145,6 @@ namespace telar::runtime {
 
 }
 
-// Interface: proxy/relay_direction.cppm
 export {
   namespace telar::runtime {
 

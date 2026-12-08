@@ -12,7 +12,6 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.text;
 import telar.base.ds;
 
-// Interface: presentation/mode_hints.cppm
 export {
   namespace telar::gui::features::status_bar {
 
@@ -76,7 +75,6 @@ export {
   }
 }
 
-// Interface: presentation/mode_key_label.cppm
 export {
   namespace telar::gui::features::status_bar {
 
@@ -93,7 +91,6 @@ export {
   }
 }
 
-// Interface: presentation/mode_bar_labels.cppm
 export {
   namespace telar::gui::features::status_bar {
 

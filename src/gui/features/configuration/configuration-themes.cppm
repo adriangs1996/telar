@@ -10,7 +10,6 @@ import telar.gui.foundation.core;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: config/theme_presets.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -1263,7 +1262,6 @@ export {
   }
 }
 
-// Interface: config/themes.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -1276,7 +1274,6 @@ export {
   }
 }
 
-// Interface: config/theme_reader.cppm
 export {
   namespace telar::gui::features::configuration {
 

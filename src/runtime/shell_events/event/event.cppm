@@ -19,7 +19,6 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: history/launch_failure.cppm
 export {
   namespace telar::runtime {
 
@@ -38,7 +37,6 @@ export {
   }
 }
 
-// Interface: history/event.cppm
 export {
   namespace telar::runtime {
 
@@ -112,7 +110,6 @@ export {
   }
 }
 
-// Interface: history/failure_reply.cppm
 export {
   namespace telar::runtime {
 
@@ -157,7 +154,6 @@ export {
   }
 }
 
-// Interface: history/metrics.cppm
 export {
   namespace telar::runtime {
 
@@ -195,7 +191,6 @@ export {
   }
 }
 
-// Interface: history/sqlite_allocator.cppm
 export {
   namespace telar::runtime {
 

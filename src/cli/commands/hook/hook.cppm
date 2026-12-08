@@ -16,7 +16,6 @@ import telar.base.memory.containers;
 import telar.wire.agents;
 import telar.wire.vocabulary;
 
-// Interface: hooks/input.cppm
 export {
   namespace telar::runtime::cli::hooks {
 
@@ -44,7 +43,6 @@ export {
   }
 }
 
-// Interface: hooks/session_files.cppm
 export {
   namespace telar::runtime::cli::hooks {
 
@@ -114,7 +112,6 @@ namespace telar::runtime::cli::hooks {
 
 }
 
-// Interface: hooks/map.cppm
 export {
   namespace telar::runtime::cli::hooks {
 
@@ -126,7 +123,6 @@ export {
   }
 }
 
-// Interface: hook.cppm
 export {
   namespace telar::runtime::cli {
 

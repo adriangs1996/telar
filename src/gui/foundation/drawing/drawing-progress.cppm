@@ -7,7 +7,6 @@ import telar.gui.foundation.core;
 import :rounded_rectangle;
 import telar.base.ds;
 
-// Interface: graphics/progress_ring.cppm
 export {
   namespace telar::gui::inline foundation::inline drawing {
 
@@ -41,7 +40,6 @@ export {
   }
 }
 
-// Interface: graphics/progress_capsule.cppm
 export {
   namespace telar::gui::inline foundation::inline drawing {
 
@@ -66,7 +64,6 @@ export {
   }
 }
 
-// Interface: presentation/progress_geometry.cppm
 export {
   namespace telar::gui::inline foundation::inline drawing {
 

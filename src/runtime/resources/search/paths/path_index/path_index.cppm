@@ -16,7 +16,6 @@ import telar.base.memory.containers;
 import telar.base.ds;
 import telar.runtime.fuzzy_match;
 
-// Interface: paths/index_storage.cppm
 export {
   namespace telar::runtime::resources::search::paths {
 
@@ -119,7 +118,6 @@ export {
   }
 }
 
-// Interface: paths/index_builder.cppm
 export {
   namespace telar::runtime::resources::search::paths {
 
@@ -169,7 +167,6 @@ export {
   }
 }
 
-// Interface: paths/path_index.cppm
 export {
   namespace telar::runtime::resources::search::paths {
 
@@ -296,7 +293,6 @@ export {
   }
 }
 
-// Interface: paths/query_task.cppm
 export {
   namespace telar::runtime::resources::search::paths {
 

@@ -9,7 +9,6 @@ import :content;
 import telar.config.client;
 import telar.base.ds;
 
-// Interface: components/source.cppm
 export {
   namespace telar::gui::features::components {
 
@@ -156,7 +155,6 @@ export {
   }
 }
 
-// Interface: components/builtin_content.cppm
 export {
   namespace telar::gui::features::components {
 

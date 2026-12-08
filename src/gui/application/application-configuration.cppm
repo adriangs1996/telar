@@ -32,7 +32,6 @@ namespace telar::gui::application::configuration_bounds {
 
 }
 
-// Interface: config/reader.cppm
 export {
   namespace telar::gui::application {
 
@@ -90,7 +89,6 @@ export {
   }
 }
 
-// Interface: config/generation.cppm
 export {
   namespace telar::gui::application {
 
@@ -286,7 +284,6 @@ export {
   }
 }
 
-// Interface: config/client_query.cppm
 export {
   namespace telar::gui::application {
 

@@ -18,7 +18,6 @@ import telar.runtime.traffic.control_backend;
 import telar.runtime.traffic.tap.exchange;
 import telar.base.ds;
 
-// Interface: plugins/event_source.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -53,7 +52,6 @@ export {
   }
 }
 
-// Interface: plugins/service.cppm
 export {
   namespace telar::runtime::plugins {
 

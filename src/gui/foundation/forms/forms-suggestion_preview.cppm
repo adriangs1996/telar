@@ -7,7 +7,6 @@ import telar.gui.foundation.terminal;
 import telar.gui.foundation.text;
 import telar.base.ds;
 
-// Interface: presentation/suggestion_preview.cppm
 export {
   namespace telar::gui::inline foundation::inline forms {
 

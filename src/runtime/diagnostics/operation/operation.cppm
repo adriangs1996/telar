@@ -7,7 +7,6 @@ import telar.base.memory.allocators;
 import telar.runtime.diagnostics.line;
 import telar.base.ds;
 
-// Interface: diagnostics/file_storage.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -35,7 +34,6 @@ export {
   }
 }
 
-// Interface: diagnostics/graphics_storage.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -56,7 +54,6 @@ export {
   }
 }
 
-// Interface: diagnostics/media_queue.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -83,7 +80,6 @@ export {
   }
 }
 
-// Interface: diagnostics/operation.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -128,7 +124,6 @@ export {
   }
 }
 
-// Interface: diagnostics/request_queue.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -141,7 +136,6 @@ export {
   }
 }
 
-// Interface: diagnostics/terminal_storage.cppm
 export {
   namespace telar::runtime::diagnostics {
 

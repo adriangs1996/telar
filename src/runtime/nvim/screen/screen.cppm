@@ -7,7 +7,6 @@ import telar.base.memory.allocators;
 import telar.wire.nvim;
 import telar.wire.review;
 
-// Interface: nvim/screen.cppm
 export {
   namespace telar::runtime {
 

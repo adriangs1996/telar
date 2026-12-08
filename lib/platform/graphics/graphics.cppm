@@ -5,7 +5,6 @@ import std;
 import telar.platform.primitives;
 import telar.base.ds;
 
-// Interface: telar_platform/graphics/shared_image_storage.cppm
 export {
   namespace telar::runtime {
 

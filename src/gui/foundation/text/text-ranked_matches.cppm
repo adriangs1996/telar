@@ -5,7 +5,6 @@ import std;
 import telar.base.history;
 import telar.base.ds;
 
-// Interface: palette/ranked_matches.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 

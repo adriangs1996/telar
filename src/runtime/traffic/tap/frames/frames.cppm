@@ -5,7 +5,6 @@ import telar.tbc;
 
 import telar.wire.vocabulary;
 
-// Interface: plugins/frame_output.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -25,7 +24,6 @@ export {
   }
 }
 
-// Interface: plugins/frame_reader.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -76,7 +74,6 @@ export {
   }
 }
 
-// Interface: plugins/frame_size.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -115,7 +112,6 @@ export {
   }
 }
 
-// Interface: plugins/frame_writer.cppm
 export {
   namespace telar::runtime::plugins {
 

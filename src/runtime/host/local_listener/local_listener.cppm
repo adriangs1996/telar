@@ -7,7 +7,6 @@ import telar.sys.socket;
 import telar.platform.primitives;
 import telar.base.ds;
 
-// Interface: platform/local_listener.cppm
 export {
   namespace telar::runtime {
 

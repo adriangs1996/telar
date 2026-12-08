@@ -12,7 +12,6 @@ import telar.runtime.traffic.http.content;
 import telar.base.text;
 import telar.base.ds;
 
-// Interface: http2/event.cppm
 export {
   namespace telar::runtime {
 
@@ -52,7 +51,6 @@ export {
   }
 }
 
-// Interface: http2/header_metadata.cppm
 export {
   namespace telar::runtime {
 
@@ -78,7 +76,6 @@ export {
   }
 }
 
-// Interface: http2/hpack_decoder.cppm
 export {
   namespace telar::runtime {
 
@@ -157,7 +154,6 @@ export {
   }
 }
 
-// Interface: http2/payload_fragment.cppm
 export {
   namespace telar::runtime {
 
@@ -180,7 +176,6 @@ export {
   }
 }
 
-// Interface: http2/observer.cppm
 export {
   namespace telar::runtime {
 
@@ -383,7 +378,6 @@ export {
   }
 }
 
-// Interface: http2/direction_observer.cppm
 export {
   namespace telar::runtime {
 

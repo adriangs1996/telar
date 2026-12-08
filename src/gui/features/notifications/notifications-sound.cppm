@@ -7,7 +7,6 @@ import std;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: application/sound_playback.cppm
 export {
   namespace telar::gui::features::notifications {
 

@@ -10,7 +10,6 @@ import telar.wire.vocabulary;
 import telar.wire.graphics;
 import telar.runtime.diagnostics.line;
 
-// Interface: diagnostics/command_capture.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -36,7 +35,6 @@ export {
   }
 }
 
-// Interface: diagnostics/graphics_counters.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -70,7 +68,6 @@ export {
   }
 }
 
-// Interface: diagnostics/media_counters.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -94,7 +91,6 @@ export {
   }
 }
 
-// Interface: diagnostics/observation_counters.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -114,7 +110,6 @@ export {
   }
 }
 
-// Interface: diagnostics/system_counters.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -128,7 +123,6 @@ export {
   }
 }
 
-// Interface: diagnostics/runtime_counters.cppm
 export {
   namespace telar::runtime::diagnostics {
 

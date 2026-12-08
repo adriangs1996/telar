@@ -15,7 +15,6 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.keys;
 import telar.base.ds;
 
-// Interface: config/query.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -50,7 +49,6 @@ export {
   }
 }
 
-// Interface: config/gui_query.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -69,7 +67,6 @@ export {
   }
 }
 
-// Interface: config/theme_query.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -94,7 +91,6 @@ export {
   }
 }
 
-// Interface: config/command_tab_action.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -105,7 +101,6 @@ export {
   }
 }
 
-// Interface: config/action_query.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -143,7 +138,6 @@ export {
   }
 }
 
-// Interface: config/input_query.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -164,7 +158,6 @@ export {
   }
 }
 
-// Interface: config/binding_query.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -183,7 +176,6 @@ export {
   }
 }
 
-// Interface: config/runtime_query.cppm
 export {
   namespace telar::gui::features::configuration {
 

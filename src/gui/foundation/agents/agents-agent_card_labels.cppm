@@ -6,7 +6,6 @@ import telar.tbc;
 import telar.wire.vocabulary;
 import telar.gui.foundation.text;
 
-// Interface: presentation/agent_card_labels.cppm
 export {
   namespace telar::gui::inline foundation::inline agents {
 

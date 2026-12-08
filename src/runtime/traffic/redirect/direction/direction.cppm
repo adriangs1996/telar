@@ -6,7 +6,6 @@ import std;
 
 import telar.vocabulary;
 
-// Interface: redirect/direction.cppm
 export {
   namespace telar::runtime::redirect {
 

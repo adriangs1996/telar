@@ -13,7 +13,6 @@ import telar.cli.session.runtime_observer;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: diagnostics_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -42,7 +41,6 @@ export {
   }
 }
 
-// Interface: file_transfer.cppm
 export {
 #ifdef __linux__
 #endif
@@ -89,7 +87,6 @@ export {
   }
 }
 
-// Interface: diagnostics.cppm
 export {
   namespace telar::runtime::cli::diagnostics {
 
@@ -98,7 +95,6 @@ export {
   }
 }
 
-// Interface: ensure_runtime.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -109,7 +105,6 @@ export {
   }
 }
 
-// Interface: history_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -210,7 +205,6 @@ export {
   }
 }
 
-// Interface: history.cppm
 export {
   namespace telar::runtime::cli::history {
 

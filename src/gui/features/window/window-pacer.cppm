@@ -8,7 +8,6 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.model;
 import telar.base.ds;
 
-// Interface: presentation/frame_pacer.cppm
 export {
   namespace telar::gui::features::window {
 

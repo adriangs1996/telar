@@ -15,7 +15,6 @@ import telar.base.memory.allocators;
 import telar.runtime.host.process_probe;
 import telar.base.ds;
 
-// Interface: editors/remote_editor.cppm
 export {
   namespace telar::runtime::resources::editor {
 

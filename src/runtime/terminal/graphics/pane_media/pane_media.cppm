@@ -26,7 +26,6 @@ import telar.runtime.terminal.ghostty;
 import telar.runtime.terminal.graphics_storage;
 import telar.base.ds;
 
-// Interface: graphics/atomic_frame_filter.cppm
 export {
   namespace telar::runtime {
 
@@ -110,7 +109,6 @@ export {
   }
 }
 
-// Interface: graphics/frame_source.cppm
 export {
   namespace telar::runtime {
 
@@ -134,7 +132,6 @@ export {
   }
 }
 
-// Interface: graphics/frame_pixels.cppm
 export {
   namespace telar::runtime {
 
@@ -153,7 +150,6 @@ export {
   }
 }
 
-// Interface: graphics/upload_limits.cppm
 export {
   namespace telar::runtime {
 
@@ -200,7 +196,6 @@ export {
   }
 }
 
-// Interface: graphics/media_terminal.cppm
 export {
   namespace telar::runtime {
 
@@ -288,7 +283,6 @@ export {
   }
 }
 
-// Interface: graphics/atomic_frame_loader.cppm
 export {
   namespace telar::runtime {
 
@@ -309,7 +303,6 @@ export {
   }
 }
 
-// Interface: graphics/media_input.cppm
 export {
   namespace telar::runtime {
 
@@ -347,7 +340,6 @@ export {
   }
 }
 
-// Interface: graphics/pane_media.cppm
 export {
   namespace telar::runtime {
 

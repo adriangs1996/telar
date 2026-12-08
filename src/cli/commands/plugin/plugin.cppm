@@ -14,7 +14,6 @@ import telar.cli.console.command_error;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: cli_install.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -32,7 +31,6 @@ export {
   }
 }
 
-// Interface: plugin_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -59,7 +57,6 @@ export {
   }
 }
 
-// Interface: plugin.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -72,7 +69,6 @@ export {
   }
 }
 
-// Interface: proxy_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -94,7 +90,6 @@ export {
   }
 }
 
-// Interface: proxy_trust.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -105,7 +100,6 @@ export {
   }
 }
 
-// Interface: routed_options.cppm
 export {
   namespace telar::runtime::cli {
 

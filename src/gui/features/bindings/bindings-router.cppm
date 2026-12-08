@@ -11,7 +11,6 @@ import telar.gui.foundation.actions;
 import telar.gui.foundation.keys;
 import telar.base.ds;
 
-// Interface: input/key_router.cppm
 export {
   namespace telar::gui::features::bindings {
 

@@ -9,7 +9,6 @@ import telar.base.memory.containers;
 import telar.base.memory.sensitive;
 import telar.base.ds;
 
-// Interface: http/content_codings.cppm
 export {
   namespace telar::runtime {
 
@@ -51,7 +50,6 @@ export {
   }
 }
 
-// Interface: http/decoder_memory.cppm
 export {
   namespace telar::runtime {
 
@@ -84,7 +82,6 @@ export {
   }
 }
 
-// Interface: http/decoded_body.cppm
 export {
   namespace telar::runtime {
 
@@ -109,7 +106,6 @@ export {
   }
 }
 
-// Interface: http/http2_memory.cppm
 export {
   namespace telar::runtime {
 

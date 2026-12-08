@@ -28,7 +28,6 @@ namespace telar::runtime::cli {
 
 }
 
-// Interface: arguments.cppm
 export {
   // What every command's argument parser shares. A usage error is an
   // `std::invalid_argument` carrying the error name, which `main` prints with the
@@ -115,7 +114,6 @@ export {
   }
 }
 
-// Interface: command_io.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -230,7 +228,6 @@ export {
   }
 }
 
-// Interface: command_limit.cppm
 export {
   namespace telar::runtime::cli {
 

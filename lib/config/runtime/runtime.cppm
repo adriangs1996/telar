@@ -44,7 +44,6 @@ export {
   }
 }
 
-// Interface: telar_config/agents/evidence.cppm
 export {
   namespace telar::runtime {
 
@@ -82,7 +81,6 @@ export {
   }
 }
 
-// Interface: telar_config/agents/manifest.cppm
 export {
   namespace telar::runtime {
 
@@ -182,7 +180,6 @@ export {
   }
 }
 
-// Interface: telar_config/agents/builtin_manifests.cppm
 export {
   namespace telar::runtime {
 
@@ -194,7 +191,6 @@ export {
   }
 }
 
-// Interface: telar_config/control_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -203,7 +199,6 @@ export {
   }
 }
 
-// Interface: telar_config/history/filters.cppm
 export {
   namespace telar::runtime {
 
@@ -311,7 +306,6 @@ export {
   }
 }
 
-// Interface: telar_config/proxy/capture_limits.cppm
 export {
   namespace telar::runtime {
 
@@ -338,7 +332,6 @@ export {
   }
 }
 
-// Interface: telar_config/proxy/host_policy.cppm
 export {
   namespace telar::runtime {
 
@@ -369,7 +362,6 @@ export {
   }
 }
 
-// Interface: telar_config/proxy/options.cppm
 export {
   namespace telar::runtime {
 
@@ -395,7 +387,6 @@ export {
   }
 }
 
-// Interface: telar_config/proxy_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -414,7 +405,6 @@ export {
   }
 }
 
-// Interface: telar_config/runtime_values.cppm
 export {
   namespace telar::runtime::config {
 
@@ -482,7 +472,6 @@ export {
   }
 }
 
-// Interface: telar_config/runtime_reader.cppm
 export {
   namespace telar::runtime::config {
 

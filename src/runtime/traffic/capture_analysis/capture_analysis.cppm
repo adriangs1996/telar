@@ -14,7 +14,6 @@ import telar.vocabulary;
 import telar.base.ds;
 import telar.wire.vocabulary;
 
-// Interface: traffic/network_packet.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -28,7 +27,6 @@ export {
   }
 }
 
-// Interface: traffic/ip_payload.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -53,7 +51,6 @@ export {
   }
 }
 
-// Interface: traffic/datagram.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -96,7 +93,6 @@ export {
   }
 }
 
-// Interface: traffic/ip_fragments.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -303,7 +299,6 @@ export {
   }
 }
 
-// Interface: traffic/tcp_packet.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -342,7 +337,6 @@ export {
   }
 }
 
-// Interface: traffic/tcp_flows.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -763,7 +757,6 @@ export {
   }
 }
 
-// Interface: traffic/capture_analysis.cppm
 export {
   namespace telar::runtime::traffic {
 

@@ -4,7 +4,6 @@ import std;
 import telar.sys.posix;
 import telar.base.ds;
 
-// Interface: platform/descriptor_path.cppm
 export {
   namespace telar::runtime {
 

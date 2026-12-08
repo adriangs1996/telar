@@ -17,7 +17,6 @@ import telar.platform.primitives;
 import telar.config.runtime;
 import telar.base.ds;
 
-// Interface: exchange_capture/clock.cppm
 export {
   namespace telar::runtime {
 
@@ -33,7 +32,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/joiner.cppm
 export {
   namespace telar::runtime {
 
@@ -78,7 +76,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/receiver.cppm
 export {
   namespace telar::runtime {
 
@@ -104,7 +101,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/tap.cppm
 export {
   namespace telar::runtime {
 
@@ -125,7 +121,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/pipeline.cppm
 export {
   namespace telar::runtime {
 

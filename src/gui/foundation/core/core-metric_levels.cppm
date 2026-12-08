@@ -5,7 +5,6 @@ import std;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: core/metric_levels.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 

@@ -16,7 +16,6 @@ import telar.gui.foundation.core;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: transport/frame_stream.cppm
 export {
   namespace telar::gui::application {
 
@@ -77,7 +76,6 @@ export {
   }
 }
 
-// Interface: transport/runtime_protocol.cppm
 export {
   namespace telar::gui::application {
 
@@ -94,7 +92,6 @@ export {
   }
 }
 
-// Interface: transport/runtime_handshake.cppm
 export {
   namespace telar::gui::application {
 
@@ -120,7 +117,6 @@ export {
   }
 }
 
-// Interface: transport/runtime_link.cppm
 export {
   namespace telar::gui::application {
 

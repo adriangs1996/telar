@@ -9,7 +9,6 @@ import telar.gui.foundation.core;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: links/pointer_policy.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -88,7 +87,6 @@ export {
   }
 }
 
-// Interface: links/link_hit.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -107,7 +105,6 @@ export {
   }
 }
 
-// Interface: links/link_gesture.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -131,7 +128,6 @@ export {
   }
 }
 
-// Interface: links/link_hover.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -171,7 +167,6 @@ export {
   }
 }
 
-// Interface: links/link_opening.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -193,7 +188,6 @@ export {
   }
 }
 
-// Interface: links/link_regions.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -234,7 +228,6 @@ export {
   }
 }
 
-// Interface: links/presented_link.cppm
 export {
   namespace telar::gui::features::terminal::links {
 

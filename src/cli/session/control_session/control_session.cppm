@@ -11,7 +11,6 @@ import telar.wire.vocabulary;
 import telar.wire.runtime;
 import telar.base.ds;
 
-// Interface: control_failure.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -26,7 +25,6 @@ export {
   }
 }
 
-// Interface: runtime_connection.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -60,7 +58,6 @@ export {
   }
 }
 
-// Interface: control_session.cppm
 export {
   namespace telar::runtime::cli {
 

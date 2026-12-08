@@ -31,7 +31,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/workspace_git_service.cppm
 export {
   namespace telar::runtime::resources::workspaces {
 

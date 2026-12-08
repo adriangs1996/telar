@@ -9,7 +9,6 @@ import telar.platform.primitives;
 import telar.runtime.terminal.kitty;
 import telar.base.ds;
 
-// Interface: graphics/atomic_frame.cppm
 export {
   namespace telar::runtime {
 
@@ -77,7 +76,6 @@ export {
   }
 }
 
-// Interface: graphics/kitty_file_control.cppm
 export {
   namespace telar::runtime {
 
@@ -92,7 +90,6 @@ export {
   }
 }
 
-// Interface: graphics/file_input.cppm
 export {
   namespace telar::runtime {
 
@@ -156,7 +153,6 @@ export {
   }
 }
 
-// Interface: graphics/image_allocation.cppm
 export {
   namespace telar::runtime {
 
@@ -191,7 +187,6 @@ export {
   }
 }
 
-// Interface: graphics/media_batch.cppm
 export {
   namespace telar::runtime {
 

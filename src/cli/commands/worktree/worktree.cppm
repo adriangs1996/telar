@@ -15,7 +15,6 @@ import telar.machines;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: repository_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -42,7 +41,6 @@ export {
   }
 }
 
-// Interface: repository_receive.cppm
 export {
   namespace telar::runtime::cli::repository {
 
@@ -62,7 +60,6 @@ export {
   }
 }
 
-// Interface: repository_prepare.cppm
 export {
   namespace telar::runtime::cli::repository {
 
@@ -100,7 +97,6 @@ export {
   }
 }
 
-// Interface: worktree.cppm
 export {
   namespace telar::runtime::cli::sessions {
 

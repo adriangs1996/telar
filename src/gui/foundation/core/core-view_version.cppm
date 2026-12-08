@@ -2,7 +2,6 @@ export module telar.gui.foundation.core:view_version;
 
 import std;
 
-// Interface: core/view_version.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 

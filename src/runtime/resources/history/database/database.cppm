@@ -32,7 +32,6 @@ namespace telar::runtime::resources::history {
   using namespace database;
 }
 
-// Interface: history/command_texts.cppm
 export {
   namespace telar::runtime::resources::history {
 
@@ -123,7 +122,6 @@ export {
   }
 }
 
-// Interface: history/agent_command.cppm
 export {
   namespace telar::runtime::resources::history {
 
@@ -204,7 +202,6 @@ RETURNING id
   }
 }
 
-// Interface: history/import_identity.cppm
 export {
   namespace telar::runtime::resources::history {
 
@@ -229,7 +226,6 @@ export {
   }
 }
 
-// Interface: history/launch_writer.cppm
 export {
   namespace telar::runtime::resources::history {
 
@@ -253,7 +249,6 @@ INSERT INTO launch_attempt (
   }
 }
 
-// Interface: history/pane_writer.cppm
 export {
   namespace telar::runtime::resources::history {
 
@@ -349,7 +344,6 @@ RETURNING id
   }
 }
 
-// Interface: history/result_rows.cppm
 export {
   namespace telar::runtime::resources::history {
 
@@ -411,7 +405,6 @@ export {
   }
 }
 
-// Interface: history/schema.cppm
 export {
   namespace telar::runtime::resources::history {
 
@@ -525,7 +518,6 @@ CREATE INDEX IF NOT EXISTS session_pane_started ON session(pane_id, started_at_m
   }
 }
 
-// Interface: history/index_feed.cppm
 export {
   namespace telar::runtime::resources::history {
 
@@ -574,7 +566,6 @@ export {
   }
 }
 
-// Interface: history/notices.cppm
 export {
   namespace telar::runtime::resources::history {
 
@@ -599,7 +590,6 @@ export {
   }
 }
 
-// Interface: history/store.cppm
 export {
   namespace telar::runtime::resources::history {
 

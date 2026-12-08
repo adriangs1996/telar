@@ -23,7 +23,6 @@ import telar.base.memory.containers;
 import telar.runtime.host.signals;
 import telar.base.ds;
 
-// Interface: redirect/bytes.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -114,7 +113,6 @@ export {
   }
 }
 
-// Interface: redirect/target.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -132,7 +130,6 @@ export {
   }
 }
 
-// Interface: redirect/connection.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -146,7 +143,6 @@ export {
   }
 }
 
-// Interface: redirect/discovery.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -170,7 +166,6 @@ export {
   }
 }
 
-// Interface: redirect/protocol.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -227,7 +222,6 @@ export {
   }
 }
 
-// Interface: redirect/ingress.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -498,7 +492,6 @@ export {
   }
 }
 
-// Interface: redirect/selection.cppm
 export {
   namespace telar::runtime::redirect {
 

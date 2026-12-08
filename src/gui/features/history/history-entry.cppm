@@ -12,7 +12,6 @@ import telar.gui.foundation.text;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: history/choice.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -26,7 +25,6 @@ export {
   }
 }
 
-// Interface: history/entry.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -261,7 +259,6 @@ export {
   }
 }
 
-// Interface: history/search.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -295,7 +292,6 @@ export {
   }
 }
 
-// Interface: history/plain_text.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -331,7 +327,6 @@ export {
   }
 }
 
-// Interface: input/history_text.cppm
 export {
   namespace telar::gui::features::history {
 

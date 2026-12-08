@@ -30,7 +30,6 @@ import telar.base.text;
 import telar.runtime.traffic.tap.frames;
 import telar.base.ds;
 
-// Interface: plugins/frame_channel.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -128,7 +127,6 @@ export {
   }
 }
 
-// Interface: plugins/result.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -172,7 +170,6 @@ export {
   }
 }
 
-// Interface: plugins/result_queue.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -214,7 +211,6 @@ export {
   }
 }
 
-// Interface: plugins/session_io.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -248,7 +244,6 @@ export {
   }
 }
 
-// Interface: plugins/session.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -329,7 +324,6 @@ export {
   }
 }
 
-// Interface: plugins/traffic_protocol.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -431,7 +425,6 @@ export {
   }
 }
 
-// Interface: plugins/traffic_bridge.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -832,7 +825,6 @@ export {
   }
 }
 
-// Interface: plugins/worker.cppm
 export {
   namespace telar::runtime::plugins {
 

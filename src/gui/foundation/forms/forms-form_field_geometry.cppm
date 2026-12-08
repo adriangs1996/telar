@@ -6,7 +6,6 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.terminal;
 import telar.gui.foundation.text;
 
-// Interface: presentation/form_field_geometry.cppm
 export {
   namespace telar::gui::inline foundation::inline forms {
 

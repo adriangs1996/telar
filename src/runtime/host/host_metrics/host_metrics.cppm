@@ -4,7 +4,6 @@ import std;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: platform/host_metrics.cppm
 export {
   namespace telar::runtime {
 

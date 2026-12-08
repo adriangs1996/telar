@@ -5,7 +5,6 @@ import std;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: core/background_opacity.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 
@@ -28,7 +27,6 @@ export {
   }
 }
 
-// Interface: core/theme_values.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 
@@ -146,7 +144,6 @@ export {
   }
 }
 
-// Interface: core/color.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 
@@ -245,7 +242,6 @@ export {
   }
 }
 
-// Interface: core/color_name.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 
@@ -271,7 +267,6 @@ export {
   }
 }
 
-// Interface: presentation/theme.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 

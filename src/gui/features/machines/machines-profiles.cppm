@@ -15,14 +15,12 @@ import telar.wire.vocabulary;
 import telar.machines;
 import telar.base.ds;
 
-// Interface: machines/field_rules.cppm
 // Shared with the CLI: telar.machines defines it.
 export namespace telar::gui::features::machines {
   using telar::runtime::machines::MachineAddress;
   using telar::runtime::machines::MachineFieldRules;
 }
 
-// Interface: machines/profile.cppm
 // Shared with the CLI: telar.machines defines it.
 export namespace telar::gui::features::machines {
   using telar::runtime::machines::machine_agent_names;
@@ -34,13 +32,11 @@ export namespace telar::gui::features::machines {
   using telar::runtime::machines::MachineProfileFields;
 }
 
-// Interface: machines/profiles.cppm
 // Shared with the CLI: telar.machines defines it.
 export namespace telar::gui::features::machines {
   using telar::runtime::machines::MachineProfiles;
 }
 
-// Interface: machines/edit.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -88,7 +84,6 @@ export {
   }
 }
 
-// Interface: machines/owned_edit.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -114,13 +109,11 @@ export {
   }
 }
 
-// Interface: machines/profile_codec.cppm
 // Shared with the CLI: telar.machines defines it.
 export namespace telar::gui::features::machines {
   using telar::runtime::machines::MachineProfileCodec;
 }
 
-// Interface: machines/profile_store.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -182,7 +175,6 @@ export {
   }
 }
 
-// Interface: machines/remote_command.cppm
 // Shared with the CLI: telar.machines defines it.
 export namespace telar::gui::features::machines {
   using telar::runtime::machines::MachineRemoteCommand;

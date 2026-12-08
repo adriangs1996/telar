@@ -17,7 +17,6 @@ import telar.base.text.utf8;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: http/content_codec.cppm
 export {
   namespace telar::runtime {
 
@@ -92,7 +91,6 @@ export {
   }
 }
 
-// Interface: http/fields.cppm
 export {
   namespace telar::runtime {
 
@@ -163,7 +161,6 @@ export {
   }
 }
 
-// Interface: http/message_codec.cppm
 export {
   namespace telar::runtime {
 
@@ -261,7 +258,6 @@ export {
   }
 }
 
-// Interface: http/message.cppm
 export {
   namespace telar::runtime {
 

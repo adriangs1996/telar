@@ -9,7 +9,6 @@ import telar.platform.process;
 import telar.platform.primitives;
 import telar.sys.posix;
 
-// Interface: telar_platform/daemon.cppm
 export {
   namespace telar::runtime::cli {
 

@@ -9,7 +9,6 @@ import :action;
 import :binding;
 import telar.base.ds;
 
-// Interface: config/callback.cppm
 export {
   namespace telar::gui::inline foundation::inline actions {
 
@@ -41,7 +40,6 @@ export {
   }
 }
 
-// Interface: config/action_descriptions.cppm
 export {
   namespace telar::gui::inline foundation::inline actions {
 

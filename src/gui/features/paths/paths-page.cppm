@@ -12,7 +12,6 @@ namespace telar::gui::features::paths {
 
 }
 
-// Interface: paths/limits.cppm
 export {
   namespace telar::gui::features::paths {
 
@@ -32,7 +31,6 @@ export {
   }
 }
 
-// Interface: paths/page.cppm
 export {
   namespace telar::gui::features::paths {
 

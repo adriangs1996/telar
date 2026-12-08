@@ -8,7 +8,6 @@ import telar.gui.foundation.terminal;
 import :face;
 import telar.base.ds;
 
-// Interface: terminal/text_runs.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 

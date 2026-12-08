@@ -21,7 +21,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/worktree_detection_service.cppm
 export {
   namespace telar::runtime::resources::worktrees {
 

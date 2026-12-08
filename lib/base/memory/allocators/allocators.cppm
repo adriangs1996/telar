@@ -379,7 +379,6 @@ export {
   }
 }
 
-// Interface: telar_base/memory/buffer_allocator.cppm
 export {
   namespace telar {
 

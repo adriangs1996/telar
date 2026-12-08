@@ -7,7 +7,6 @@ import telar.wire.vocabulary;
 import telar.wire.editor;
 import telar.base.ds;
 
-// Interface: runtime/request_context.cppm
 export {
   namespace telar::runtime {
 

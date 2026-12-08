@@ -7,7 +7,6 @@ import telar.sys.posix;
 import telar.sys.socket;
 import telar.base.ds;
 
-// Interface: platform/byte_stream.cppm
 export {
   namespace telar::runtime {
 
@@ -59,7 +58,6 @@ export {
   }
 }
 
-// Interface: telar_platform/socket_would_block.cppm
 export {
   namespace telar::runtime {
 
@@ -69,7 +67,6 @@ export {
   }
 }
 
-// Interface: telar_platform/socket_signals.cppm
 export {
   namespace telar::runtime {
 
@@ -80,7 +77,6 @@ export {
   }
 }
 
-// Interface: telar_platform/peer_credentials.cppm
 export {
   namespace telar::runtime {
 
@@ -94,7 +90,6 @@ export {
   }
 }
 
-// Interface: proxy/network_address.cppm
 export {
   namespace telar::runtime {
 
@@ -113,7 +108,6 @@ export {
   }
 }
 
-// Interface: proxy/socket.cppm
 export {
   namespace telar::runtime {
 
@@ -123,7 +117,6 @@ export {
   }
 }
 
-// Interface: proxy/socket_stream.cppm
 export {
   namespace telar::runtime {
 

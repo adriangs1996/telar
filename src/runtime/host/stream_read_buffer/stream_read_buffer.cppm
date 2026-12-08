@@ -7,7 +7,6 @@ import telar.base.memory.sensitive;
 import telar.platform.net;
 import telar.base.ds;
 
-// Interface: platform/byte_stream.cppm
 export {
   namespace telar::runtime {
 
@@ -67,7 +66,6 @@ export {
   }
 }
 
-// Interface: platform/delimited_read.cppm
 export {
   namespace telar::runtime {
 
@@ -167,7 +165,6 @@ export {
   }
 }
 
-// Interface: platform/stream_read_buffer.cppm
 export {
   namespace telar::runtime {
 

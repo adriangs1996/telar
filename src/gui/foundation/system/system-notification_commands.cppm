@@ -11,7 +11,6 @@ import telar.gui.foundation.text;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: platform/command_line.cppm
 export {
   namespace telar::gui::inline foundation::inline system {
 
@@ -39,7 +38,6 @@ export {
   }
 }
 
-// Interface: platform/notification_commands.cppm
 export {
   namespace telar::gui::inline foundation::inline system {
 
@@ -76,7 +74,6 @@ export {
   }
 }
 
-// Interface: platform/socket_limits.cppm
 export {
   namespace telar::gui::inline foundation::inline system {
 
@@ -87,7 +84,6 @@ export {
   }
 }
 
-// Interface: platform/sound_commands.cppm
 export {
   namespace telar::gui::inline foundation::inline system {
 

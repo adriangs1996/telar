@@ -8,7 +8,6 @@ import telar.gui.foundation.core;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: presentation/palette_geometry.cppm
 export {
   namespace telar::gui::features::palette {
 
@@ -65,7 +64,6 @@ export {
   }
 }
 
-// Interface: presentation/palette_row_window.cppm
 export {
   namespace telar::gui::features::palette {
 
@@ -105,7 +103,6 @@ export {
   }
 }
 
-// Interface: presentation/suggestion_geometry.cppm
 export {
   namespace telar::gui::features::palette {
 
@@ -141,7 +138,6 @@ export {
   }
 }
 
-// Interface: presentation/suggestion_labels.cppm
 export {
   namespace telar::gui::features::palette {
 

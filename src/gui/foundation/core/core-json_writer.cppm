@@ -6,7 +6,6 @@ import telar.base.text.json;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: core/json_writer.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 

@@ -14,7 +14,6 @@ import telar.gui.foundation.text;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: links/link_text.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -71,7 +70,6 @@ export {
   }
 }
 
-// Interface: links/link_grid.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -105,7 +103,6 @@ export {
   }
 }
 
-// Interface: links/uri_view.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -131,7 +128,6 @@ export {
   }
 }
 
-// Interface: links/uri_recognizer.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -174,7 +170,6 @@ export {
   }
 }
 
-// Interface: links/link_target.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -200,7 +195,6 @@ export {
   }
 }
 
-// Interface: links/local_port_link.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -237,7 +231,6 @@ export {
   }
 }
 
-// Interface: links/link_match.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -253,7 +246,6 @@ export {
   }
 }
 
-// Interface: links/markdown_links.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -268,7 +260,6 @@ export {
   }
 }
 
-// Interface: links/path_recognizer.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -307,7 +298,6 @@ export {
   }
 }
 
-// Interface: links/cell_links.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -345,7 +335,6 @@ export {
   }
 }
 
-// Interface: links/file_path.cppm
 export {
   namespace telar::gui::features::terminal::links {
 

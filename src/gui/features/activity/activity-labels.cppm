@@ -12,7 +12,6 @@ import telar.gui.foundation.model;
 import telar.gui.foundation.text;
 import telar.base.ds;
 
-// Interface: presentation/project_activity.cppm
 export {
   namespace telar::gui::features::activity {
 
@@ -45,7 +44,6 @@ export {
   }
 }
 
-// Interface: presentation/tab_activity.cppm
 export {
   namespace telar::gui::features::activity {
 
@@ -80,7 +78,6 @@ export {
   }
 }
 
-// Interface: presentation/task_card_labels.cppm
 export {
   namespace telar::gui::features::activity {
 

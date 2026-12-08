@@ -9,7 +9,6 @@ import telar.base.text;
 import telar.config.runtime;
 import telar.base.ds;
 
-// Interface: proxy/secret.cppm
 export {
   namespace telar::runtime {
 
@@ -47,7 +46,6 @@ export {
   }
 }
 
-// Interface: proxy/authorization.cppm
 export {
   namespace telar::runtime {
 
@@ -70,7 +68,6 @@ export {
   }
 }
 
-// Interface: proxy/authenticate.cppm
 export {
   namespace telar::runtime {
 
@@ -112,7 +109,6 @@ export {
   }
 }
 
-// Interface: proxy/secret_file.cppm
 export {
   namespace telar::runtime {
 

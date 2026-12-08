@@ -9,7 +9,6 @@ import telar.base.memory.sensitive;
 import telar.config.runtime;
 import telar.base.ds;
 
-// Interface: exchange_capture/quota.cppm
 export {
   namespace telar::runtime {
 
@@ -35,7 +34,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/buffer.cppm
 export {
   namespace telar::runtime {
 
@@ -82,7 +80,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/types.cppm
 export {
   namespace telar::runtime {
 
@@ -163,7 +160,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/half.cppm
 export {
   namespace telar::runtime {
 
@@ -241,7 +237,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/exchange.cppm
 export {
   namespace telar::runtime {
 
@@ -260,7 +255,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/flate_container.cppm
 export {
   namespace telar::runtime {
 
@@ -289,7 +283,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/metrics.cppm
 export {
   namespace telar::runtime {
 
@@ -309,7 +302,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/source.cppm
 export {
   namespace telar::runtime {
 

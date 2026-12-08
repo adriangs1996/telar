@@ -63,7 +63,6 @@ namespace telar::runtime {
 
 }
 
-// Interface: proxy/http1_capture_policy.cppm
 export {
   namespace telar::runtime {
 
@@ -99,7 +98,6 @@ export {
   }
 }
 
-// Interface: proxy/http1_capture.cppm
 export {
   namespace telar::runtime {
 
@@ -185,7 +183,6 @@ export {
   }
 }
 
-// Interface: proxy/http1_observer.cppm
 export {
   namespace telar::runtime {
 
@@ -226,7 +223,6 @@ export {
   }
 }
 
-// Interface: proxy/socket_interest.cppm
 export {
   namespace telar::runtime {
 
@@ -265,7 +261,6 @@ export {
   }
 }
 
-// Interface: proxy/http1_connection.cppm
 export {
   namespace telar::runtime {
 
@@ -566,7 +561,6 @@ export {
   }
 }
 
-// Interface: proxy/socket_watch.cppm
 export {
   namespace telar::runtime {
 
@@ -612,7 +606,6 @@ export {
   }
 }
 
-// Interface: proxy/connection_observation.cppm
 export {
   namespace telar::runtime {
 
@@ -626,7 +619,6 @@ export {
   }
 }
 
-// Interface: proxy/duplex_relay.cppm
 export {
   namespace telar::runtime {
 
@@ -707,7 +699,6 @@ export {
   }
 }
 
-// Interface: proxy/flow_state.cppm
 export {
   namespace telar::runtime {
 
@@ -929,7 +920,6 @@ export {
   }
 }
 
-// Interface: proxy/http2_capture.cppm
 export {
   namespace telar::runtime {
 
@@ -989,7 +979,6 @@ export {
   }
 }
 
-// Interface: proxy/http2_connection.cppm
 export {
   namespace telar::runtime {
 
@@ -1169,7 +1158,6 @@ export {
   }
 }
 
-// Interface: proxy/http2_endpoint_connection.cppm
 export {
   namespace telar::runtime {
 
@@ -2389,7 +2377,6 @@ export {
   }
 }
 
-// Interface: proxy/stream_prefix.cppm
 export {
   namespace telar::runtime {
 
@@ -2467,7 +2454,6 @@ export {
   }
 }
 
-// Interface: proxy/application_relay.cppm
 export {
   namespace telar::runtime {
 
@@ -2633,7 +2619,6 @@ export {
   }
 }
 
-// Interface: proxy/plain_tunnel.cppm
 export {
   namespace telar::runtime {
 
@@ -2667,7 +2652,6 @@ export {
   }
 }
 
-// Interface: proxy/tls_tunnel.cppm
 export {
   namespace telar::runtime {
 
@@ -2709,7 +2693,6 @@ export {
   }
 }
 
-// Interface: proxy/connection_transport.cppm
 export {
   namespace telar::runtime {
 
@@ -2770,7 +2753,6 @@ export {
   }
 }
 
-// Interface: proxy/observations.cppm
 export {
   namespace telar::runtime {
 
@@ -2801,7 +2783,6 @@ export {
   }
 }
 
-// Interface: proxy/connection.cppm
 export {
   namespace telar::runtime {
 
@@ -2984,7 +2965,6 @@ export {
   }
 }
 
-// Interface: proxy/port_range.cppm
 export {
   namespace telar::runtime {
 
@@ -3001,7 +2981,6 @@ export {
   }
 }
 
-// Interface: proxy/listener.cppm
 export {
   namespace telar::runtime {
 
@@ -3039,7 +3018,6 @@ export {
   }
 }
 
-// Interface: proxy/port_memory.cppm
 export {
   namespace telar::runtime {
 
@@ -3125,7 +3103,6 @@ export {
   }
 }
 
-// Interface: proxy/refusal.cppm
 export {
   namespace telar::runtime {
 
@@ -3151,7 +3128,6 @@ export {
   }
 }
 
-// Interface: proxy/service.cppm
 export {
   namespace telar::runtime {
 
@@ -3643,7 +3619,6 @@ export {
   }
 }
 
-// Interface: proxy/runtime.cppm
 export {
   namespace telar::runtime {
 

@@ -16,7 +16,6 @@ import telar.platform.error;
 import telar.platform.net;
 import telar.base.ds;
 
-// Interface: transport/client_handshake.cppm
 export {
   namespace telar::runtime {
 
@@ -65,7 +64,6 @@ export {
   }
 }
 
-// Interface: transport/deferred_responses.cppm
 export {
   namespace telar::runtime {
 
@@ -127,7 +125,6 @@ export {
   }
 }
 
-// Interface: transport/delivery_lane.cppm
 export {
   namespace telar::runtime {
 
@@ -318,7 +315,6 @@ export {
   }
 }
 
-// Interface: transport/outgoing_frames.cppm
 export {
   namespace telar::runtime {
 
@@ -533,7 +529,6 @@ export {
   }
 }
 
-// Interface: transport/connection.cppm
 export {
   namespace telar::runtime {
 
@@ -716,7 +711,6 @@ export {
   }
 }
 
-// Interface: transport/encoded_reply.cppm
 export {
   namespace telar::runtime {
 

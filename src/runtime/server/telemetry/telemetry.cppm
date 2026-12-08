@@ -43,7 +43,6 @@ namespace telar::runtime {
 
 #endif
 
-// Interface: diagnostics/history_sample.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -52,7 +51,6 @@ export {
   }
 }
 
-// Interface: diagnostics/log_name.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -73,7 +71,6 @@ export {
   }
 }
 
-// Interface: diagnostics/log_sink.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -117,7 +114,6 @@ export {
   }
 }
 
-// Interface: diagnostics/log_writer.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -186,7 +182,6 @@ export {
   }
 }
 
-// Interface: diagnostics/memory_sample.cppm
 export {
 #ifdef __APPLE__
 #else
@@ -201,7 +196,6 @@ export {
   }
 }
 
-// Interface: diagnostics/proxy_sample.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -212,7 +206,6 @@ export {
   }
 }
 
-// Interface: diagnostics/runtime_sample.cppm
 export {
   namespace telar::runtime::diagnostics {
 
@@ -224,7 +217,6 @@ export {
   }
 }
 
-// Interface: diagnostics/runtime_telemetry.cppm
 export {
 #if TELAR_DIAGNOSTICS
 #endif

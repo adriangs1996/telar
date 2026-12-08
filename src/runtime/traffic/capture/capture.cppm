@@ -15,7 +15,6 @@ import telar.vocabulary;
 import telar.platform.primitives;
 import telar.base.ds;
 
-// Interface: traffic/kernel_drops.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -37,7 +36,6 @@ export {
   }
 }
 
-// Interface: traffic/capture.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -134,7 +132,6 @@ export {
   }
 }
 
-// Interface: traffic/event_frame.cppm
 export {
   namespace telar::runtime::traffic {
 

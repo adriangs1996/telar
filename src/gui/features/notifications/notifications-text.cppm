@@ -11,7 +11,6 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.text;
 import telar.base.ds;
 
-// Interface: presentation/notification_text.cppm
 export {
   namespace telar::gui::features::notifications {
 

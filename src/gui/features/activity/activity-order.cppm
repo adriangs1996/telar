@@ -11,7 +11,6 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.model;
 import telar.base.ds;
 
-// Interface: presentation/agent_order.cppm
 export {
   namespace telar::gui::features::activity {
 
@@ -51,7 +50,6 @@ export {
   }
 }
 
-// Interface: presentation/activity_order.cppm
 export {
   namespace telar::gui::features::activity {
 

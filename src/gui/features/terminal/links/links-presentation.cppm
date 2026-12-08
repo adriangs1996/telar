@@ -5,7 +5,6 @@ import std;
 
 import telar.gui.foundation.core;
 
-// Interface: presentation/link_status_geometry.cppm
 export {
   namespace telar::gui::features::terminal::links {
 

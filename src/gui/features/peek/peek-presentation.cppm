@@ -10,7 +10,6 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.model;
 import telar.gui.foundation.text;
 
-// Interface: presentation/peek_labels.cppm
 export {
   namespace telar::gui::features::peek {
 
@@ -41,7 +40,6 @@ export {
   }
 }
 
-// Interface: presentation/peek_geometry.cppm
 export {
   namespace telar::gui::features::peek {
 

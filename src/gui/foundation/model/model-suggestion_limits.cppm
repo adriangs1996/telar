@@ -2,7 +2,6 @@ export module telar.gui.foundation.model:suggestion_limits;
 
 import std;
 
-// Interface: suggestions/limits.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 

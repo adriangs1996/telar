@@ -13,7 +13,6 @@ import telar.base.ds;
 import telar.tbc;
 import :themes;
 
-// Interface: config/theme_catalog.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -69,7 +68,6 @@ export {
   }
 }
 
-// Interface: config/theme_command.cppm
 export {
   namespace telar::gui::features::configuration {
 
@@ -118,7 +116,6 @@ export {
   }
 }
 
-// Interface: config/theme_choice.cppm
 export {
   namespace telar::gui::features::configuration {
 

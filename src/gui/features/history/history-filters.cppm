@@ -12,7 +12,6 @@ import telar.gui.foundation.text;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: presentation/history_actions.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -70,7 +69,6 @@ export {
   }
 }
 
-// Interface: presentation/history_empty.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -105,7 +103,6 @@ export {
   }
 }
 
-// Interface: presentation/history_empty_geometry.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -138,7 +135,6 @@ export {
   }
 }
 
-// Interface: presentation/history_filter_chip_geometry.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -166,7 +162,6 @@ export {
   }
 }
 
-// Interface: presentation/history_filter_labels.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -200,7 +195,6 @@ export {
   }
 }
 
-// Interface: presentation/history_filter_geometry.cppm
 export {
   namespace telar::gui::features::history {
 

@@ -4,7 +4,6 @@ import std;
 
 import telar.platform.error;
 
-// Interface: telar_platform/start_thread.cppm
 export {
   namespace telar::runtime {
 
@@ -27,7 +26,6 @@ export {
   }
 }
 
-// Interface: telar_platform/thread_identity.cppm
 export {
   namespace telar::runtime {
 
@@ -36,7 +34,6 @@ export {
   }
 }
 
-// Interface: telar_platform/thread_name.cppm
 export {
   namespace telar::runtime {
 

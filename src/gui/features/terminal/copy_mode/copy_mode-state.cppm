@@ -9,7 +9,6 @@ import telar.wire.clipboard;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: terminal/copy_state.cppm
 export {
   namespace telar::gui::features::terminal::copy_mode {
 

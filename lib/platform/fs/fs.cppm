@@ -19,7 +19,6 @@ export {
   using ::telarOpenDirectoryNoFollow;
 }
 
-// Interface: telar_platform/private_directory.cppm
 export {
   namespace telar::runtime {
 
@@ -29,7 +28,6 @@ export {
   }
 }
 
-// Interface: telar_platform/directory_stream.cppm
 export {
   namespace telar::runtime {
 
@@ -54,7 +52,6 @@ export {
   }
 }
 
-// Interface: telar_platform/read_regular_file.cppm
 export {
   namespace telar::runtime {
 
@@ -63,7 +60,6 @@ export {
   }
 }
 
-// Interface: telar_platform/open_beneath.cppm
 export {
   namespace telar::runtime {
 
@@ -78,7 +74,6 @@ export {
   }
 }
 
-// Interface: telar_platform/private_file.cppm
 export {
   namespace telar::runtime {
 
@@ -109,7 +104,6 @@ export {
   }
 }
 
-// Interface: telar_platform/read_file.cppm
 export {
   namespace telar::runtime {
 
@@ -159,7 +153,6 @@ export {
   }
 }
 
-// Interface: telar_platform/rename.cppm
 export {
   namespace telar::runtime {
 
@@ -173,7 +166,6 @@ export {
   }
 }
 
-// Interface: telar_platform/resolve_relative_path.cppm
 export {
   namespace telar::runtime {
 
@@ -204,7 +196,6 @@ export {
   }
 }
 
-// Interface: telar_platform/temporary_directory.cppm
 export {
   namespace telar::runtime {
 
@@ -233,7 +224,6 @@ export {
   }
 }
 
-// Interface: telar_platform/write_descriptor.cppm
 export {
   namespace telar::runtime {
 
@@ -242,7 +232,6 @@ export {
   }
 }
 
-// Interface: telar_platform/write_private_file.cppm
 export {
   namespace telar::runtime {
 

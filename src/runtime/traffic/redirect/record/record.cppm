@@ -15,7 +15,6 @@ import telar.base.memory.allocators;
 import telar.runtime.traffic.redirect.direction;
 import telar.base.ds;
 
-// Interface: redirect/log_interface.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -31,7 +30,6 @@ export {
   }
 }
 
-// Interface: redirect/pf_loopback.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -121,7 +119,6 @@ export {
   }
 }
 
-// Interface: redirect/record_file.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -156,7 +153,6 @@ export {
   }
 }
 
-// Interface: redirect/loopback_lease.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -305,7 +301,6 @@ export {
   }
 }
 
-// Interface: redirect/packet_log.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -439,7 +434,6 @@ export {
   }
 }
 
-// Interface: redirect/record.cppm
 export {
   namespace telar::runtime::redirect {
 

@@ -20,7 +20,6 @@ import telar.base.memory.allocators;
 import telar.runtime.terminal.graphics_storage;
 import telar.base.ds;
 
-// Interface: graphics/credit.cppm
 export {
   namespace telar::runtime {
 
@@ -67,7 +66,6 @@ export {
   }
 }
 
-// Interface: graphics/media_processor.cppm
 export {
   namespace telar::runtime {
 
@@ -100,7 +98,6 @@ export {
   }
 }
 
-// Interface: graphics/synchronizer.cppm
 export {
   namespace telar::runtime {
 

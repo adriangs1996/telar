@@ -4,7 +4,6 @@ import std;
 import telar.base.memory.allocators;
 import telar.runtime.nvim.screen;
 
-// Interface: nvim/redraw.cppm
 export {
   namespace telar::runtime {
 

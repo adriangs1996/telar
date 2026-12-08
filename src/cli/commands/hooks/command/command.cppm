@@ -11,7 +11,6 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: hook_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -25,7 +24,6 @@ export {
   }
 }
 
-// Interface: hooks/object.cppm
 export {
   namespace telar::runtime::cli::hooks {
 
@@ -86,7 +84,6 @@ export {
   }
 }
 
-// Interface: hooks/validation.cppm
 export {
   namespace telar::runtime::cli::hooks {
 
@@ -97,7 +94,6 @@ export {
   }
 }
 
-// Interface: hooks/payload.cppm
 export {
   namespace telar::runtime::cli::hooks {
 
@@ -159,7 +155,6 @@ export {
   }
 }
 
-// Interface: hooks/text.cppm
 export {
   namespace telar::runtime::cli::hooks {
 
@@ -191,7 +186,6 @@ namespace telar::runtime::cli::hooks {
 
 }
 
-// Interface: hooks/command.cppm
 export {
   namespace telar::runtime::cli::hooks {
 
@@ -200,7 +194,6 @@ export {
   }
 }
 
-// Interface: hooks/event.cppm
 export {
   namespace telar::runtime::cli::hooks {
 

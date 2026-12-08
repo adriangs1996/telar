@@ -11,7 +11,6 @@ import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: integration_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -38,7 +37,6 @@ export {
   }
 }
 
-// Interface: integration/provider.cppm
 export {
   namespace telar::runtime::cli::integration {
 
@@ -47,7 +45,6 @@ export {
   }
 }
 
-// Interface: integration/files.cppm
 export {
   namespace telar::runtime::cli::integration {
 
@@ -56,7 +53,6 @@ export {
   }
 }
 
-// Interface: integration/extension.cppm
 export {
   namespace telar::runtime::cli::integration {
 
@@ -67,7 +63,6 @@ export {
   }
 }
 
-// Interface: integration/neovim.cppm
 export {
   namespace telar::runtime::cli::integration {
 
@@ -86,7 +81,6 @@ export {
   }
 }
 
-// Interface: integration/hook_settings.cppm
 export {
   namespace telar::runtime::cli::integration {
 
@@ -135,7 +129,6 @@ export {
   }
 }
 
-// Interface: integration/settings.cppm
 export {
   namespace telar::runtime::cli::integration {
 
@@ -160,7 +153,6 @@ namespace telar::runtime::cli::integration {
 
 }
 
-// Interface: integration.cppm
 export {
   namespace telar::runtime::cli {
 

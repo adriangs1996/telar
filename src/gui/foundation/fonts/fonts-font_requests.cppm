@@ -6,7 +6,6 @@ import :face_views;
 import :face;
 import telar.base.ds;
 
-// Interface: fonts/font_coverage.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -19,7 +18,6 @@ export {
   }
 }
 
-// Interface: fonts/font_cascade.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -55,7 +53,6 @@ export {
   }
 }
 
-// Interface: fonts/font_query.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -79,7 +76,6 @@ export {
   }
 }
 
-// Interface: fonts/font_requests.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -153,7 +149,6 @@ export {
   }
 }
 
-// Interface: fonts/glyph_rasterization.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 

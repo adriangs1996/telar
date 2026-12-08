@@ -10,7 +10,6 @@ import telar.runtime.terminal.control;
 import telar.runtime.terminal.kitty;
 import telar.base.ds;
 
-// Interface: terminal/frame_pacer.cppm
 export {
   namespace telar::runtime {
 
@@ -44,7 +43,6 @@ export {
   }
 }
 
-// Interface: terminal/input_scanner.cppm
 export {
   namespace telar::runtime {
 
@@ -106,7 +104,6 @@ export {
   }
 }
 
-// Interface: terminal/osc_scanner.cppm
 export {
   namespace telar::runtime {
 
@@ -134,7 +131,6 @@ export {
   }
 }
 
-// Interface: terminal/response_outbox.cppm
 export {
   namespace telar::runtime {
 
@@ -185,7 +181,6 @@ export {
   }
 }
 
-// Interface: terminal/text_search.cppm
 export {
   namespace telar::runtime {
 

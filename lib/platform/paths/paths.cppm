@@ -8,7 +8,6 @@ import telar.base.memory.allocators;
 import telar.sys.socket;
 import telar.base.ds;
 
-// Interface: telar_platform/process_environment.cppm
 export {
   namespace telar::runtime {
 
@@ -64,7 +63,6 @@ export {
   }
 }
 
-// Interface: telar_platform/process_home.cppm
 export {
   namespace telar::runtime {
 
@@ -74,7 +72,6 @@ export {
   }
 }
 
-// Interface: telar_platform/server_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -127,7 +124,6 @@ export {
   }
 }
 
-// Interface: telar_platform/tracing_build.cppm
 export {
   namespace telar::runtime {
 
@@ -137,7 +133,6 @@ export {
   }
 }
 
-// Interface: telar_platform/runtime_paths.cppm
 export {
   namespace telar::runtime::cli {
 

@@ -7,7 +7,6 @@ import telar.cli.commands.window;
 import telar.cli.commands.worktree_git;
 import telar.base.memory.allocators;
 
-// Interface: config_check.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -16,7 +15,6 @@ export {
   }
 }
 
-// Interface: tab.cppm
 export {
   namespace telar::runtime::cli::sessions {
 

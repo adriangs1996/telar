@@ -9,7 +9,6 @@ import telar.base.memory.containers;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: application/notification_item.cppm
 export {
   namespace telar::gui::features::notifications {
 
@@ -74,7 +73,6 @@ export {
   }
 }
 
-// Interface: application/notification_center.cppm
 export {
   namespace telar::gui::features::notifications {
 

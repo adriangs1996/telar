@@ -9,7 +9,6 @@ import std;
 import telar.gui.foundation.core;
 import telar.base.ds;
 
-// Interface: presentation/history_command_line.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -34,7 +33,6 @@ export {
   }
 }
 
-// Interface: presentation/history_loading.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -51,7 +49,6 @@ export {
   }
 }
 
-// Interface: presentation/history_selection_motion.cppm
 export {
   namespace telar::gui::features::history {
 

@@ -13,7 +13,6 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: metrics/monitor.cppm
 export {
   namespace telar::runtime::resources::monitor {
 

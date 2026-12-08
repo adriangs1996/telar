@@ -13,7 +13,6 @@ import telar.gui.foundation.drawing;
 import telar.gui.foundation.text;
 import telar.base.ds;
 
-// Interface: presentation/history_row_geometry.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -91,7 +90,6 @@ export {
   }
 }
 
-// Interface: presentation/history_card.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -141,7 +139,6 @@ export {
   }
 }
 
-// Interface: presentation/history_facts.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -204,7 +201,6 @@ export {
   }
 }
 
-// Interface: presentation/history_footer.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -268,7 +264,6 @@ export {
   }
 }
 
-// Interface: presentation/history_footer_geometry.cppm
 export {
   namespace telar::gui::features::history {
 
@@ -301,7 +296,6 @@ export {
   }
 }
 
-// Interface: presentation/history_meta_geometry.cppm
 export {
   namespace telar::gui::features::history {
 

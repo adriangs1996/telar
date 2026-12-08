@@ -20,7 +20,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/limit_service.cppm
 export {
   namespace telar::runtime::resources {
 

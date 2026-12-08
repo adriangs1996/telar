@@ -20,7 +20,6 @@ import telar.clipboard;
 import telar.runtime.host.host_metrics;
 import telar.runtime.diagnostics.runtime_counters;
 
-// metrics_service
 export {
   namespace telar::runtime::resources::monitor {
 

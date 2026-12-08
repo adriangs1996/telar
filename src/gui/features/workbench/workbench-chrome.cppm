@@ -11,7 +11,6 @@ import telar.gui.foundation.text;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: presentation/pane_chrome.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -72,7 +71,6 @@ export {
   }
 }
 
-// Interface: presentation/workspace_mark.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -95,7 +93,6 @@ export {
   }
 }
 
-// Interface: presentation/pane_decoration_geometry.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -116,7 +113,6 @@ export {
   }
 }
 
-// Interface: presentation/pane_attention_geometry.cppm
 export {
   namespace telar::gui::features::workbench {
 

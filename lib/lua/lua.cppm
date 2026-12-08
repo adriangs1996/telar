@@ -15,7 +15,6 @@ import telar.base.text;
 import telar.sys.posix;
 import telar.base.ds;
 
-// Interface: telar_lua/vm.cppm
 export {
   namespace telar::runtime::lua {
 
@@ -109,7 +108,6 @@ export {
   }
 }
 
-// Interface: telar_lua/json.cppm
 export {
   namespace telar::runtime::lua {
 
@@ -137,7 +135,6 @@ export {
   }
 }
 
-// Interface: telar_lua/local_modules.cppm
 export {
   namespace telar::runtime::lua {
 
@@ -190,7 +187,6 @@ export {
   }
 }
 
-// Interface: telar_lua/writer.cppm
 export {
   namespace telar::runtime::lua {
 
@@ -210,7 +206,6 @@ export {
   }
 }
 
-// Interface: telar_lua/value.cppm
 export {
   namespace telar::runtime::lua {
 

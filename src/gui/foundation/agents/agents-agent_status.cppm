@@ -6,7 +6,6 @@ import telar.wire.vocabulary;
 import telar.gui.foundation.core;
 import telar.gui.foundation.text;
 
-// Interface: presentation/agent_status.cppm
 export {
   namespace telar::gui::inline foundation::inline agents {
 

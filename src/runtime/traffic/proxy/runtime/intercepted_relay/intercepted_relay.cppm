@@ -16,7 +16,6 @@ import telar.wire.vocabulary;
 import telar.platform.net;
 import telar.base.ds;
 
-// Interface: http1/observer.cppm
 export {
   namespace telar::runtime {
 
@@ -36,7 +35,6 @@ export {
   }
 }
 
-// Interface: http1/message_relay.cppm
 export {
   namespace telar::runtime {
 
@@ -357,7 +355,6 @@ export {
   }
 }
 
-// Interface: http/interception_slot.cppm
 export {
   namespace telar::runtime {
 
@@ -441,7 +438,6 @@ export {
   }
 }
 
-// Interface: http1/intercepted_relay.cppm
 export {
   namespace telar::runtime {
 

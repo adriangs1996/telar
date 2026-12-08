@@ -18,7 +18,6 @@ import telar.cli.session.control_session;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: pane_agent_options.cppm
 export {
   namespace telar::runtime::cli::pane_agents {
 
@@ -57,7 +56,6 @@ export {
   }
 }
 
-// Interface: pane_agent_control.cppm
 export {
   namespace telar::runtime::cli::pane_agents {
 
@@ -68,7 +66,6 @@ export {
   }
 }
 
-// Interface: agent.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -77,7 +74,6 @@ export {
   }
 }
 
-// Interface: execution_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -112,7 +108,6 @@ export {
   }
 }
 
-// Interface: execution.cppm
 export {
   namespace telar::runtime::cli::execution {
 
@@ -129,7 +124,6 @@ export {
   }
 }
 
-// Interface: pane.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -138,7 +132,6 @@ export {
   }
 }
 
-// Interface: project_setup.cppm
 export {
   namespace telar::runtime::cli::project_setup {
 

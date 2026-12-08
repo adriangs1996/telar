@@ -13,7 +13,6 @@ import telar.wire.graphics;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: graphics/lifetime.cppm
 export {
   namespace telar::gui::features::terminal::graphics {
 
@@ -29,7 +28,6 @@ export {
   }
 }
 
-// Interface: graphics/limit.cppm
 export {
   namespace telar::gui::features::terminal::graphics {
 
@@ -68,7 +66,6 @@ export namespace telar::gui::features::terminal::graphics {
 
 }
 
-// Interface: graphics/resync_required.cppm
 export {
   namespace telar::gui::features::terminal::graphics {
 
@@ -80,7 +77,6 @@ export {
   }
 }
 
-// Interface: graphics/store.cppm
 export {
   namespace telar::gui::features::terminal::graphics {
 

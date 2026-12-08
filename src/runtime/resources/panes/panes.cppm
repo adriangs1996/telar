@@ -44,7 +44,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/launch_failure_cause.cppm
 export {
   namespace telar::runtime::resources::panes {
 
@@ -65,7 +64,6 @@ export {
   }
 }
 
-// Interface: runtime/pane_launch_options.cppm
 export {
   namespace telar::runtime::resources::panes {
 
@@ -87,7 +85,6 @@ export {
   }
 }
 
-// Interface: runtime/panes.cppm
 export {
   namespace telar::runtime::resources::panes {
 

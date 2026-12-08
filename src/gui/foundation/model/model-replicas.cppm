@@ -11,7 +11,6 @@ import telar.wire.vocabulary;
 import :records;
 import telar.base.ds;
 
-// Interface: application/agent_replica.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 
@@ -51,7 +50,6 @@ export {
   }
 }
 
-// Interface: application/pane_list_replica.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 
@@ -129,7 +127,6 @@ export {
   }
 }
 
-// Interface: application/workspace_replica.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 

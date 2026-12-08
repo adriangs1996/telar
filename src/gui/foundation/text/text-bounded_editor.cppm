@@ -4,7 +4,6 @@ import std;
 import telar.tbc;
 import telar.base.ds;
 
-// Interface: text/grapheme_cursor.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 
@@ -38,7 +37,6 @@ export {
   }
 }
 
-// Interface: text/cell_text_measure.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 
@@ -47,7 +45,6 @@ export {
   }
 }
 
-// Interface: text/editor_view.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 
@@ -67,7 +64,6 @@ export {
   }
 }
 
-// Interface: text/bounded_editor.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 
@@ -156,7 +152,6 @@ export {
   }
 }
 
-// Interface: text/caption_runs.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 
@@ -181,7 +176,6 @@ export {
   }
 }
 
-// Interface: text/utf16_prefix.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 
@@ -211,7 +205,6 @@ export {
   }
 }
 
-// Interface: text/wrapped_lines.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 

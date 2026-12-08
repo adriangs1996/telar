@@ -42,7 +42,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/media_service.cppm
 export {
   namespace telar::runtime::resources::panes {
 

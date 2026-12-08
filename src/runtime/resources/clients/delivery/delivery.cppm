@@ -31,7 +31,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/delivery/attachment_delivery.cppm
 export {
   namespace telar::runtime::resources::clients {
 
@@ -113,7 +112,6 @@ export {
   }
 }
 
-// Interface: runtime/response_projection.cppm
 export {
   namespace telar::runtime::resources::clients {
 
@@ -276,7 +274,6 @@ export {
   }
 }
 
-// Interface: runtime/delivery/client_delivery.cppm
 export {
   namespace telar::runtime::resources::clients {
 
@@ -386,7 +383,6 @@ export {
   }
 }
 
-// Interface: runtime/delivery/state_projection.cppm
 export {
   namespace telar::runtime::resources::clients {
 

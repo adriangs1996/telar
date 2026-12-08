@@ -34,7 +34,6 @@ namespace telar::runtime {
 
 }
 
-// Interface: terminal/text_metadata.cppm
 export {
   namespace telar::runtime {
 
@@ -90,7 +89,6 @@ export {
   }
 }
 
-// Interface: terminal/screen.cppm
 export {
   namespace telar::runtime {
 
@@ -138,7 +136,6 @@ export {
   }
 }
 
-// Interface: terminal/cell_projection.cppm
 export {
   namespace telar::runtime {
 
@@ -165,7 +162,6 @@ export {
   }
 }
 
-// Interface: terminal/effects.cppm
 export {
   namespace telar::runtime {
 
@@ -250,7 +246,6 @@ export {
   }
 }
 
-// Interface: terminal/frame_sync.cppm
 export {
   namespace telar::runtime {
 
@@ -335,7 +330,6 @@ export {
   }
 }
 
-// Interface: terminal/terminal.cppm
 export {
   namespace telar::runtime {
 
@@ -591,7 +585,6 @@ export {
   }
 }
 
-// Interface: terminal/scrollback_rows.cppm
 export {
   namespace telar::runtime {
 
@@ -614,7 +607,6 @@ export {
   }
 }
 
-// Interface: terminal/selection_formatter.cppm
 export {
   namespace telar::runtime {
 
@@ -630,7 +622,6 @@ export {
   }
 }
 
-// Interface: terminal/text_reader.cppm
 export {
   namespace telar::runtime {
 

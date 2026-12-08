@@ -53,7 +53,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: model/pane.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -582,7 +581,6 @@ export {
   }
 }
 
-// Interface: model/workspace.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -627,7 +625,6 @@ export {
   }
 }
 
-// Interface: model/worktrees.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -708,7 +705,6 @@ export {
   }
 }
 
-// Interface: model/runtime_model.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -939,7 +935,6 @@ export {
   }
 }
 
-// Interface: model/client_layouts.cppm
 export {
   namespace telar::runtime::state::memory {
 

@@ -4,7 +4,6 @@ export module telar.gui.features.terminal.graphics:artwork;
 import std;
 import telar.base.ds;
 
-// Interface: graphics/artwork_resize.cppm
 export {
   namespace telar::gui::features::terminal::graphics {
 

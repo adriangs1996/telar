@@ -9,7 +9,6 @@ import telar.wire.monitor;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: monitor.cppm
 export {
   // `telar process` and `telar monitor`: the processes and the resources of the machine the runtime
   // runs on, read by that runtime.

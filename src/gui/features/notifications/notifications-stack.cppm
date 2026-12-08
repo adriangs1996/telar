@@ -13,7 +13,6 @@ import telar.gui.foundation.text;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: presentation/notification_action_label.cppm
 export {
   namespace telar::gui::features::notifications {
 
@@ -79,7 +78,6 @@ export {
   }
 }
 
-// Interface: presentation/notification_geometry.cppm
 export {
   namespace telar::gui::features::notifications {
 
@@ -146,7 +144,6 @@ export {
   }
 }
 
-// Interface: presentation/notification_stack.cppm
 export {
   namespace telar::gui::features::notifications {
 

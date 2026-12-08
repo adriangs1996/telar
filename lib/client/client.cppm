@@ -15,7 +15,6 @@ export namespace telar::runtime {
   using telar::runtime::RequestError;
 }
 
-// Interface: telar_client/serializers/telar_handshake.cppm
 export {
   namespace telar {
 
@@ -377,15 +376,12 @@ namespace telar::handshake {
 
 }
 
-// Interface: telar_client/codecs.cppm
 export {
 }
 
-// Interface: telar_client/serializers.cppm
 export {
 }
 
-// Interface: telar_client/telar_client.cppm
 export {
   namespace telar {
 
@@ -483,6 +479,5 @@ export {
   } // namespace telar
 }
 
-// Interface: telar_client/telar.cppm
 export {
 }

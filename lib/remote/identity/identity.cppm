@@ -11,7 +11,6 @@ import telar.platform.primitives;
 import telar.sys.posix;
 import telar.tls;
 
-// Interface: telar_remote/keys.cppm
 export {
   namespace telar::remote {
 
@@ -42,7 +41,6 @@ export {
   }
 }
 
-// Interface: telar_remote/endpoint.cppm
 export {
   namespace telar::remote {
 
@@ -77,7 +75,6 @@ export {
   }
 }
 
-// Interface: telar_remote/state.cppm
 export {
   namespace telar::remote {
 
@@ -103,7 +100,6 @@ export {
   }
 }
 
-// Interface: telar_remote/identity.cppm
 export {
   namespace telar::remote {
 
@@ -119,7 +115,6 @@ export {
   }
 }
 
-// Interface: telar_remote/authorized_clients.cppm
 export {
   namespace telar::remote {
 
@@ -178,7 +173,6 @@ export {
   }
 }
 
-// Interface: telar_remote/pairing.cppm
 export {
   namespace telar::remote {
 

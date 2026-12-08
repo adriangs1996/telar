@@ -13,7 +13,6 @@ import telar.remote.identity;
 import telar.sys.posix;
 import telar.sys.socket;
 
-// Interface: telar_remote/server.cppm
 export {
   namespace telar::remote {
 

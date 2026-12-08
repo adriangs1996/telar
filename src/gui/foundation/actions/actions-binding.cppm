@@ -5,7 +5,6 @@ import std;
 import telar.config.client;
 import telar.base.ds;
 
-// Interface: input/binding.cppm
 export {
   namespace telar::gui::inline foundation::inline actions {
 

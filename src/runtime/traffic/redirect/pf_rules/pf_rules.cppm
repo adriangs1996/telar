@@ -15,7 +15,6 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: redirect/flow_key.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -42,7 +41,6 @@ export {
 // shared with the Linux socket table.
 #ifdef __APPLE__
 
-// Interface: redirect/nat_lookup.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -86,7 +84,6 @@ export {
   }
 }
 
-// Interface: redirect/route_path.cppm
 export {
   namespace telar::runtime::redirect {
 
@@ -112,7 +109,6 @@ export {
   }
 }
 
-// Interface: redirect/pf_rules.cppm
 export {
   namespace telar::runtime::redirect {
 

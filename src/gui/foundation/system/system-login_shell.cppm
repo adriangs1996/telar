@@ -7,7 +7,6 @@ import telar.tbc;
 import telar.base.ds;
 import telar.base.memory.containers;
 
-// Interface: platform/external_links.cppm
 export {
   namespace telar::gui::inline foundation::inline system {
 
@@ -28,7 +27,6 @@ export {
   }
 }
 
-// Interface: platform/host_name.cppm
 // Qt declares it; the signature below only names it.
 extern "C++" class QByteArray;
 
@@ -40,7 +38,6 @@ export {
   }
 }
 
-// Interface: platform/login_shell.cppm
 export {
   // What a new pane runs, from telar-platform's loginShell and loginShellScript.
   namespace telar::gui::inline foundation::inline system::login_shell {

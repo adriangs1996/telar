@@ -5,7 +5,6 @@ import telar.tbc;
 
 import telar.ebnf.lexer;
 
-// Interface: parser.cppm
 export {
   namespace ebnf {
 

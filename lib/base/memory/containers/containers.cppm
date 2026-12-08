@@ -113,7 +113,6 @@ export {
   }
 }
 
-// Interface: telar_base/memory/byte_queue.cppm
 export {
   namespace telar::runtime {
 
@@ -304,7 +303,6 @@ export {
   }
 }
 
-// Interface: telar_base/memory/byte_storage.cppm
 export {
   namespace telar::runtime {
 
@@ -342,7 +340,6 @@ namespace telar::runtime {
   extern template class ByteStorage<BudgetAllocator<SystemAllocator>>;
 }
 
-// Interface: telar_base/memory/c_allocation_blocks.cppm
 export {
   namespace telar {
 
@@ -423,7 +420,6 @@ export {
   }
 }
 
-// Interface: telar_base/memory/drop_channel.cppm
 export {
   namespace telar::runtime {
 
@@ -545,7 +541,6 @@ export {
   }
 }
 
-// Interface: telar_base/memory/retained_stream.cppm
 export {
   namespace telar::runtime {
 
@@ -590,7 +585,6 @@ namespace telar::runtime {
   extern template class RetainedStream<BudgetAllocator<SystemAllocator>>;
 }
 
-// Interface: telar_base/memory/slot_indexes.cppm
 export {
   namespace telar::runtime {
 

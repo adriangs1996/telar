@@ -6,7 +6,6 @@ import telar.gui.features.window;
 import telar.gui.features.terminal.links;
 import telar.base.ds;
 
-// Interface: presentation/terminal_preparation.cppm
 export {
   namespace telar::gui::application {
 

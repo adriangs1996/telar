@@ -12,7 +12,6 @@ import telar.wire.clients;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: application/agent_acknowledgement.cppm
 export {
   namespace telar::gui::application {
 
@@ -34,7 +33,6 @@ export {
   }
 }
 
-// Interface: application/command_handler.cppm
 export {
   namespace telar::gui::application {
 
@@ -61,7 +59,6 @@ export {
   }
 }
 
-// Interface: application/host_effects.cppm
 export {
   namespace telar::gui::application {
 

@@ -29,7 +29,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// deferred_reports
 export {
   namespace telar::runtime::resources::agents {
 

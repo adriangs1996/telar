@@ -12,7 +12,6 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: help.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -45,7 +44,6 @@ export {
   }
 }
 
-// Interface: server.cppm
 export {
   namespace telar::runtime::cli {
 

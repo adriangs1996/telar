@@ -17,7 +17,6 @@ import telar.base.ds;
 import telar.base.memory.containers;
 import telar.cli.console.command_limit;
 
-// Interface: config_receive.cppm
 export {
   namespace telar::runtime::cli::config_receive {
 
@@ -35,7 +34,6 @@ export {
   }
 }
 
-// Interface: launch_process.cppm
 export {
   namespace telar::runtime::cli::launch {
 
@@ -81,7 +79,6 @@ export {
   }
 }
 
-// Interface: machine_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -118,7 +115,6 @@ export {
   }
 }
 
-// Interface: machine_store.cppm
 export {
   namespace telar::runtime::cli::machine {
 
@@ -151,7 +147,6 @@ export {
   }
 }
 
-// Interface: machine_gateway.cppm
 export {
   namespace telar::runtime::cli::machine {
 
@@ -219,7 +214,6 @@ export {
   }
 }
 
-// Interface: port_sharing.cppm
 export {
   namespace telar::runtime::cli::port_sharing {
 
@@ -236,7 +230,6 @@ export {
   }
 }
 
-// Interface: gateway_commands.cppm
 export {
   namespace telar::runtime::cli::gateway_commands {
 
@@ -258,7 +251,6 @@ namespace telar::runtime::cli::machine {
 
 }
 
-// Interface: machines/config_filter.cppm
 export {
   namespace telar::runtime::cli::machine::filter {
 
@@ -278,7 +270,6 @@ export {
   }
 }
 
-// Interface: window_launch_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -309,7 +300,6 @@ export {
   }
 }
 
-// Interface: window_launch.cppm
 export {
   namespace telar::runtime::cli {
 

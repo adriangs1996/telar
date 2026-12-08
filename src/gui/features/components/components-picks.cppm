@@ -6,7 +6,6 @@ import std;
 import telar.config.core;
 import telar.base.ds;
 
-// Interface: components/pick_items.cppm
 export {
   namespace telar::gui::features::components {
 
@@ -90,7 +89,6 @@ export {
   }
 }
 
-// Interface: components/pick_matches.cppm
 export {
   namespace telar::gui::features::components {
 

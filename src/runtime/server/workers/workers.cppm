@@ -44,7 +44,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/background_service.cppm
 export {
 #if TELAR_DIAGNOSTICS
 #endif
@@ -97,7 +96,6 @@ export {
   }
 }
 
-// Interface: runtime/history_read_lane.cppm
 export {
   namespace telar::runtime {
 
@@ -118,7 +116,6 @@ export {
   }
 }
 
-// Interface: runtime/background_pool.cppm
 export {
   namespace telar::runtime {
 
@@ -268,7 +265,6 @@ export {
   }
 }
 
-// Interface: runtime/editor_service.cppm
 export {
   namespace telar::runtime {
 

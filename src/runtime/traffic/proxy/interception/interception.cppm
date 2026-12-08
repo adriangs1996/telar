@@ -18,7 +18,6 @@ import telar.base.memory.containers;
 import telar.platform.net;
 import telar.base.ds;
 
-// Interface: tls/alpn_offer.cppm
 export {
   namespace telar::runtime {
 
@@ -120,7 +119,6 @@ export {
   }
 }
 
-// Interface: tls/alpn_selection.cppm
 export {
   namespace telar::runtime {
 
@@ -142,7 +140,6 @@ export {
   }
 }
 
-// Interface: tls/trust_store.cppm
 export {
   namespace telar::runtime {
 
@@ -167,7 +164,6 @@ export {
   }
 }
 
-// Interface: tls/contexts.cppm
 export {
   namespace telar::runtime {
 
@@ -187,7 +183,6 @@ export {
   }
 }
 
-// Interface: tls/side.cppm
 export {
   namespace telar::runtime {
 
@@ -199,7 +194,6 @@ export {
   }
 }
 
-// Interface: tls/session.cppm
 export {
   namespace telar::runtime {
 
@@ -305,7 +299,6 @@ export {
   }
 }
 
-// Interface: tls/interception.cppm
 export {
   namespace telar::runtime {
 
@@ -337,7 +330,6 @@ export {
   }
 }
 
-// Interface: tls/stream.cppm
 export {
   namespace telar::runtime {
 

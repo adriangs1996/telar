@@ -5,7 +5,6 @@ import std;
 
 import telar.wire.vocabulary;
 
-// Interface: presentation/application_mark.cppm
 export {
   namespace telar::gui::features::activity {
 

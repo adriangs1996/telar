@@ -15,7 +15,6 @@ import telar.remote.streams;
 import telar.sys.posix;
 import telar.sys.socket;
 
-// Interface: telar_remote/link_paths.cppm
 export {
   namespace telar::remote {
 
@@ -37,7 +36,6 @@ export {
   }
 }
 
-// Interface: telar_remote/link.cppm
 export {
   namespace telar::remote {
 
@@ -238,7 +236,6 @@ export {
   }
 }
 
-// Interface: telar_remote/link_client.cppm
 export {
   namespace telar::remote {
 
@@ -279,7 +276,6 @@ export {
   }
 }
 
-// Interface: telar_remote/remote_command.cppm
 export {
   namespace telar::remote {
 

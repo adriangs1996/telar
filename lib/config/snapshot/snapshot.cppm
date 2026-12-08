@@ -8,7 +8,6 @@ import telar.base.memory.allocators;
 import telar.lua;
 import telar.tbc;
 
-// Interface: telar_config/snapshot_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -37,7 +36,6 @@ export {
   }
 }
 
-// Interface: telar_config/configuration_layers.cppm
 export {
   namespace telar::runtime::config {
 

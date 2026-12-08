@@ -4,7 +4,6 @@ import std;
 
 import telar.wire.vocabulary;
 
-// Interface: palette/navigation_target.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 

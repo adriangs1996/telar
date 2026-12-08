@@ -26,7 +26,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/clipboard_service.cppm
 export {
   namespace telar::runtime::resources {
 
@@ -55,7 +54,6 @@ export {
   }
 }
 
-// Interface: runtime/runtime_clipboard_service.cppm
 export {
   namespace telar::runtime::resources {
 

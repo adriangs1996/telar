@@ -8,7 +8,6 @@ import telar.platform.primitives;
 import telar.base.ds;
 
 // Linux only (LINUX_SOURCES of runtime-platform).
-// Interface: platform/linux/proc_file.cppm
 export {
   namespace telar::runtime {
 

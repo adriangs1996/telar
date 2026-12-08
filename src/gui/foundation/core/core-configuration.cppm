@@ -9,7 +9,6 @@ import telar.config.runtime;
 import :theme;
 import telar.base.ds;
 
-// Interface: core/configuration.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 

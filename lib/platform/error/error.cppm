@@ -3,7 +3,6 @@ export module telar.platform.error;
 import std;
 import telar.sys.posix;
 
-// Interface: telar_platform/error.cppm
 export {
   namespace telar::runtime {
 

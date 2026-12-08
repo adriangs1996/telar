@@ -3,7 +3,6 @@ export module telar.gui.foundation.drawing:modal_motion;
 import std;
 import telar.base.ds;
 
-// Interface: presentation/modal_motion.cppm
 export {
   namespace telar::gui::inline foundation::inline drawing {
 

@@ -17,7 +17,6 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: hooks/codex_subagents.cppm
 export {
   namespace telar::runtime::cli::hooks {
 
@@ -47,7 +46,6 @@ export {
   }
 }
 
-// Interface: hooks/reports.cppm
 export {
   namespace telar::runtime::cli::hooks {
 
@@ -75,7 +73,6 @@ export {
   }
 }
 
-// Interface: hooks/session.cppm
 export {
   namespace telar::runtime::cli::hooks {
 

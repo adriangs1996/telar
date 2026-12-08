@@ -8,7 +8,6 @@ import telar.platform.paths;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: api_schema.cppm
 export {
   namespace telar::runtime::cli::api {
 
@@ -17,7 +16,6 @@ export {
   }
 }
 
-// Interface: runtime_clipboard.cppm
 export {
   namespace telar::runtime::cli::runtime_clipboard {
 
@@ -32,7 +30,6 @@ export {
   }
 }
 
-// Interface: runtime_options.cppm
 export {
   namespace telar::runtime::cli {
 
@@ -54,7 +51,6 @@ export {
   }
 }
 
-// Interface: runtime_observer.cppm
 export {
   namespace telar::runtime::cli {
 

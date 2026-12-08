@@ -22,7 +22,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/path_service.cppm
 export {
   namespace telar::runtime::resources::search {
 

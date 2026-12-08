@@ -14,7 +14,6 @@ import telar.platform.primitives;
 import telar.platform.thread;
 import telar.base.ds;
 
-// Interface: proxy/system_resolver.cppm
 export {
   namespace telar::runtime {
 
@@ -31,7 +30,6 @@ export {
   }
 }
 
-// Interface: proxy/name_resolutions.cppm
 export {
   namespace telar::runtime {
 

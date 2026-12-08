@@ -61,7 +61,6 @@ namespace telar::runtime::traffic {
 
 }
 
-// Interface: traffic/control_access.cppm
 export {
   namespace telar::runtime::traffic::control {
 
@@ -83,7 +82,6 @@ export {
   }
 }
 
-// Interface: traffic/interception.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -293,7 +291,6 @@ export {
   }
 }
 
-// Interface: traffic/package_port.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -331,7 +328,6 @@ export {
   }
 }
 
-// Interface: traffic/recording_owner.cppm
 export {
   namespace telar::runtime::traffic::recording {
 
@@ -352,7 +348,6 @@ export {
   }
 }
 
-// Interface: traffic/recordings.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -772,7 +767,6 @@ export {
   }
 }
 
-// Interface: traffic/service.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -1003,7 +997,6 @@ export {
   }
 }
 
-// Interface: traffic/control_backend.cppm
 export {
   namespace telar::runtime::traffic::control {
 
@@ -1468,7 +1461,6 @@ export {
   }
 }
 
-// Interface: traffic/control_service.cppm
 export {
   namespace telar::runtime::traffic::control {
 

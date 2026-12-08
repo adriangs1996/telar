@@ -7,7 +7,6 @@ import std;
 import telar.base.memory.containers;
 import telar.wire.vocabulary;
 
-// Interface: application/notification_payload.cppm
 export {
   namespace telar::gui::inline foundation::inline system {
 

@@ -10,7 +10,6 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: suggestions/engine.cppm
 export {
   namespace telar::runtime::resources::completion::suggestions {
 
@@ -79,7 +78,6 @@ export {
   }
 }
 
-// Interface: suggestions/prompt.cppm
 export {
   namespace telar::runtime::resources::completion::suggestions {
 

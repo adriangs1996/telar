@@ -9,7 +9,6 @@ import telar.gui.foundation.text;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: components/invocation.cppm
 export {
   namespace telar::gui::features::components {
 
@@ -35,7 +34,6 @@ export {
   }
 }
 
-// Interface: components/clock.cppm
 export {
   namespace telar::gui::features::components {
 

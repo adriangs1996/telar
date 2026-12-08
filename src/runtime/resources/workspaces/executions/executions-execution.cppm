@@ -9,7 +9,6 @@ import telar.wire.vocabulary;
 import telar.wire.execution;
 import telar.base.ds;
 
-// Interface: execution/execution.cppm
 export {
   namespace telar::runtime {
 

@@ -14,7 +14,6 @@ import telar.wire.vocabulary;
 import telar.runtime.nvim.editor.rpc;
 import telar.runtime.nvim.screen;
 
-// Interface: nvim/editor.cppm
 export {
   namespace telar::runtime {
 

@@ -8,7 +8,6 @@ import telar.gui.foundation.drawing;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: presentation/agent_card_geometry.cppm
 export {
   namespace telar::gui::features::activity {
 
@@ -68,7 +67,6 @@ export {
   }
 }
 
-// Interface: presentation/agent_animation.cppm
 export {
   namespace telar::gui::features::activity {
 

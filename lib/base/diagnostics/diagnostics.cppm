@@ -43,7 +43,6 @@ export {
   }
 }
 
-// Interface: telar_base/diagnostics/limit_ledger.cppm
 export {
   namespace telar::runtime {
 

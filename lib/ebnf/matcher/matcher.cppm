@@ -5,7 +5,6 @@ import std;
 import telar.ebnf.parser;
 import telar.ebnf.lexer;
 
-// Interface: matcher.cppm
 //
 // A command spec is an EBNF grammar over the words of one command line. compile() turns
 // it into an immutable BNF table at load time and throws on any error. The queries run an

@@ -4,7 +4,6 @@ import std;
 
 import telar.platform.primitives;
 
-// Interface: platform/completion_signal.cppm
 export {
   namespace telar::runtime {
 
@@ -35,7 +34,6 @@ export {
   }
 }
 
-// Interface: platform/cancellation_signal.cppm
 export {
   namespace telar::runtime {
 

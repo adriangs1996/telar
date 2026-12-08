@@ -12,7 +12,6 @@ import :content;
 import :elements;
 import telar.base.ds;
 
-// Interface: components/rendered_content.cppm
 export {
   namespace telar::gui::features::components {
 
@@ -82,7 +81,6 @@ export {
   }
 }
 
-// Interface: components/rendered_elements.cppm
 export {
   namespace telar::gui::features::components {
 

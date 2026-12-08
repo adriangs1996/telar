@@ -26,7 +26,6 @@ namespace telar::runtime {
 
 }
 
-// Interface: telar_base/text/pattern.cppm
 export namespace telar::runtime {
 
   // How a pattern reads its text.

@@ -2,7 +2,6 @@ export module telar.gui.foundation.text:placeholder_prefix;
 
 import std;
 
-// Interface: core/placeholder_prefix.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 

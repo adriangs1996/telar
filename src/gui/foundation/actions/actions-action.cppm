@@ -3,7 +3,6 @@ export module telar.gui.foundation.actions:action;
 import std;
 import telar.base.ds;
 
-// Interface: input/action.cppm
 export {
   namespace telar::gui::inline foundation::inline actions {
 

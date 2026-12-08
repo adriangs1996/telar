@@ -24,7 +24,6 @@ import telar.runtime.traffic.control_protocol;
 import telar.runtime.traffic.tap.exchange;
 import telar.base.ds;
 
-// Interface: plugins/lua_effects.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -57,7 +56,6 @@ export {
   }
 }
 
-// Interface: plugins/lua_exchange.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -80,7 +78,6 @@ export {
   }
 }
 
-// Interface: plugins/lua_traffic_value.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -104,7 +101,6 @@ export {
   }
 }
 
-// Interface: plugins/lua_traffic_control.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -125,7 +121,6 @@ export {
   }
 }
 
-// Interface: plugins/lua_traffic.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -218,7 +213,6 @@ export {
   }
 }
 
-// Interface: plugins/host.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -288,7 +282,6 @@ export {
   }
 }
 
-// Interface: plugins/run_worker.cppm
 export {
   namespace telar::runtime::plugins {
 

@@ -10,7 +10,6 @@ import telar.gui.foundation.core;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: components/elements.cppm
 export {
   namespace telar::gui::features::components {
 
@@ -115,7 +114,6 @@ export {
   }
 }
 
-// Interface: components/icon.cppm
 export {
   namespace telar::gui::features::components {
 

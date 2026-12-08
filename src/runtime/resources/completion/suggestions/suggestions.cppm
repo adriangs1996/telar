@@ -8,7 +8,6 @@ import telar.wire.vocabulary;
 import telar.wire.editor;
 import telar.base.memory.allocators;
 
-// Interface: runtime/suggestion_service.cppm
 export {
   namespace telar::runtime::resources::completion {
 

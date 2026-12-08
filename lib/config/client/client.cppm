@@ -11,7 +11,6 @@ import telar.wire.vocabulary;
 import telar.base.ds;
 import telar.base.memory.containers;
 
-// Interface: telar_config/named_definitions_validator.cppm
 namespace telar::runtime::config {
 
   class NamedDefinitionsValidator {
@@ -53,7 +52,6 @@ namespace telar::runtime::config {
 
 }
 
-// Interface: telar_config/client_definitions.cppm
 export {
   namespace telar::runtime::config {
 
@@ -73,7 +71,6 @@ export {
   }
 }
 
-// Interface: telar_config/command_tab_reference.cppm
 export {
   namespace telar::runtime::config {
 
@@ -87,7 +84,6 @@ export {
   }
 }
 
-// Interface: telar_config/command_tab_view.cppm
 export {
   namespace telar::runtime::config {
 
@@ -107,7 +103,6 @@ export {
   }
 }
 
-// Interface: telar_config/command_tab_registry.cppm
 export {
   namespace telar::runtime::config {
 
@@ -186,7 +181,6 @@ export {
   }
 }
 
-// Interface: telar_config/action_setting.cppm
 export {
   namespace telar::runtime::config {
 
@@ -252,7 +246,6 @@ export {
   }
 }
 
-// Interface: telar_config/action_validator.cppm
 export {
   namespace telar::runtime::config {
 
@@ -301,7 +294,6 @@ export {
   }
 }
 
-// Interface: telar_config/component_shape.cppm
 export {
   namespace telar::runtime::config {
 
@@ -359,7 +351,6 @@ export {
   }
 }
 
-// Interface: telar_config/component_budget.cppm
 export {
   namespace telar::runtime::config {
 
@@ -400,7 +391,6 @@ export {
   }
 }
 
-// Interface: telar_config/component_shape_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -426,7 +416,6 @@ export {
   }
 }
 
-// Interface: telar_config/component_values.cppm
 export {
   namespace telar::runtime::config {
 
@@ -630,7 +619,6 @@ export {
   }
 }
 
-// Interface: telar_config/component_walker.cppm
 export {
   namespace telar::runtime::config {
 
@@ -757,7 +745,6 @@ export {
   }
 }
 
-// Interface: telar_config/element_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1434,7 +1421,6 @@ export {
   }
 }
 
-// Interface: telar_config/command_arguments_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1456,7 +1442,6 @@ export {
   }
 }
 
-// Interface: telar_config/source_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1497,7 +1482,6 @@ export {
   }
 }
 
-// Interface: telar_config/bars_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1562,7 +1546,6 @@ export {
   }
 }
 
-// Interface: telar_config/key_chord.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1605,7 +1588,6 @@ export {
   }
 }
 
-// Interface: telar_config/binding_keymap.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1690,7 +1672,6 @@ export {
   }
 }
 
-// Interface: telar_config/key_chord_validator.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1711,7 +1692,6 @@ export {
   }
 }
 
-// Interface: telar_config/binding_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1763,7 +1743,6 @@ export {
   }
 }
 
-// Interface: telar_config/callback_context.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1812,7 +1791,6 @@ export {
   }
 }
 
-// Interface: telar_config/callback_invocation.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1831,7 +1809,6 @@ export {
   }
 }
 
-// Interface: telar_config/callback_result_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1896,7 +1873,6 @@ export {
   }
 }
 
-// Interface: telar_config/pick_items_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -1940,7 +1916,6 @@ export {
   }
 }
 
-// Interface: telar_config/client_definitions_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -2012,7 +1987,6 @@ export {
   }
 }
 
-// Interface: telar_config/client_validation_state.cppm
 export {
   namespace telar::runtime::config {
 
@@ -2028,7 +2002,6 @@ export {
   }
 }
 
-// Interface: telar_config/prompt_reader.cppm
 export {
   namespace telar::runtime::config {
 
@@ -2168,7 +2141,6 @@ export {
   }
 }
 
-// Interface: telar_config/client_validator.cppm
 export {
   namespace telar::runtime::config {
 

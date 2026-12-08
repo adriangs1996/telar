@@ -6,7 +6,6 @@ export module telar.gui.foundation.fonts:face_views;
 import std;
 import telar.base.ds;
 
-// Interface: fonts/font_role.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -49,7 +48,6 @@ export {
   }
 }
 
-// Interface: fonts/shaped_run_view.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 

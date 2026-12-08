@@ -9,7 +9,6 @@ import telar.gui.foundation.core;
 import :screen;
 import telar.base.ds;
 
-// Interface: terminal/copy_grid.cppm
 export {
   namespace telar::gui::inline foundation::inline terminal {
 
@@ -73,7 +72,6 @@ export {
   }
 }
 
-// Interface: terminal/copy_range.cppm
 export {
   namespace telar::gui::inline foundation::inline terminal {
 

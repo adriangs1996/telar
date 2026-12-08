@@ -14,7 +14,6 @@ import telar.gui.foundation.terminal;
 import telar.gui.foundation.text;
 import telar.base.ds;
 
-// Interface: paths/insertion.cppm
 export {
   namespace telar::gui::features::paths {
 
@@ -54,7 +53,6 @@ export {
   }
 }
 
-// Interface: paths/label.cppm
 export {
   namespace telar::gui::features::paths {
 
@@ -111,7 +109,6 @@ export {
   }
 }
 
-// Interface: paths/labels.cppm
 export {
   namespace telar::gui::features::paths {
 
@@ -132,7 +129,6 @@ export {
   }
 }
 
-// Interface: presentation/path_picker_footer.cppm
 export {
   namespace telar::gui::features::paths {
 
@@ -195,7 +191,6 @@ export {
   }
 }
 
-// Interface: presentation/path_picker_placement.cppm
 export {
   namespace telar::gui::features::paths {
 
@@ -216,7 +211,6 @@ export {
   }
 }
 
-// Interface: presentation/path_picker_geometry.cppm
 export {
   namespace telar::gui::features::paths {
 

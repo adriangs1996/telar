@@ -15,7 +15,6 @@ import telar.platform.process;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: agents/description_capture.cppm
 export {
   namespace telar::runtime {
 
@@ -54,7 +53,6 @@ export {
   }
 }
 
-// Interface: agents/description.cppm
 export {
   namespace telar::runtime {
 
@@ -115,7 +113,6 @@ export {
   }
 }
 
-// Interface: agents/description_generator.cppm
 export {
   namespace telar::runtime {
 
@@ -150,7 +147,6 @@ export {
   }
 }
 
-// Interface: agents/reporter_state.cppm
 export {
   namespace telar::runtime {
 

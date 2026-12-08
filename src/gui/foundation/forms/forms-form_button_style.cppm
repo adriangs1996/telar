@@ -4,7 +4,6 @@ import std;
 
 import telar.gui.foundation.drawing;
 
-// Interface: presentation/form_button_style.cppm
 export {
   namespace telar::gui::inline foundation::inline forms {
 

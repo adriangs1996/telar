@@ -11,7 +11,6 @@ import telar.base.ds;
 // What telar reads from a checkout without the native reader in telar.git: the files under
 // .git, HEAD and linked worktrees, and the git command run hardened against the repository.
 
-// Interface: telar_platform/git_files.cppm
 export {
   namespace telar::runtime {
 
@@ -25,7 +24,6 @@ export {
   }
 }
 
-// Interface: telar_platform/git_head.cppm
 export {
   namespace telar::runtime {
 
@@ -44,7 +42,6 @@ export {
   }
 }
 
-// Interface: telar_platform/git_observation_policy.cppm
 export {
   namespace telar::runtime {
 
@@ -193,7 +190,6 @@ export {
   }
 }
 
-// Interface: telar_platform/linked_worktree.cppm
 export {
   namespace telar::runtime {
 

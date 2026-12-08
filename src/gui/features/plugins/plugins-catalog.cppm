@@ -12,7 +12,6 @@ import telar.gui.foundation.actions;
 import telar.gui.foundation.core;
 import telar.base.ds;
 
-// Interface: config/plugin_overrides.cppm
 export {
   namespace telar::gui::features::plugins {
 
@@ -39,7 +38,6 @@ export {
   }
 }
 
-// Interface: config/plugin_catalog.cppm
 export {
   namespace telar::gui::features::plugins {
 
@@ -73,7 +71,6 @@ export {
   }
 }
 
-// Interface: config/plugin_query.cppm
 export {
   namespace telar::gui::features::plugins {
 

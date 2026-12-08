@@ -4,7 +4,6 @@ import std;
 
 import telar.base.ds;
 
-// Interface: http1/framing.cppm
 export {
   namespace telar::runtime {
 
@@ -25,7 +24,6 @@ export {
   }
 }
 
-// Interface: http1/number.cppm
 export {
   namespace telar::runtime {
 
@@ -63,7 +61,6 @@ export {
   }
 }
 
-// Interface: http1/head.cppm
 export {
   namespace telar::runtime {
 

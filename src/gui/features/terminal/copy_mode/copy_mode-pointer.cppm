@@ -7,7 +7,6 @@ import std;
 import telar.gui.foundation.terminal;
 import telar.base.ds;
 
-// Interface: input/click_tracker.cppm
 export {
   namespace telar::gui::features::terminal::copy_mode {
 
@@ -29,7 +28,6 @@ export {
   }
 }
 
-// Interface: input/copy_pointer.cppm
 export {
   namespace telar::gui::features::terminal::copy_mode {
 

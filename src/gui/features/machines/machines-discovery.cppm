@@ -11,14 +11,12 @@ import telar.machines;
 import telar.platform.paths;
 import telar.base.ds;
 
-// Interface: machines/failure.cppm
 // Shared with the CLI: telar.machines defines it.
 export namespace telar::gui::features::machines {
   using telar::runtime::machines::MachineError;
   using telar::runtime::machines::MachineFailure;
 }
 
-// Interface: machines/connection_policy.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -39,26 +37,22 @@ export {
   }
 }
 
-// Interface: machines/discovery.cppm
 // Shared with the CLI: telar.machines defines it.
 export namespace telar::gui::features::machines {
   using telar::runtime::machines::MachineDiscovery;
 }
 
-// Interface: machines/identity.cppm
 // Shared with the CLI: telar.machines defines it.
 export namespace telar::gui::features::machines {
   using telar::runtime::machines::MachineId;
   using telar::runtime::machines::MachineIdentityRandom;
 }
 
-// Interface: machines/limits.cppm
 // Shared with the CLI: telar.machines defines it.
 export namespace telar::gui::features::machines {
   using telar::runtime::machines::MachineLimits;
 }
 
-// Interface: machines/messages.cppm
 export {
   namespace telar::gui::features::machines {
 
@@ -72,7 +66,6 @@ export {
   }
 }
 
-// Interface: machines/runtime_location.cppm
 export {
   namespace telar::gui::features::machines {
 

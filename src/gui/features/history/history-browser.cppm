@@ -15,7 +15,6 @@ import telar.wire.history;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: history/page_storage.cppm
 namespace telar::gui::features::history {
 
   template <Allocator Memory>
@@ -51,7 +50,6 @@ namespace telar::gui::features::history {
 
 }
 
-// Interface: history/browser.cppm
 namespace telar::gui::features::history {
 
   template <Allocator Memory>

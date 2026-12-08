@@ -13,7 +13,6 @@ namespace telar::runtime::resources::worktrees {
   inline constexpr std::size_t probed_branch_bytes = 200;
 }
 
-// Interface: worktrees/base_distance.cppm
 export {
   namespace telar::runtime::resources::worktrees {
 
@@ -48,7 +47,6 @@ export {
   }
 }
 
-// Interface: worktrees/detection_probe.cppm
 export {
   namespace telar::runtime::resources::worktrees {
 
@@ -85,7 +83,6 @@ export {
   }
 }
 
-// Interface: worktrees/git_probe.cppm
 export {
   namespace telar::runtime::resources::worktrees {
 

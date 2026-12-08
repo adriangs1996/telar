@@ -5,7 +5,6 @@ import std;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: persistence/launch_record.cppm
 export {
   namespace telar::runtime {
 

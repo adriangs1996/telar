@@ -13,7 +13,6 @@ import telar.client;
 import telar.sys.posix;
 import telar.base.ds;
 
-// Interface: telar_machines/number_radix.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -25,7 +24,6 @@ export {
   }
 }
 
-// Interface: telar_machines/binary_fraction.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -55,7 +53,6 @@ export {
   }
 }
 
-// Interface: telar_machines/bounded_text.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -113,7 +110,6 @@ export {
   }
 }
 
-// Interface: telar_machines/failure.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -165,7 +161,6 @@ export {
   }
 }
 
-// Interface: telar_machines/discovery.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -199,7 +194,6 @@ export {
   }
 }
 
-// Interface: telar_machines/limits.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -217,7 +211,6 @@ export {
   }
 }
 
-// Interface: telar_machines/field_rules.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -239,7 +232,6 @@ export {
   }
 }
 
-// Interface: telar_machines/address.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -268,7 +260,6 @@ export {
   }
 }
 
-// Interface: telar_machines/identity.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -313,7 +304,6 @@ export {
   }
 }
 
-// Interface: telar_machines/radix_number.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -361,7 +351,6 @@ export {
   }
 }
 
-// Interface: telar_machines/json_unsigned_integer.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -401,7 +390,6 @@ export {
   }
 }
 
-// Interface: telar_machines/profile.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -462,7 +450,6 @@ export {
   }
 }
 
-// Interface: telar_machines/profiles.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -496,7 +483,6 @@ export {
   }
 }
 
-// Interface: telar_machines/profile_codec.cppm
 export {
   namespace telar::runtime::machines {
 
@@ -546,7 +532,6 @@ export {
   }
 }
 
-// Interface: telar_machines/remote_command.cppm
 export {
   namespace telar::runtime::machines {
 

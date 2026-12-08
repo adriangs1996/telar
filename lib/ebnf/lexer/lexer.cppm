@@ -3,7 +3,6 @@ export module telar.ebnf.lexer;
 import std;
 import telar.tbc;
 
-// Interface: lexer.cppm
 export {
   namespace ebnf {
 

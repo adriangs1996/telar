@@ -99,7 +99,6 @@ namespace telar::runtime {
 
 }
 
-// Interface: runtime/options.cppm
 export {
   namespace telar::runtime {
 
@@ -143,7 +142,6 @@ export {
   }
 }
 
-// Interface: runtime/plugin_delivery.cppm
 export {
   namespace telar::runtime {
 
@@ -181,7 +179,6 @@ export {
   }
 }
 
-// Interface: runtime/background_executor.cppm
 export {
   namespace telar::runtime {
 
@@ -213,7 +210,6 @@ export {
   }
 }
 
-// Interface: runtime/runtime.cppm
 export {
   namespace telar::runtime {
 

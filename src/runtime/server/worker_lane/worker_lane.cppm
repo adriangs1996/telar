@@ -21,7 +21,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/worker_lane.cppm
 export {
   namespace telar::runtime {
 

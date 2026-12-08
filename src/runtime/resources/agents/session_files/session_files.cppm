@@ -23,7 +23,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// agent_file_service
 export {
   namespace telar::runtime::resources::agents {
 

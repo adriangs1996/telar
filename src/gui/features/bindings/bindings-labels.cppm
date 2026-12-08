@@ -7,7 +7,6 @@ import telar.gui.foundation.actions;
 import telar.gui.foundation.text;
 import telar.base.ds;
 
-// Interface: input/key_label.cppm
 export {
   namespace telar::gui::features::bindings {
 

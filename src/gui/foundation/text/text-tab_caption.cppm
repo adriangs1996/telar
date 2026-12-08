@@ -5,7 +5,6 @@ import std;
 import telar.tbc;
 import telar.base.ds;
 
-// Interface: presentation/tab_caption.cppm
 export {
   namespace telar::gui::inline foundation::inline text {
 

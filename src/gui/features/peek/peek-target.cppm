@@ -7,7 +7,6 @@ import telar.gui.foundation.model;
 
 import telar.wire.vocabulary;
 
-// Interface: peek/command.cppm
 export {
   namespace telar::gui::features::peek {
 
@@ -21,7 +20,6 @@ export {
   }
 }
 
-// Interface: peek/limits.cppm
 export {
   namespace telar::gui::features::peek {
 
@@ -36,7 +34,6 @@ export {
   }
 }
 
-// Interface: peek/target.cppm
 export {
   namespace telar::gui::features::peek {
 

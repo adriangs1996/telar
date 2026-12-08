@@ -32,7 +32,6 @@ import telar.runtime.terminal.shell_integration.token;
 import telar.runtime.terminal.text_reader;
 import telar.base.ds;
 
-// Interface: observation/batch.cppm
 export {
   namespace telar::runtime {
 
@@ -79,7 +78,6 @@ export {
   }
 }
 
-// Interface: observation/pane_observer.cppm
 export {
   namespace telar::runtime {
 
@@ -313,7 +311,6 @@ export {
   }
 }
 
-// Interface: observation/processor.cppm
 export {
   namespace telar::runtime {
 

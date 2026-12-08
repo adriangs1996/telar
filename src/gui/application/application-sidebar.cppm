@@ -3,7 +3,6 @@ export module telar.gui.application:sidebar;
 import std;
 import telar.gui.foundation.core;
 
-// Interface: presentation/sidebar_columns.cppm
 export {
   namespace telar::gui::application {
 
@@ -17,7 +16,6 @@ export {
   }
 }
 
-// Interface: presentation/sidebar_geometry.cppm
 export {
   namespace telar::gui::application {
 

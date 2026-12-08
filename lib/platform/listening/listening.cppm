@@ -6,7 +6,6 @@ import std;
 
 import telar.sys.posix;
 
-// Interface: telar_platform/listening.cppm
 export {
   namespace telar::runtime {
 

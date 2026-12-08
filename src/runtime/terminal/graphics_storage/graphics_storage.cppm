@@ -15,7 +15,6 @@ import telar.runtime.terminal.ghostty;
 import telar.runtime.terminal.kitty;
 import telar.base.ds;
 
-// Interface: graphics/storage_limits.cppm
 export {
   namespace telar::runtime {
 
@@ -75,7 +74,6 @@ export {
   }
 }
 
-// Interface: graphics/storage.cppm
 export {
   namespace telar::runtime {
 

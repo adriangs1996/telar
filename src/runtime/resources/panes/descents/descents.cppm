@@ -24,7 +24,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// descent_service
 export {
   namespace telar::runtime::resources::panes {
 

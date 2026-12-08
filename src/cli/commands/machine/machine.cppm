@@ -12,7 +12,6 @@ import telar.machines;
 import telar.base.ds;
 import telar.cli.console.command_limit;
 
-// Interface: machines/setup.cppm
 export {
   namespace telar::runtime::cli::machine {
 
@@ -27,7 +26,6 @@ export {
   }
 }
 
-// Interface: machine.cppm
 export {
   namespace telar::runtime::cli {
 

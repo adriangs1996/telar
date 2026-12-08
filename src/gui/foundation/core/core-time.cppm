@@ -2,7 +2,6 @@ export module telar.gui.foundation.core:time;
 
 import std;
 
-// Interface: core/calendar_sample.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 
@@ -16,7 +15,6 @@ export {
   }
 }
 
-// Interface: core/monotonic_clock.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 

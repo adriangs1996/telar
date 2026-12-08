@@ -9,7 +9,6 @@ import telar.gui.foundation.core;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: presentation/progress_animation.cppm
 export {
   namespace telar::gui::features::workbench {
 
@@ -39,7 +38,6 @@ export {
   }
 }
 
-// Interface: presentation/progress_motion.cppm
 export {
   namespace telar::gui::features::workbench {
 

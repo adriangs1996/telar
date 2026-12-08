@@ -8,7 +8,6 @@ import telar.platform.process;
 import telar.tbc;
 import telar.remote.channel;
 
-// Interface: telar_remote/run_request.cppm
 export {
   namespace telar::remote {
 
@@ -43,7 +42,6 @@ export {
   }
 }
 
-// Interface: telar_remote/stream_pump.cppm
 export {
   namespace telar::remote {
 

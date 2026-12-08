@@ -5,7 +5,6 @@ import telar.tbc;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: telar_base/memory/erase_sensitive.cppm
 export {
   namespace telar {
 
@@ -15,7 +14,6 @@ export {
   }
 }
 
-// Interface: telar_base/memory/erasing_allocator.cppm
 export {
   namespace telar {
 
@@ -53,7 +51,6 @@ export {
   }
 }
 
-// Interface: telar_base/memory/recycling_allocator.cppm
 export {
   namespace telar {
 
@@ -105,7 +102,6 @@ namespace telar {
   extern template class RecyclingAllocator<BudgetAllocator<SystemAllocator>>;
 }
 
-// Interface: telar_base/memory/sensitive_allocation.cppm
 export {
   namespace telar::runtime {
 
@@ -180,7 +176,6 @@ export {
   }
 }
 
-// Interface: telar_base/memory/sensitive_buffer.cppm
 export {
   namespace telar::runtime {
 
@@ -210,7 +205,6 @@ export {
   }
 }
 
-// Interface: telar_base/memory/sensitive_text.cppm
 export {
   namespace telar::runtime {
 

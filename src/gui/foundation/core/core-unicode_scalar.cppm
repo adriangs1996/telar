@@ -3,7 +3,6 @@ export module telar.gui.foundation.core:unicode_scalar;
 import std;
 import telar.base.ds;
 
-// Interface: core/unicode_scalar.cppm
 export {
   namespace telar::gui::inline foundation::inline core {
 

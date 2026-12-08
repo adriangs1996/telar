@@ -6,7 +6,6 @@ import std;
 import telar.tbc;
 import telar.base.ds;
 
-// Interface: presentation/window_title.cppm
 export {
   namespace telar::gui::features::window {
 
@@ -40,7 +39,6 @@ export {
   }
 }
 
-// Interface: presentation/loading_cue.cppm
 export {
   namespace telar::gui::features::window {
 

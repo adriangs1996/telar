@@ -32,7 +32,6 @@ export {
   }
 }
 
-// Interface: telar_config/limit_notices.cppm
 export {
   namespace telar::runtime::config {
 
@@ -60,7 +59,6 @@ export {
   }
 }
 
-// Interface: telar_config/value_constraints.cppm
 export {
   namespace telar::runtime::config {
 
@@ -101,7 +99,6 @@ export {
   }
 }
 
-// Interface: telar_config/ui_value_constraints.cppm
 export {
   namespace telar::runtime::config {
 
@@ -115,7 +112,6 @@ export {
   }
 }
 
-// Interface: telar_config/agents/provider.cppm
 export {
   namespace telar::runtime {
 
@@ -134,7 +130,6 @@ export {
   }
 }
 
-// Interface: telar_config/integration_provider.cppm
 export {
   namespace telar::runtime::config {
 
@@ -182,7 +177,6 @@ namespace telar::runtime::config {
 
 }
 
-// Interface: telar_config/local_modules.cppm
 export {
   namespace telar::runtime::config {
 

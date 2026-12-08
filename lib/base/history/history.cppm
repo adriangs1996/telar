@@ -6,7 +6,6 @@ import telar.base.ds;
 export import :match;
 export import :rank;
 
-// Interface: telar_base/history/search_policy.cppm
 export {
   namespace telar::runtime {
 

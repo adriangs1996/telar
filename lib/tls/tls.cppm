@@ -21,7 +21,6 @@ import telar.platform.primitives;
 import telar.sys.posix;
 import telar.base.ds;
 
-// Interface: telar_tls/handle.cppm
 export {
   namespace telar::runtime {
 
@@ -66,7 +65,6 @@ export {
   }
 }
 
-// Interface: telar_tls/hostname.cppm
 export {
   namespace telar::runtime {
 
@@ -79,7 +77,6 @@ export {
   }
 }
 
-// Interface: telar_tls/pem_document.cppm
 export {
   namespace telar::runtime {
 
@@ -107,7 +104,6 @@ export {
   }
 }
 
-// Interface: telar_tls/certificate_pair.cppm
 export {
   namespace telar::runtime {
 
@@ -143,7 +139,6 @@ export {
   }
 }
 
-// Interface: telar_tls/public_key_digest.cppm
 export {
   namespace telar::runtime {
 
@@ -155,7 +150,6 @@ export {
   }
 }
 
-// Interface: telar_tls/library.cppm
 export {
   namespace telar::runtime {
 
@@ -188,7 +182,6 @@ export {
   }
 }
 
-// Interface: telar_tls/authority.cppm
 export {
   namespace telar::runtime {
 
@@ -242,7 +235,6 @@ export {
   }
 }
 
-// Interface: telar_tls/authority_directory.cppm
 export {
   namespace telar::runtime {
 
@@ -258,7 +250,6 @@ export {
   }
 }
 
-// Interface: telar_tls/trust/command.cppm
 export {
   namespace telar::runtime::proxy_trust {
 
@@ -295,7 +286,6 @@ export {
   }
 }
 
-// Interface: telar_tls/trust/record.cppm
 export {
   namespace telar::runtime::proxy_trust {
 
@@ -325,7 +315,6 @@ export {
   }
 }
 
-// Interface: telar_tls/trust/destination.cppm
 export {
   namespace telar::runtime::proxy_trust {
 
@@ -349,7 +338,6 @@ export {
   }
 }
 
-// Interface: telar_tls/trust/paths.cppm
 export {
   namespace telar::runtime::proxy_trust {
 
@@ -385,7 +373,6 @@ export {
   }
 }
 
-// Interface: telar_tls/trust/inspection.cppm
 export {
   namespace telar::runtime::proxy_trust {
 
@@ -411,7 +398,6 @@ export {
   }
 }
 
-// Interface: telar_tls/trust/prepared_authority.cppm
 export {
   namespace telar::runtime::proxy_trust {
 
@@ -461,7 +447,6 @@ export {
   }
 }
 
-// Interface: telar_tls/trust/service.cppm
 export {
   namespace telar::runtime::proxy_trust {
 

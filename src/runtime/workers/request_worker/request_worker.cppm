@@ -23,7 +23,6 @@ import telar.platform.thread;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: platform/observation_worker.cppm
 export {
   namespace telar::runtime {
 
@@ -228,7 +227,6 @@ export {
   }
 }
 
-// Interface: platform/serial_queue.cppm
 export {
   namespace telar::runtime {
 
@@ -286,7 +284,6 @@ export {
   }
 }
 
-// Interface: platform/request_queue.cppm
 export {
   namespace telar::runtime {
 
@@ -364,7 +361,6 @@ export {
   }
 }
 
-// Interface: history/query_order.cppm
 export {
   namespace telar::runtime {
 
@@ -389,7 +385,6 @@ export {
   }
 }
 
-// Interface: platform/request_worker.cppm
 export {
   namespace telar::runtime {
 

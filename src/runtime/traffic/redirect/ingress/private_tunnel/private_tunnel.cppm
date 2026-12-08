@@ -8,7 +8,6 @@ import telar.platform.primitives;
 import telar.sys.socket;
 
 #ifdef __linux__
-// Interface: platform/linux/private_tunnel.cppm
 export {
   namespace telar::runtime {
 
@@ -36,7 +35,6 @@ export {
 #endif
 
 #ifdef __APPLE__
-// Interface: platform/macos/private_tunnel.cppm
 export {
   namespace telar::runtime {
 
@@ -63,7 +61,6 @@ export {
 
 #endif
 
-// Interface: platform/private_tunnel.cppm
 export {
 #ifdef __APPLE__
 #else

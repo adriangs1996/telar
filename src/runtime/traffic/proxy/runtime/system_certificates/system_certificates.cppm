@@ -4,7 +4,6 @@ import std;
 import telar.base.ds;
 
 #ifdef __linux__
-// Interface: platform/linux/system_certificates.cppm
 export {
   namespace telar::runtime {
 
@@ -47,7 +46,6 @@ export {
 #endif
 
 #ifdef __APPLE__
-// Interface: platform/macos/system_certificates.cppm
 export {
   namespace telar::runtime {
 
@@ -85,7 +83,6 @@ export {
 
 #endif
 
-// Interface: platform/system_certificates.cppm
 export {
 #ifdef __APPLE__
 #else

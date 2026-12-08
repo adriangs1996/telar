@@ -8,7 +8,6 @@ import telar.wire.vocabulary;
 import :pane_layout;
 import telar.base.ds;
 
-// Interface: presentation/status_age.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 
@@ -47,7 +46,6 @@ export {
   }
 }
 
-// Interface: application/agent_status_change.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 
@@ -63,7 +61,6 @@ export {
   }
 }
 
-// Interface: application/records.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 
@@ -189,7 +186,6 @@ export {
   }
 }
 
-// Interface: model/tab_leaves.cppm
 export {
   namespace telar::gui::inline foundation::inline model {
 

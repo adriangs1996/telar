@@ -13,7 +13,6 @@ import telar.vocabulary;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: traffic/protocol.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -117,7 +116,6 @@ export {
   }
 }
 
-// Interface: traffic/recording_protocol.cppm
 export {
   namespace telar::runtime::traffic::recording {
 
@@ -199,7 +197,6 @@ export {
   }
 }
 
-// Interface: traffic/control_protocol.cppm
 export {
   namespace telar::runtime::traffic::control {
 
@@ -322,7 +319,6 @@ export {
   }
 }
 
-// Interface: traffic/filter.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -373,7 +369,6 @@ export {
   }
 }
 
-// Interface: traffic/flow.cppm
 export {
   namespace telar::runtime::traffic {
 
@@ -495,7 +490,6 @@ export {
   }
 }
 
-// Interface: traffic/pcapng.cppm
 export {
   namespace telar::runtime::traffic {
 

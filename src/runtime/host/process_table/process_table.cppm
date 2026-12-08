@@ -9,7 +9,6 @@ import telar.base.memory.containers;
 import telar.wire.monitor;
 import telar.base.ds;
 
-// Interface: platform/process_table.cppm
 export {
   namespace telar::runtime {
 

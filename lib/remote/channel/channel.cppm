@@ -11,7 +11,6 @@ import telar.remote.identity;
 import telar.sys.socket;
 import telar.tls;
 
-// Interface: telar_remote/service.cppm
 export {
   namespace telar::remote {
 
@@ -37,7 +36,6 @@ export {
   }
 }
 
-// Interface: telar_remote/failure.cppm
 export {
   namespace telar::remote {
 
@@ -55,7 +53,6 @@ export {
   }
 }
 
-// Interface: telar_remote/sockets.cppm
 export {
   namespace telar::remote {
 
@@ -104,7 +101,6 @@ export {
   }
 }
 
-// Interface: telar_remote/channel.cppm
 export {
   namespace telar::remote {
 
@@ -201,7 +197,6 @@ export {
   }
 }
 
-// Interface: telar_remote/reply.cppm
 export {
   namespace telar::remote {
 
@@ -227,7 +222,6 @@ export {
   }
 }
 
-// Interface: telar_remote/port_notice.cppm
 export {
   namespace telar::remote {
 

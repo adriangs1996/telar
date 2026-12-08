@@ -15,7 +15,6 @@ import :font_requests;
 import :text_runs;
 import telar.base.ds;
 
-// Interface: fonts/font_runs.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -86,7 +85,6 @@ export {
   }
 }
 
-// Interface: fonts/text_layout.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -219,7 +217,6 @@ export {
   }
 }
 
-// Interface: fonts/cell_text_layout.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -271,7 +268,6 @@ export {
   }
 }
 
-// Interface: fonts/glyph_transform.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -288,7 +284,6 @@ export {
   }
 }
 
-// Interface: fonts/ink_bounds.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -306,7 +301,6 @@ export {
   }
 }
 
-// Interface: fonts/icon_layout.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -418,7 +412,6 @@ export {
   }
 }
 
-// Interface: fonts/icon_placement.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
@@ -435,7 +428,6 @@ export {
   }
 }
 
-// Interface: fonts/row_text_layout.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts {
 

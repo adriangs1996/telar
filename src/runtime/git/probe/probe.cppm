@@ -13,7 +13,6 @@ namespace telar::runtime {
   inline constexpr std::size_t workspace_branch_bytes = 200;
 }
 
-// Interface: workspaces/git_probe.cppm
 export {
   namespace telar::runtime {
 

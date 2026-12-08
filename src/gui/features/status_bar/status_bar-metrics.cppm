@@ -8,7 +8,6 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.text;
 import telar.wire.vocabulary;
 
-// Interface: presentation/bar_metrics.cppm
 export {
   namespace telar::gui::features::status_bar {
 

@@ -4,7 +4,6 @@ export module telar.gui.features.terminal.input:mouse_encoder;
 import std;
 import telar.base.ds;
 
-// Interface: input/mouse_encoder.cppm
 export {
   namespace telar::gui::features::terminal::input {
 

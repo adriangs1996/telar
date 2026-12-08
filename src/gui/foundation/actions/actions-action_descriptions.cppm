@@ -9,7 +9,6 @@ import :binding;
 import :binding_effects;
 import telar.base.ds;
 
-// Interface: config/action_descriptions.cppm
 export {
   namespace telar::gui::inline foundation::inline actions {
 

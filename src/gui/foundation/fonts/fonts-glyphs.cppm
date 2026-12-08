@@ -3,7 +3,6 @@ export module telar.gui.foundation.fonts:glyphs;
 import std;
 import telar.base.ds;
 
-// Interface: terminal/glyphs/box_edges.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 
@@ -27,7 +26,6 @@ export {
   }
 }
 
-// Interface: terminal/glyphs/box_stroke.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 
@@ -41,7 +39,6 @@ export {
   }
 }
 
-// Interface: terminal/glyphs/symbol.cppm
 export {
   namespace telar::gui::inline foundation::inline fonts::glyphs {
 

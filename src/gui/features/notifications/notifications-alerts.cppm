@@ -13,7 +13,6 @@ import telar.gui.foundation.text;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: application/agent_alerts.cppm
 export {
   namespace telar::gui::features::notifications {
 

@@ -16,7 +16,6 @@ import telar.runtime.terminal.kitty;
 import telar.runtime.terminal.shell_integration.token;
 import telar.base.ds;
 
-// Interface: model/client_role.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -43,7 +42,6 @@ export {
   }
 }
 
-// Interface: model/exited_panes.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -76,7 +74,6 @@ export {
   }
 }
 
-// Interface: model/held_tabs.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -102,7 +99,6 @@ export {
   }
 }
 
-// Interface: model/identity_counter.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -111,7 +107,6 @@ export {
   }
 }
 
-// Interface: model/pane_launch.cppm
 export {
   namespace telar::runtime::state::memory {
 
@@ -126,7 +121,6 @@ export {
   }
 }
 
-// Interface: model/slot_store.cppm
 export {
   namespace telar::runtime::state::memory {
 

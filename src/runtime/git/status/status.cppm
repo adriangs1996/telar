@@ -8,7 +8,6 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: platform/git_repository.cppm
 export {
   namespace telar::runtime {
 
@@ -48,7 +47,6 @@ export {
   }
 }
 
-// Interface: platform/git_status.cppm
 export {
   namespace telar::runtime {
 

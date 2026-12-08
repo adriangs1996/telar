@@ -4,7 +4,6 @@ import std;
 
 import telar.gui.foundation.core;
 
-// Interface: graphics/rounded_rectangle.cppm
 export {
   namespace telar::gui::inline foundation::inline drawing {
 

@@ -15,7 +15,6 @@ import telar.wire.editor;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: links/editor_launch.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -59,7 +58,6 @@ export {
   }
 }
 
-// Interface: links/editor_opening.cppm
 export {
   namespace telar::gui::features::terminal::links {
 
@@ -100,7 +98,6 @@ export {
   }
 }
 
-// Interface: links/path_expansion.cppm
 export {
   namespace telar::gui::features::terminal::links {
 

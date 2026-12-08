@@ -7,7 +7,6 @@ export module telar.platform.sha256;
 import std;
 import telar.base.ds;
 
-// Interface: telar_platform/sha256.cppm
 export {
   namespace telar::runtime {
 

@@ -11,7 +11,6 @@ import telar.wire.pane_io;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: terminal/copy_navigation.cppm
 export {
   namespace telar::gui::features::terminal::copy_mode {
 
@@ -26,7 +25,6 @@ export {
   }
 }
 
-// Interface: terminal/copy_mode.cppm
 export {
   namespace telar::gui::features::terminal::copy_mode {
 

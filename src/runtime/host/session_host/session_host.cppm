@@ -5,7 +5,6 @@ import std;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: agents/session_host.cppm
 export {
   namespace telar::runtime {
 
@@ -56,7 +55,6 @@ export {
   }
 }
 
-// Interface: agents/hook_settings.cppm
 export {
   namespace telar::runtime {
 

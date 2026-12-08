@@ -6,7 +6,6 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 
-// Interface: tls/system_root_bundle.cppm
 export {
   namespace telar::runtime {
 

@@ -33,7 +33,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: persistence/records.cppm
 export {
   namespace telar::runtime::state::disk {
 
@@ -174,7 +173,6 @@ namespace telar::runtime::state::disk {
   inline constexpr std::size_t maximum_explorer_bytes = std::size_t{32} * 1024;
 }
 
-// Interface: persistence/file_store.cppm
 export {
   namespace telar::runtime::state::disk {
 
@@ -226,7 +224,6 @@ export {
   }
 }
 
-// Interface: persistence/options.cppm
 export {
   namespace telar::runtime::state::disk {
 
@@ -241,7 +238,6 @@ export {
   }
 }
 
-// Interface: persistence/reader.cppm
 export {
   namespace telar::runtime::state::disk {
 
@@ -336,7 +332,6 @@ export {
   }
 }
 
-// Interface: persistence/restore.cppm
 export {
   namespace telar::runtime::state::disk {
 
@@ -347,7 +342,7 @@ export {
       panes.flushInput(pane);
     };
 
-    // Kept whole: generic over the pane launcher, resources::Panes in telar.runtime.core, which imports this module.
+    // Kept whole: generic over the pane launcher, the resources::Panes that server/composition, which imports this module, passes.
     template <PaneLauncher Panes>
     class [[tbc::generic]] Restore {
     public:
@@ -654,7 +649,6 @@ export {
   }
 }
 
-// Interface: persistence/writer.cppm
 export {
   namespace telar::runtime::state::disk {
 
@@ -719,7 +713,6 @@ export {
   }
 }
 
-// Interface: persistence/snapshot.cppm
 export {
   namespace telar::runtime::state::disk {
 
@@ -881,7 +874,6 @@ export {
   }
 }
 
-// Interface: persistence/session_store.cppm
 export {
   namespace telar::runtime::state::disk {
 

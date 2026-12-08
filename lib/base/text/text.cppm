@@ -226,7 +226,6 @@ export namespace telar::runtime::control {
 
 }
 
-// Interface: telar_base/text/ascii.cppm
 export {
   namespace telar::runtime {
 
@@ -303,7 +302,6 @@ export {
   }
 }
 
-// Interface: telar_base/text/fnv.cppm
 export {
   namespace telar::runtime {
 
@@ -322,7 +320,6 @@ export {
   }
 }
 
-// Interface: telar_base/text/bracketed_paste.cppm
 export {
   namespace telar {
 
@@ -377,7 +374,6 @@ export {
   }
 }
 
-// Interface: telar_base/text/executable_name.cppm
 export {
   namespace telar::runtime {
 
@@ -395,7 +391,6 @@ export {
   }
 }
 
-// Interface: telar_base/text/fields.cppm
 export {
   namespace telar::runtime {
 
@@ -423,7 +418,6 @@ export {
   }
 }
 
-// Interface: telar_base/text/hexadecimal.cppm
 export {
   namespace telar::runtime {
 
@@ -504,7 +498,6 @@ struct std::formatter<telar::runtime::LowerHex, char> {
   }
 };
 
-// Interface: telar_base/text/identifier.cppm
 export {
   namespace telar::runtime {
 
@@ -513,7 +506,6 @@ export {
   }
 }
 
-// Interface: telar_base/text/schema_version.cppm
 export {
   namespace telar::runtime {
 
@@ -543,7 +535,6 @@ export {
   }
 }
 
-// Interface: telar_base/text/hostname.cppm
 // A host name or address a proxy may reach or a rule may name, checked without resolving it.
 export {
   namespace telar::runtime {
@@ -565,7 +556,6 @@ export {
   }
 }
 
-// Interface: proxy/target.cppm
 export {
   namespace telar::runtime {
 

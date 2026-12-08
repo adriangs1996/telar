@@ -7,7 +7,6 @@ import telar.wire.vocabulary;
 import telar.wire.nvim;
 import telar.runtime.nvim.screen;
 
-// Interface: nvim/frames.cppm
 export {
   namespace telar::runtime {
 

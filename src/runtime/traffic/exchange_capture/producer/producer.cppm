@@ -19,7 +19,6 @@ import telar.platform.primitives;
 import telar.config.runtime;
 import telar.base.ds;
 
-// Interface: exchange_capture/brotli_decoder.cppm
 export {
   namespace telar::runtime {
 
@@ -51,7 +50,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/flate_decoder.cppm
 export {
   namespace telar::runtime {
 
@@ -105,7 +103,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/zstd_block.cppm
 export {
   namespace telar::runtime {
 
@@ -138,7 +135,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/zstd_decoder.cppm
 export {
   namespace telar::runtime {
 
@@ -232,7 +228,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/content_decoder.cppm
 export {
   namespace telar::runtime {
 
@@ -257,7 +252,6 @@ export {
   }
 }
 
-// Interface: exchange_capture/producer.cppm
 export {
   namespace telar::runtime {
 

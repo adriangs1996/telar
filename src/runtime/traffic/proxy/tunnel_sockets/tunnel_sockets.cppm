@@ -2,7 +2,6 @@ export module telar.runtime.traffic.proxy.tunnel_sockets;
 
 import std;
 
-// Interface: platform/tunnel_sockets.cppm
 export {
   namespace telar::runtime {
 

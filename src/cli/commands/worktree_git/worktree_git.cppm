@@ -20,7 +20,6 @@ import telar.cli.session.runtime_observer;
 import telar.cli.session.control_session;
 import telar.base.ds;
 
-// Interface: repository_identity.cppm
 export {
   namespace telar::runtime::cli::repository {
 
@@ -33,7 +32,6 @@ export {
   }
 }
 
-// Interface: repository_git.cppm
 export {
   namespace telar::runtime::cli::repository {
 
@@ -65,7 +63,6 @@ export {
   }
 }
 
-// Interface: session_arguments.cppm
 export {
   namespace telar::runtime::cli::sessions {
 
@@ -150,7 +147,6 @@ export {
   }
 }
 
-// Interface: session_channel.cppm
 export {
   namespace telar::runtime::cli::sessions {
 
@@ -206,7 +202,6 @@ export {
   }
 }
 
-// Interface: workspace.cppm
 export {
   namespace telar::runtime::cli::sessions {
 
@@ -215,7 +210,6 @@ export {
   }
 }
 
-// Interface: worktree_git.cppm
 export {
   namespace telar::runtime::cli::sessions {
 
@@ -272,7 +266,6 @@ export {
   }
 }
 
-// Interface: worktree_options.cppm
 export {
   namespace telar::runtime::cli::sessions {
 

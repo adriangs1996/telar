@@ -34,7 +34,6 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-// Interface: runtime/execution_service.cppm
 export {
   namespace telar::runtime::resources::workspaces {
 

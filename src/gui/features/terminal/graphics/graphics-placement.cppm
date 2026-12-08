@@ -11,7 +11,6 @@ import telar.gui.foundation.terminal;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-// Interface: graphics/source_rect.cppm
 export {
   namespace telar::gui::features::terminal::graphics {
 
@@ -28,7 +27,6 @@ export {
   }
 }
 
-// Interface: graphics/display_box.cppm
 export {
   namespace telar::gui::features::terminal::graphics {
 
@@ -55,7 +53,6 @@ export {
   }
 }
 
-// Interface: graphics/placement.cppm
 export {
   namespace telar::gui::features::terminal::graphics {
 
@@ -78,7 +75,6 @@ export {
   }
 }
 
-// Interface: graphics/placeholder.cppm
 export {
   namespace telar::gui::features::terminal::graphics {
 

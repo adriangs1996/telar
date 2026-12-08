@@ -50,7 +50,6 @@ import telar.base.memory.allocators;
 import telar.shell.syntax;
 import telar.base.ds;
 
-// Interface: application/session.cppm
 export {
   namespace telar::gui::application {
 

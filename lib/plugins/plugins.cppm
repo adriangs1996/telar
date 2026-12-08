@@ -15,7 +15,6 @@ import telar.sys.posix;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: telar_plugins/action_protocol.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -50,7 +49,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/capabilities.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -132,7 +130,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/identity.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -148,7 +145,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/package_limits.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -172,11 +168,9 @@ export {
   }
 }
 
-// Interface: telar_plugins/schema_version.cppm
 export {
 }
 
-// Interface: telar_plugins/manifest.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -212,7 +206,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/package.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -225,7 +218,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/inspection.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -234,7 +226,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/limits.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -261,7 +252,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/package_files.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -304,7 +294,6 @@ namespace telar::runtime::plugins {
 
 }
 
-// Interface: telar_plugins/package_copy_storage.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -356,7 +345,6 @@ namespace telar::runtime::plugins {
 
 }
 
-// Interface: telar_plugins/package_inspection.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -405,7 +393,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/package_inspector.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -414,7 +401,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/package_copy.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -430,7 +416,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/package_installation.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -450,7 +435,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/specifications.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -480,7 +464,6 @@ namespace telar::runtime::plugins {
 
 }
 
-// Interface: telar_plugins/package_registry_storage.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -506,7 +489,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/package_registry.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -522,7 +504,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/paths.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -553,7 +534,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/trust_store.cppm
 export {
   namespace telar::runtime::plugins {
 
@@ -597,7 +577,6 @@ export {
   }
 }
 
-// Interface: telar_plugins/trust_update.cppm
 export {
   namespace telar::runtime::plugins {
 

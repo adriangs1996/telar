@@ -5,7 +5,6 @@ import telar.tbc;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-// Interface: telar_base/text/json_error.cppm
 export {
   namespace telar {
 
@@ -17,7 +16,6 @@ export {
   }
 }
 
-// Interface: telar_base/text/json.cppm
 export {
   namespace telar::runtime {
 
@@ -211,7 +209,6 @@ struct std::formatter<telar::runtime::JsonQuoted, char> {
   }
 };
 
-// Interface: telar_base/text/json_fields.cppm
 namespace telar::runtime {
 
   // What JsonFields does that depends on neither its allocator nor its count.
@@ -262,7 +259,6 @@ export {
   }
 }
 
-// Interface: telar_base/text/json_node.cppm
 export {
   namespace telar::runtime {
 
