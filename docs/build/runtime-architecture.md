@@ -3,9 +3,10 @@
 `src/runtime` se corta por **recursos**: un dueño de estado con sus **entradas**. Una entrada
 es cualquier cosa que hace correr código de un recurso: una request de un cliente, un
 descriptor con datos, una señal, un intervalo, un trabajo de otro hilo que terminó o un hecho
-que otro recurso anunció. Leer una entrada es leer su carpeta y subir en línea recta; añadir
-una request toca `lib/wire` y una carpeta de `resources/`, y una respuesta nueva, además, su carril
-en `deliveryLane` (`transport/connection`), que no compila sin él.
+que otro recurso anunció. Leer una entrada es leer su carpeta y subir en línea recta; del lado
+del runtime, añadir una request es una carpeta de `resources/`, y una respuesta nueva, además, su
+carril en `deliveryLane` (`transport/connection`), que no compila sin él. Lo que toca fuera del
+runtime (`lib/wire`, `lib/client`, el contrato) está en [recipes.md](recipes.md).
 
 | Capa | Carpeta | Qué contiene |
 |---|---|---|
@@ -13,7 +14,7 @@ en `deliveryLane` (`transport/connection`), que no compila sin él.
 | resources | `src/runtime/resources/<r>/` | Un recurso por carpeta, cada entrada en `<r>/<entrada>/`; sellada en `public_modules` |
 | state | `src/runtime/state/memory/`, `state/disk/saved_session/` | Las tablas en memoria que leen varios recursos, con los eventos que describen sus cambios, y la sesión que sobrevive a un reinicio |
 | dominios | `terminal/`, `traffic/`, `plugins/`, `agent_observation/`, `shell_events/`, `git/`, `host/`, `transport/`, `workers/`, `diagnostics/`… | Código sin estado de un recurso, usado por varios; cada uno con su nombre |
-| server | `src/runtime/server/` | `main`, la composición (`server/composition`), que construye cada estado y presta a cada entrada lo que declara, y el carril de los workers |
+| server | `src/runtime/server/` | El arranque y la parada del servidor (`main` está en `src/runtime/main.cpp`), la composición (`server/composition`), que construye cada estado y presta a cada entrada lo que declara, y el carril de los workers |
 
 ## Una entrada
 
@@ -95,14 +96,13 @@ El API del runtime es el subconjunto de entradas con `OnRequest`.
    profunda que contiene a todos los que lo importan. Lo importa una entrada: dentro de ella.
    Varias entradas de un recurso: la carpeta del recurso. Varios recursos: arriba, en `state/`
    si es estado o en su propia carpeta de dominio si es código. Una entrada solo importa de
-   otro recurso su interfaz pública, `resources/<r>/<r>.cppm` u otro módulo de `public_modules`.
-8. **Nombres** (regla 12 y `docs/code-style.md`, sección Naming). Carpeta = módulo = namespace
-   = tipo principal: `resources/panes/processes/` es `telar.runtime.resources.panes.processes`,
-   que exporta en `telar::runtime::resources::panes` el tipo `Processes`. Un módulo de
+   otro recurso su interfaz pública, el módulo de la carpeta del recurso (`resources/<r>/<r>.cppm`).
+8. **Nombres** (regla 12 del checker; las reglas y su ejemplo están en `docs/code-style.md`,
+   sección Naming). Carpeta = módulo = namespace = tipo principal. Un módulo de
    `resources/<r>/<x>/<x>.cppm` se nombra por su ruta, y el checker lo deduce sin pedirlo en
    `docs/build/modules.json`.
 
-`python3 tools/check-cpp-modules.py` comprueba las reglas 7 y 8 en modo error; el compilador,
+`python3 tools/check-cpp-modules.py` comprueba las reglas 7 y 8 de este documento (sus reglas 11 y 12) en modo error; el compilador,
 las demás.
 
 ## El bucle y la composición

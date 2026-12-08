@@ -93,14 +93,16 @@ The same applies between groups of related members in a class and between groups
 
 ## Naming
 
-`tools/check-cpp-modules.py` enforces the first three in `src/runtime/resources/` (rule 12).
+`tools/check-cpp-modules.py` enforces the first three in `src/runtime/resources/` and
+`src/runtime/state/` (rule 12). Elsewhere, folders named before the rule (`foundation/core`,
+`plugins/service`, `lib/config/core`) stay as they are until their own move.
 
 - A folder is named for what it holds, never for its role. Not `core`, `common`, `shared`,
   `utils`, `kernel`, `engine(s)`, `service`, `manager`, `model` or `api`.
 - Folder = module = namespace = main type. The name does not repeat the namespace:
-  `resources/panes/processes/` is `telar.runtime.resources.panes.processes`, which exports
-  `telar::runtime::resources::panes::Processes`.
-- A type is named for what it is or keeps: `panes::Processes`, `history::Database`, never a
+  `resources/history/database/` is `telar.runtime.resources.history.database`, which exports
+  `telar::runtime::resources::history::Database`.
+- A type is named for what it is or keeps: `history::Database`, `review::Sessions`, never a
   `*Service`, `*Manager` or `*Helper`.
 - A function is a verb and the object it changes. An entry's function is `run`, the name
   `dispatch` calls; a bare `collect()`, `process()`, `apply()` or `update()` says what it
