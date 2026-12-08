@@ -711,16 +711,6 @@ namespace telar::runtime {
       return true;
     }
 
-    bool mouseOn(Context& context, Arguments& /*arguments*/) {
-      context.screen.mouse(true);
-      return true;
-    }
-
-    bool mouseOff(Context& context, Arguments& /*arguments*/) {
-      context.screen.mouse(false);
-      return true;
-    }
-
     bool changeDirectory(Context& context, Arguments& arguments) {
       const auto path = arguments.string();
       if (!path) {
@@ -1280,7 +1270,7 @@ namespace telar::runtime {
     };
 
     // The events this build reads, the ones a redraw repeats most first.
-    constexpr ds::Array<Event, 44> known_events{
+    constexpr ds::Array<Event, 42> known_events{
         Event{.name = "grid_line", .apply = gridLine},
         Event{.name = "grid_cursor_goto", .apply = gridCursor},
         Event{.name = "flush", .apply = flush},
@@ -1302,8 +1292,6 @@ namespace telar::runtime {
         Event{.name = "mode_change", .apply = modeChange},
         Event{.name = "busy_start", .apply = busyStart},
         Event{.name = "busy_stop", .apply = busyStop},
-        Event{.name = "mouse_on", .apply = mouseOn},
-        Event{.name = "mouse_off", .apply = mouseOff},
         Event{.name = "chdir", .apply = changeDirectory},
         Event{.name = "set_title", .apply = setTitle},
         Event{.name = "bell", .apply = bell},

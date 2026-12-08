@@ -509,7 +509,6 @@ namespace telar::runtime {
 
     touch();
     defaults_ = colors;
-    highlights_at_ = stamp();
 
     // Neovim does not redraw what only changed its default colors: every row is sent again.
     for (std::size_t index = 0; index < grids_.size(); ++index) {
@@ -528,7 +527,6 @@ namespace telar::runtime {
     }
 
     highlights_.atMut(id) = value;
-    highlights_at_ = stamp();
     return true;
   }
 
@@ -727,7 +725,6 @@ namespace telar::runtime {
     }
 
     modes_.atMut(index) = mode;
-    mode_at_ = stamp();
     return true;
   }
 
@@ -735,7 +732,6 @@ namespace telar::runtime {
     if (count < modes_.size()) {
       touch();
       modes_.truncate(count);
-      mode_at_ = stamp();
     }
   }
 
@@ -745,7 +741,6 @@ namespace telar::runtime {
     touch();
     current_mode_ = index;
     mode_name_.assign(clip(name, name_bytes));
-    mode_at_ = stamp();
   }
 
   void NvimScreen::title(std::string_view title) {
@@ -773,10 +768,6 @@ namespace telar::runtime {
 
   ds::Option<std::uint16_t> NvimScreen::statusLine() const noexcept {
     return status_line_;
-  }
-
-  void NvimScreen::mouse(bool enabled) noexcept {
-    mouse_ = enabled;
   }
 
   NvimCommandLine& NvimScreen::commandLineMut() noexcept {
@@ -829,10 +820,6 @@ namespace telar::runtime {
     return highlight.link == 0 || highlight.link > links_.size() ? std::string_view{} : links_[highlight.link - 1U].view();
   }
 
-  std::uint64_t NvimScreen::highlightsAt() const noexcept {
-    return highlights_at_;
-  }
-
   NvimHighlight NvimScreen::defaults() const noexcept {
     return defaults_;
   }
@@ -878,10 +865,6 @@ namespace telar::runtime {
     return mode_name_.view();
   }
 
-  std::uint64_t NvimScreen::modeAt() const noexcept {
-    return mode_at_;
-  }
-
   std::string_view NvimScreen::title() const noexcept {
     return title_.view();
   }
@@ -896,10 +879,6 @@ namespace telar::runtime {
 
   std::uint64_t NvimScreen::directoryAt() const noexcept {
     return directory_at_;
-  }
-
-  bool NvimScreen::mouseEnabled() const noexcept {
-    return mouse_;
   }
 
   const NvimCommandLine& NvimScreen::commandLine() const noexcept {

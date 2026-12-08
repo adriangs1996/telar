@@ -449,7 +449,6 @@ export {
       // The row of the default grid Neovim draws its one status line on, which a client draws
       // natively; none while there is no status line for the whole editor.
       void statusLine(ds::Option<std::uint16_t> row) noexcept;
-      void mouse(bool enabled) noexcept;
 
       [[nodiscard]] NvimCommandLine& commandLineMut() noexcept;
       [[nodiscard]] NvimCompletion& completionMut() noexcept;
@@ -478,7 +477,6 @@ export {
 
       [[nodiscard]] const NvimHighlight& highlightOf(std::uint16_t id) const noexcept;
       [[nodiscard]] std::string_view linkOf(const NvimHighlight& highlight) const noexcept;
-      [[nodiscard]] std::uint64_t highlightsAt() const noexcept;
       // The slot highlight `id` marks, or none.
       [[nodiscard]] ds::Option<NvimSlotMark> slotOf(std::uint16_t id) const noexcept;
       // Whether a slot was ever named: its grids then carry their slots.
@@ -492,13 +490,11 @@ export {
       [[nodiscard]] std::span<const NvimMode> modes() const noexcept;
       [[nodiscard]] std::size_t currentMode() const noexcept;
       [[nodiscard]] std::string_view modeName() const noexcept;
-      [[nodiscard]] std::uint64_t modeAt() const noexcept;
       [[nodiscard]] std::string_view title() const noexcept;
       [[nodiscard]] std::uint64_t titleAt() const noexcept;
       [[nodiscard]] std::string_view directory() const noexcept;
       [[nodiscard]] std::uint64_t directoryAt() const noexcept;
       [[nodiscard]] ds::Option<std::uint16_t> statusLine() const noexcept;
-      [[nodiscard]] bool mouseEnabled() const noexcept;
 
       [[nodiscard]] const NvimCommandLine& commandLine() const noexcept;
       [[nodiscard]] const NvimCompletion& completion() const noexcept;
@@ -546,20 +542,17 @@ export {
       // Open addressing over clusters_: one more than a cluster's index, zero for an empty slot.
       ds::Vec<std::uint16_t, ConcurrentMemory> cluster_slots_;
       NvimHighlight defaults_;
-      std::uint64_t highlights_at_ = 0;
       bool cluster_overflow_ = false;
 
       NvimCursor cursor_;
       ds::Vec<NvimMode, ConcurrentMemory> modes_;
       std::size_t current_mode_ = 0;
       ds::String<ConcurrentMemory> mode_name_;
-      std::uint64_t mode_at_ = 0;
       ds::String<ConcurrentMemory> title_;
       std::uint64_t title_at_ = 0;
       ds::String<ConcurrentMemory> directory_;
       std::uint64_t directory_at_ = 0;
       ds::Option<std::uint16_t> status_line_;
-      bool mouse_ = false;
 
       NvimCommandLine command_line_;
       NvimCompletion completion_;
