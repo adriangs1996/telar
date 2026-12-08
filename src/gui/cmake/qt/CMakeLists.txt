@@ -125,7 +125,9 @@ else()
 endif()
 
 # The archive holds the prefix's own layout (lib/, libexec/, qml/, resources/...): it is copied
-# in once the modules its libraries link are installed.
+# in once the modules its libraries link are installed. `cp -a` keeps the frameworks' links, which
+# `cmake -E copy_directory` follows: the helper process finds QtWebEngineCore only from
+# Versions/A, where its rpath leads back to lib/.
 ExternalProject_Add(qtwebengine
   URL "${TELAR_QT_WEBENGINE_REPOSITORY}/${TELAR_QT_WEBENGINE_PATH_${webengine_platform}}/${TELAR_QT_WEBENGINE_BUILD}${TELAR_QT_WEBENGINE_ARCHIVE_${webengine_platform}}"
   URL_HASH "SHA256=${TELAR_QT_WEBENGINE_SHA256_${webengine_platform}}"
@@ -135,7 +137,7 @@ ExternalProject_Add(qtwebengine
   UPDATE_COMMAND ""
   CONFIGURE_COMMAND ""
   BUILD_COMMAND ""
-  INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy_directory <SOURCE_DIR> "${CMAKE_INSTALL_PREFIX}"
+  INSTALL_COMMAND cp -a <SOURCE_DIR>/. "${CMAKE_INSTALL_PREFIX}"
   DEPENDS qtdeclarative qtwebchannel qtpositioning
   USES_TERMINAL_DOWNLOAD TRUE)
 

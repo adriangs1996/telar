@@ -41,6 +41,8 @@ class QtDependencyTest(unittest.TestCase):
             deployment = re.search(r"^MACDEPLOYQT_EXECUTABLE:FILEPATH=(.+)$", cache, re.M)
             self.assertIsNotNone(deployment)
             self.assertEqual(Path(deployment.group(1)).resolve(), (prefix / "bin/macdeployqt").resolve())
+            # The web engine's helper finds its framework only through the framework's own links.
+            self.assertTrue((prefix / "lib/QtWebEngineCore.framework/Helpers").is_symlink())
 
     def test_external_projects_pin_sources_and_build_order_without_downloading(self):
         with tempfile.TemporaryDirectory() as directory:
