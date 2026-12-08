@@ -12,13 +12,13 @@ static_assert(true);
 import std;
 import telar.testing;
 import telar.testing.test_memory;
-import telar.runtime.traffic.http2.tests.http2_fixture;
+import telar.runtime.traffic.proxy.http2.tests.http2_fixture;
 import telar.testing.test_byte_stream;
-import telar.runtime.traffic.http2.direction_observer;
+import telar.runtime.traffic.proxy.direction_observer;
 import telar.runtime.traffic.proxy.runtime;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
-import telar.runtime.traffic.http2.frame_reader;
+import telar.runtime.traffic.proxy.http2.frame_reader;
 import telar.runtime.traffic.proxy.http2_capture_streams;
 
 namespace {

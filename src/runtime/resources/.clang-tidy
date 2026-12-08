@@ -1,0 +1,5 @@
+# An entry's run takes each grant of its Access as an argument of its own (dispatch::Access), and
+# what it calls with them takes them on: a resource's functions take more than the project's five.
+InheritParentConfig: true
+CheckOptions:
+  readability-function-size.ParameterThreshold: '12'

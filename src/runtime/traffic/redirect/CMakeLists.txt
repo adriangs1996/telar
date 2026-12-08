@@ -2,6 +2,7 @@ telar_add_domain(runtime traffic/redirect
   SOURCES
     direction/direction.cpp
     ingress/ingress.cpp
+    ingress/private_tunnel/private_tunnel.cpp
     pf_rules/pf_rules.cpp
     socket_owners/socket_owners.cpp
   MACOS_SOURCES

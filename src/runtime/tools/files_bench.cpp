@@ -14,7 +14,11 @@ import std;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.platform.fs;
-import telar.runtime.files.service;
+import telar.runtime.server.workers;
+import telar.runtime.resources.agents.descriptions;
+import telar.runtime.resources.panes.media;
+import telar.runtime.resources.workspaces.git;
+import telar.runtime.resources.files;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;
@@ -23,6 +27,20 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+
+  // The files and the lane that runs their entries, as the runtime's files worker holds them.
+  struct Service {
+    explicit Service(ConcurrentMemory& memory)
+        : files(memory),
+          lane(memory, files, std::size_t{16} * 1024) {}
+
+    void process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply) {
+      lane.process(payload, reply);
+    }
+
+    resources::Files files;
+    WorkerLane<resources::Files> lane;
+  };
   using Clock = std::chrono::steady_clock;
 
   struct Options {
@@ -74,7 +92,7 @@ namespace {
     const auto payload = Codec::encode(request, std::span<Byte>{frame});
     Samples samples;
     std::size_t reply_bytes = 0;
-    std::optional<FileService> service;
+    std::optional<Service> service;
 
     for (std::size_t iteration = 0; iteration < workload.iterations; ++iteration) {
       if (workload.fresh || !service) {
@@ -107,8 +125,8 @@ namespace {
     constexpr double mebibyte = 1024.0 * 1024.0;
     std::vector<Byte> frame(frame_bytes);
     std::vector<Byte> scratch(frame_bytes);
-    FileService from{memory};
-    FileService into{memory};
+    Service from{memory};
+    Service into{memory};
     Samples reads;
     Samples writes;
     std::string partial;

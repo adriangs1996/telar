@@ -277,11 +277,11 @@ configuration and compilation errors fail the command. No fixes are applied.
 
 | Component | Responsibility |
 | --- | --- |
-| `server/` | Endpoint resolution, startup and stop; `server/config/` loads the runtime configuration in a bounded Lua VM. |
-| `core/` | Service composition, request dispatch, event handling and bounded runtime telemetry. |
-| `core/delivery/` | Current-state selection, service projections, attachment rotation and write completion. |
-| `core/model/` | Generational stores, panes, workspaces, attachments and retained client layouts. |
-| `core/persistence/` | The session checkpoint: its format, debounce, worker and quarantine. |
+| `server/` | Endpoint resolution, startup and stop; `server/composition/` builds every state and lends each entry what it declares; `server/config/` loads the runtime configuration in a bounded Lua VM. |
+| `dispatch/` | The declarations of an entry, the entry table the configure writes, the event loop and the poller's tokens. It names no resource. |
+| `resources/` | One resource per folder, each entry in its own: what a request, a descriptor, a signal, an interval, a finished job or an event runs. `docs/build/runtime-architecture.md` lists them. |
+| `state/memory/` | Generational stores, panes, workspaces, clients, attachments and retained client layouts, and the events that describe their changes. |
+| `state/disk/saved_session/` | The saved session: its format, debounce, worker and quarantine. |
 | `transport/` | Client protocol framing, decoding and partial writes. |
 | `workers/` | The workers that run requests off the event loop, their queues and reply limits. |
 | `host/` | Descriptors, PTYs, pipe processes, process identities, host counters and kqueue or epoll. |
@@ -289,15 +289,16 @@ configuration and compilation errors fail the command. No fixes are applied.
 | `terminal/graphics/` | Image projection, PNG decoding, transfers, shared-memory leases and credit. |
 | `terminal/command_capture/` | Command zones, blocks and the text of what ran. |
 | `terminal/shell_integration/` | The shell scripts a pane loads, Git context and completion words. |
-| `agents/` | Provider identity, lifecycle transitions, screen evidence, progress and prompt budgets; `agents/observation/` reads a pane's processes. |
-| `history/` | SQLite ownership, migrations, command persistence, imports and queries. |
-| `review/` | The review of a change set: git's diff read into hunks with stable ids, the viewed hunks and comments in `review.db`, and the worker that answers the editor and the clients. |
-| `workspaces/` | Git status and typed background requests for root Git branch and dirty state. |
-| `workspaces/worktrees/` | Linked-worktree discovery and Git status/base-distance observation. |
-| `workspaces/editors/` | Existing Neovim, Vim and Emacs endpoint discovery and process validation. |
-| `paths/` | Bounded path indexes, filesystem/Git discovery, fuzzy ranking and highlights. |
-| `suggestions/` | A reusable Pi RPC process, bounded messages, deadlines and idle shutdown. |
-| `metrics/` | Host counter projection and change revisions. |
+| `agent_observation/` | What telar sees of an agent on a pane's screen: provider identity, lifecycle transitions, screen evidence, progress and prompt budgets; `agent_observation/pane_observer/` replays a pane's output into its observer. |
+| `shell_events/` | What a pane's shell did, as history records it: a finished command, a session and its title, a launch that failed. |
+| `resources/history/` | SQLite ownership, migrations, command persistence, imports and queries. |
+| `resources/review/` | The review of a change set: git's diff read into hunks with stable ids, the viewed hunks and comments in `review.db`, and the worker that answers the editor and the clients. |
+| `git/` | Git status and typed background requests for root Git branch and dirty state. |
+| `resources/worktrees/` | Linked-worktree discovery and Git status/base-distance observation. |
+| `resources/editor/remote_editor/` | Existing Neovim, Vim and Emacs endpoint discovery and process validation. |
+| `resources/search/paths/` | Bounded path indexes, filesystem/Git discovery and highlights; `fuzzy_match/` ranks them. |
+| `resources/completion/suggestions/` | A reusable Pi RPC process, bounded messages, deadlines and idle shutdown. |
+| `resources/monitor/host_metrics/` | Host counter projection and change revisions. |
 | `traffic/` | Capture and its control surface; the network domains live below it. |
 | `traffic/proxy/` | Host policy, authentication, port recovery, bounded resolution, CONNECT, relay, connection actor and child configuration. |
 | `traffic/tls/` | Injected OpenSSL allocation, authority persistence, system roots, ALPN and verified two-sided TLS sessions. |
@@ -306,8 +307,8 @@ configuration and compilation errors fail the command. No fixes are applied.
 | `plugins/` | Tap and action workers, their budget, restarts and permissions. |
 | `diagnostics/` | Limit ledgers, Debug function tracing, counters and operation timings shared by every component. |
 
-A folder that holds several domains (`core/`, `terminal/`, `agents/`, `workspaces/`, `traffic/`,
-`server/`) hides them: outside it only the modules its entry of `public_modules` lists in
+A folder that holds several domains (`resources/`, `state/`, `terminal/`, `agents/`, `workspaces/`,
+`traffic/`, `server/`) hides them: outside it only the modules its entry of `public_modules` lists in
 `docs/build/modules.json` are imported, and `tools/check-cpp-modules.py` checks it (rule 10).
 
 Components receive their allocator by reference. `Allocator`,
@@ -501,7 +502,7 @@ Path indexing publishes partial results while its build worker runs. Four client
 can own independent indexes with 512K entries and 32 MiB of path bytes each.
 Queries retain only the published prefix; refresh, root replacement and disconnect
 cancel a build before its storage is reused. Small completed indexes retain the
-bounded inline query path. `PathSearchIndex` allows compile-time injection for
+bounded inline query path. `resources::search::PathSearchIndex` allows compile-time injection for
 controlled scheduling tests.
 
 Flow subscriptions, transparent TLS and asynchronous Lua stream hooks are

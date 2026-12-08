@@ -401,7 +401,7 @@ bound, and no overall task completion is claimed.
 
 [Failure-containment evidence](measurements/control-queries/semantic-oom-review.md)
 now covers injected title-allocation failure in a direct native feed and
-resumption behind a full response queue through real PaneService and private
+resumption behind a full response queue through real resources::Panes and private
 PTYs. The runtime owner cancels the failed generation before flushing its new
 responses; allocator ownership balances and a healthy pane remains usable.
 The final sticky error check is not a per-operation rollback mechanism.
@@ -464,7 +464,7 @@ for the other.
 
 | Field | Meaning |
 | --- | --- |
-| `query`, `match` | Up to 1024 bytes. `fuzzy`, `substring`, `prefix` use the matcher of `lib/base/history` (fzf V2 and its extended syntax, smart case, Unicode simple folding); `regex` is the runtime's linear-time engine (`src/runtime/history/regex`), at most 4096 instructions, refused with `invalid_request` when malformed. `fts` is the old name of `substring`. |
+| `query`, `match` | Up to 1024 bytes. `fuzzy`, `substring`, `prefix` use the matcher of `lib/base/history` (fzf V2 and its extended syntax, smart case, Unicode simple folding); `regex` is the runtime's linear-time engine (`src/runtime/shell_events/regex`), at most 4096 instructions, refused with `invalid_request` when malformed. `fts` is the old name of `substring`. |
 | `sort` | `automatic` (rank for a non-empty fuzzy query, else time), `rank`, `time`. Rank is the match score times bounded priors: recency, run count, same directory, workspace, pane, a recent failure, what followed the asking pane's previous command, how often it was chosen. |
 | `distinct` | Each command text once, as its newest run that passes the filters. |
 | `scope`, `scope_value`, `preload` | Global, cwd, workspace (by the directory's real path) or pane; with pane and `preload`, also every run started before the pane started (session preload). |

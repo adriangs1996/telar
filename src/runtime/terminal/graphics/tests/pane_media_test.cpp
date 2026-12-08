@@ -1,6 +1,6 @@
 import std;
 import telar.config.core;
-import telar.runtime.terminal.graphics.file_input;
+import telar.runtime.terminal.graphics.pane_media.file_input;
 import telar.runtime.terminal.graphics.pane_media;
 import telar.runtime.terminal.kitty;
 import telar.vocabulary;

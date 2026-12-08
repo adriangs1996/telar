@@ -378,7 +378,7 @@ std::vector<std::string_view> rangeCopyDangling() {
 
 // CASE: std.initializer_list_range
 // PAIR: std.initializer_list_range
-// SOURCE: src/runtime/workspaces/worktrees/tests/worktree_probe_test.cpp :: worktree
+// SOURCE: src/runtime/resources/worktrees/tests/worktree_probe_test.cpp :: worktree
 // STATUS: implemented
 // CONTRACT: Elements copied out of an initializer list keep their own dependencies, not the backing array's.
 // SCENARIO: Literal pointers copied by a range-for are used after the loop; accept.
@@ -397,7 +397,7 @@ void initializerListRange() {
 
 // CASE: std.initializer_list_range_dangling
 // PAIR: std.initializer_list_range
-// SOURCE: src/runtime/workspaces/worktrees/tests/worktree_probe_test.cpp :: worktree
+// SOURCE: src/runtime/resources/worktrees/tests/worktree_probe_test.cpp :: worktree
 // STATUS: implemented
 // CONTRACT: A view copied out of an initializer list keeps its referent's dependency.
 // SCENARIO: The listed view's string dies before the copied view is read.
@@ -734,7 +734,7 @@ int referenceReadBeforeGrowth() {
 
 // CASE: standard.factory_copies
 // PAIR: standard.factory
-// SOURCE: src/runtime/core/model/client_layouts/client_layouts.cpp :: Pane::Pane (a pane's observer is built from the command's directory, which it copies)
+// SOURCE: src/runtime/state/memory/client_layouts/client_layouts.cpp :: Pane::Pane (a pane's observer is built from the command's directory, which it copies)
 // STATUS: implemented
 // CONTRACT: std::make_shared, std::allocate_shared and std::make_unique keep what their first template argument's constructor keeps of the arguments they forward, as Rust's Arc::new(T::new(..)) keeps what T keeps.
 // SCENARIO: An observer built from a directory it copies outlives the directory; accept.
@@ -769,7 +769,7 @@ std::size_t standardFactoryCopies() {
 
 // CASE: standard.factory_keeps
 // PAIR: standard.factory
-// SOURCE: src/runtime/core/model/client_layouts/client_layouts.cpp :: Pane::Pane (a pane's observer is built from the command's directory, which it copies)
+// SOURCE: src/runtime/state/memory/client_layouts/client_layouts.cpp :: Pane::Pane (a pane's observer is built from the command's directory, which it copies)
 // STATUS: implemented
 // CONTRACT: std::make_shared, std::allocate_shared and std::make_unique keep what their first template argument's constructor keeps of the arguments they forward, as Rust's Arc::new(T::new(..)) keeps what T keeps.
 // SCENARIO: An observer built from a directory it views is read after the directory ends; reject where the directory ends.

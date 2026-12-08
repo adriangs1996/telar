@@ -7,8 +7,8 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.platform.process;
 import telar.runtime.terminal.command_capture.tracker;
-import telar.runtime.terminal.shell_completion;
-import telar.runtime.terminal.shell_completion.tests.ssh_host;
+import telar.runtime.resources.completion.shell_words;
+import telar.runtime.resources.completion.shell_words.tests.ssh_host;
 import telar.runtime.terminal.shell_integration;
 import telar.runtime.terminal.shell_integration.token;
 import telar.wire.vocabulary;
@@ -60,8 +60,8 @@ namespace {
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
     std::atomic<bool> cancelled{false};
-    ShellCompleter completer{memory, cancelled, {.control_directory = control.native(), .time = std::chrono::seconds{20}}};
-    ShellCompletionRequest request{.client = 1, .request = 2, .pane = 3, .shell = IntegratedShell::none, .line = {}, .directory = {}, .home = {}, .path = {}, .question = ShellQuestion::paths, .control = {}};
+    resources::completion::ShellCompleter completer{memory, cancelled, {.control_directory = control.native(), .time = std::chrono::seconds{20}}};
+    resources::completion::ShellCompletionRequest request{.client = 1, .request = 2, .pane = 3, .shell = IntegratedShell::none, .line = {}, .directory = {}, .home = {}, .path = {}, .question = resources::completion::ShellQuestion::paths, .control = {}};
 
     request.line.assign(line);
     request.directory.assign(directory.string());

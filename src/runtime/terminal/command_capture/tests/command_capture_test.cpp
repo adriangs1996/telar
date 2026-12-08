@@ -23,7 +23,7 @@ import telar.testing.test_memory;
 import telar.runtime.terminal.command_capture.tracker;
 import telar.wire.content;
 import telar.wire.vocabulary;
-import telar.runtime.history.command;
+import telar.runtime.shell_events.command;
 import telar.runtime.terminal.shell_integration.token;
 import telar.runtime.terminal.text_reader;
 import telar.base.ds;

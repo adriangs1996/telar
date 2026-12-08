@@ -50,7 +50,7 @@ void inlineBorrowedCapture() {
 
 // CASE: runtime.published_borrowed_request
 // PAIR: runtime.request_snapshot
-// SOURCE: src/runtime/paths/query_task/query_task.cppm :: OwnedPathQuery::assign
+// SOURCE: src/runtime/resources/search/paths/path_index/path_index.cppm :: OwnedPathQuery::assign
 // STATUS: implemented
 // CONTRACT: A request retained by a deferred task must not borrow a producer's stack strings.
 // SCENARIO: An owning aggregate containing string_view fields is still a borrowed request.
@@ -72,7 +72,7 @@ void publishedBorrowedRequest() {
 
 // CASE: runtime.published_owned_request
 // PAIR: runtime.request_snapshot
-// SOURCE: src/runtime/paths/query_task/query_task.cppm :: OwnedPathQuery::assign
+// SOURCE: src/runtime/resources/search/paths/path_index/path_index.cppm :: OwnedPathQuery::assign
 // STATUS: implemented
 // CONTRACT: An owned snapshot copies each retained request field before publication.
 // SCENARIO: Deep-copy root/query and move the aggregate into the deferred task.

@@ -15,7 +15,7 @@ import telar.platform.primitives;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.testing.test_byte_stream;
-import telar.runtime.traffic.proxy.intercepted_relay;
+import telar.runtime.traffic.proxy.runtime.intercepted_relay;
 import telar.runtime.traffic.proxy.runtime;
 import telar.wire.vocabulary;
 import telar.runtime.traffic.http.message;

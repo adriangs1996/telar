@@ -1,6 +1,6 @@
 telar_add_domain(runtime terminal/graphics
   SOURCES
-    file_input/file_input.cpp
+    pane_media/file_input/file_input.cpp
     pane_media/pane_media.cpp
     prepared_images/prepared_images.cpp
     synchronizer/synchronizer.cpp

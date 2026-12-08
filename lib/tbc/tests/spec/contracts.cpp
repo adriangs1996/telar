@@ -33,7 +33,7 @@ text_a correctReturnOrigin(text_a first, text_a second) {
 
 // CASE: contract.unknown_call
 // PAIR: contract.call_boundary
-// SOURCE: src/runtime/history/store/database.cpp :: Statement::bind
+// SOURCE: src/runtime/resources/history/database/database.cpp :: Statement::bind
 // STATUS: implemented
 // CONTRACT: Borrow-sensitive external calls need an analyzable implementation or a future boundary model.
 // SCENARIO: This native declaration has neither; do not assume it cannot retain input.
@@ -45,7 +45,7 @@ void unknownCall(spec::bytes input) {
 
 // CASE: contract.explicit_noescape
 // PAIR: contract.call_boundary
-// SOURCE: src/runtime/history/store/database.cpp :: Statement::bind
+// SOURCE: src/runtime/resources/history/database/database.cpp :: Statement::bind
 // STATUS: implemented
 // CONTRACT: The visible observer body does not retain its borrowed argument.
 // SCENARIO: Its view parameter is valid during this call and no state escapes it.
@@ -140,7 +140,7 @@ contracts::static_text contracts::formatName(std::string_view requested) {
 
 // CASE: contract.opaque_constructor_escape
 // PAIR: contract.opaque_constructor
-// SOURCE: src/runtime/history/store/store.cppm :: Statement
+// SOURCE: src/runtime/sqlite/sqlite.cppm :: Statement
 // STATUS: implemented
 // CONTRACT: A constructor without a visible body retains every argument whose parameter shares a region with a field of its class.
 // SCENARIO: A prepared statement retains its local database and is returned; reject.
@@ -173,7 +173,7 @@ contracts::statement opaqueConstructorEscape() {
 
 // CASE: contract.opaque_constructor_retained
 // PAIR: contract.opaque_constructor
-// SOURCE: src/runtime/history/store/store.cppm :: Statement
+// SOURCE: src/runtime/sqlite/sqlite.cppm :: Statement
 // STATUS: implemented
 // CONTRACT: A constructor without a visible body retains every argument whose parameter shares a region with a field of its class.
 // SCENARIO: The statement borrows the caller's database and its temporary query text is not retained; accept.

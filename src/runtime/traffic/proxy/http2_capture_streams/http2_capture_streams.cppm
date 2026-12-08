@@ -15,16 +15,16 @@ import telar.base.memory.containers;
 import telar.base.memory.sensitive;
 
 import telar.runtime.traffic.redirect.ingress;
-import telar.runtime.traffic.tls.interception;
+import telar.runtime.traffic.proxy.interception;
 import telar.runtime.traffic.proxy.authenticate;
 
 import telar.config.runtime;
 
-import telar.runtime.traffic.http2.direction_observer;
+import telar.runtime.traffic.proxy.direction_observer;
 
 import telar.runtime.traffic.exchange_capture.pipeline;
 import telar.runtime.traffic.exchange_capture.producer;
-import telar.runtime.traffic.http2.frame_reader;
+import telar.runtime.traffic.proxy.http2.frame_reader;
 import telar.platform.primitives;
 import telar.runtime.traffic.http1.head;
 import telar.base.text;

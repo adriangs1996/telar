@@ -741,9 +741,25 @@ export {
         Codec::encode(message, bytes_.viewMut());
       }
 
+      // What a worker hands back to the loop that passed it a request, for the loop alone: `length`
+      // bytes to fill after a tag no server message has.
+      [[nodiscard]] inline std::span<Byte> handBack(std::size_t length) {
+        if (length + 1 > max_payload_size) {
+          throw std::bad_alloc{};
+        }
+
+        bytes_.resize(length + 1);
+        bytes_.atMut(0) = handed_back;
+        return bytes_.viewMut().subspan(1);
+      }
+
       [[nodiscard]] inline std::span<const Byte> payload() const noexcept {
         return bytes_;
       }
+
+      static constexpr Byte handed_back = 0;
+      // serverTagName names every tag of lib/wire, one case each: a tag 0 would read as a hand-back.
+      static_assert(serverTagName(static_cast<ServerTag>(handed_back)).empty(), "a server message took the tag a worker hands back with");
 
     private:
       static constexpr std::size_t failure_capacity = 256;

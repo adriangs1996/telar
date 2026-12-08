@@ -32,7 +32,7 @@ With `pi` on the runtime's `PATH`, **Review with Agent** (`<leader>rr`) offers
 `New reviewer · Pi (read-only)`, in a pull request's review too. Telar starts
 it with no shell, no extension, MCP server, skill or project file of its own,
 and two tools from
-[`src/runtime/review/service/pi_reviewer.ts`](../../src/runtime/review/service/pi_reviewer.ts):
+[`src/runtime/resources/review/sessions/pi_reviewer.ts`](../../src/runtime/resources/review/sessions/pi_reviewer.ts):
 `telar_review` reads the review and `telar_review_comment` files a draft. The
 runtime writes that extension, owner-only, under telar's data directory each
 time it starts a reviewer, and loads the lifecycle extension above beside it

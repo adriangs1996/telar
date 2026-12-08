@@ -31,7 +31,7 @@ import telar.runtime.workers.request_worker;
 import telar.runtime.terminal.text_reader;
 import telar.wire.vocabulary;
 import telar.base.text;
-import telar.runtime.terminal.graphics.file_input;
+import telar.runtime.terminal.graphics.pane_media.file_input;
 import telar.runtime.terminal.graphics.pane_media;
 import telar.runtime.terminal.graphics.prepared_images;
 import telar.runtime.terminal.graphics_storage;

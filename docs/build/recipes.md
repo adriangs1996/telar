@@ -6,12 +6,14 @@ marked **compiler**, **checker** or **test** fails by itself if you skip it; a s
 
 ## Add a request and its reply to the protocol
 
-The history's `QueryHistoryWorkspaces` and `HistoryWorkspaces` are the worked example: follow
-them through the tree with `git grep -n HistoryWorkspaces`.
+On the runtime's side a request touches `lib/wire`, the folder of one resource and, for a reply
+that is new, its lane. The history's
+`QueryHistoryWorkspaces` and `HistoryWorkspaces` are the worked example: follow them through the
+tree with `git grep -n HistoryWorkspaces`; their entry is `resources/history/query_workspaces`.
 
 1. **The tags.** Add the request to `ClientTag` and the reply to `ServerTag` in
-   `lib/wire/include/telar_wire/serializers/telar_messages.hpp`, each with a value no other
-   tag has, and their names to `clientTagName` and `serverTagName` in the same file.
+   `lib/wire/vocabulary/vocabulary-messages.cppm`, each with a value no other tag has, and their
+   names to `clientTagName` and `serverTagName` in the same file.
    *compiler*: a tag without a name, or two tags with one value, do not compile.
 2. **The messages.** Declare both structs and their `MessageSchema` in the module of their
    family, `lib/wire/<family>/<family>.cppm`. A codec or limit the schema names must be
@@ -25,30 +27,65 @@ them through the tree with `git grep -n HistoryWorkspaces`.
    `lib/client/tests/wire_schema_test.cpp`. *test*: `exec-runtime-offline-tests` fails for a
    schema without a published contract and `lib.client.wire_schema` for one without a row.
    Never edit the file or the row of a published schema.
-5. **The runtime's table.** Add `ClientRequest<Request, Role, Lane>` to `ClientRequests` in
-   `src/runtime/core/model/slot_store/slot_store.cppm`. `Role` is the role a client takes when
-   this is its first request, not who may send it. *compiler*: a tag the wire names
-   without an entry here does not compile.
-6. **The handler.** Declare and define `Runtime::handle(std::uint64_t, const Request&)` in
-   `src/runtime/core/runtime/runtime.cppm` and `.cpp`. *compiler*. A request another thread
-   answers only submits itself there (`submitBackground`); the work goes in the service that
-   owns the data, which for the history is `HistoryStore` and the branch for the request in
-   `BackgroundService::execute` (`src/runtime/core/media_service/media_service.cpp`).
-   *compiler*: a history request without a branch there does not compile.
-7. **The reply's lane.** Add the reply's tag to `deliveryLane` in
-   `src/runtime/transport/connection/connection.cppm`. *compiler*: a message without a lane
-   does not compile.
-8. **The literals.** `git grep -n '<previous schema>'` finds the tools and guides that spell
+5. **The entry.** In the resource that owns the state the request reads or changes, add the
+   folder `resources/<resource>/<entry>/` with its declaration, `<entry>.cppm`, whose triggers
+   name the request (`OnRequest<Request>`, or `OnRequest<dispatch::Control<Request>>` for one
+   that makes its client a control client), and `telar_add_entry(<resource> <entry>)` to the
+   resource's `CMakeLists.txt`. The rest is "Add an entry to a resource" below. *compiler*: a
+   tag the wire names with no entry, or with two, does not compile (`covers_every_request`).
+   An entry off the loop runs on the worker of its resource (`BackgroundPool::submit`).
+6. **The reply's lane.** Add the reply's tag to `deliveryLane` in
+   `src/runtime/transport/connection/connection.cppm`: `management` for a reply, in order with
+   the others, or the lane of what it must overtake. *compiler*: a message without a lane does
+   not compile. A request whose reply already exists skips this step.
+7. **The literals.** `git grep -n '<previous schema>'` finds the tools and guides that spell
    the schema: `src/cli/tools/check_*.py`, `src/cli/exec-runtime.md`,
    `src/runtime/control-queries.md`. *test* for the tools, *silent* for the guides.
-9. **A test through the owner's interface**: the store for what it answers, and a real runtime
-   over its socket (`RuntimeHost` and `ProtocolPeer` in `src/runtime/core/tests/`) for what a
-   client sees.
+8. **A test through the owner's interface**: the entry or the resource's state for what it
+   answers, in `resources/<resource>/tests/`, and a real runtime over its socket (`RuntimeHost`
+   and `ProtocolPeer` in `src/runtime/server/tests/`) for what a client sees.
 
 A client then sends it: the CLI with `ControlSession::exchange<Reply>(Request{})`, the window
 with `session.link.ask(request)` or `sendRegistered` from a use case of `application`. A reply
 the window takes joins `messages` in `Session::consume` (`application-session.cpp`) and one it
 has no use for joins `ignored` beside it. *compiler*: a message in neither does not compile.
+
+## Add an entry to a resource
+
+`docs/build/runtime-architecture.md` says what each part of a declaration means;
+`resources/panes/send_input` (a request that announces) and `resources/panes/read_pty_output` (a
+descriptor) are worked examples.
+
+1. **The folder.** `resources/<resource>/<entry>/<entry>.cppm` is the module
+   `telar.runtime.resources.<resource>.<entry>`; it exports in
+   `telar::runtime::resources::<resource>` a struct named for the entry in PascalCase. The name is
+   a verb and its object, read with the resource as a phrase (`panes/send_input`). *checker*
+   (rules 1 and 12).
+2. **The declaration.** `Triggers`, `thread` and `Access`, and `Announces` when it announces.
+   Its `run` takes the grants in the order of `Access`, then what the trigger gives: the
+   message, the source and its event, or nothing. Its body goes in `<entry>.cpp`, or in the
+   interface for a template or a hot path (`lib/tbc/README.md`, "Interface bodies").
+   *compiler*: an entry on the loop that borrows a disk state, one off it that borrows memory,
+   or one that writes a state another resource owns, does not compile.
+3. **The table.** `telar_add_entry(<resource> <entry>)` in the resource's `CMakeLists.txt`.
+   *compiler* for a request; *silent* for the other triggers: an entry left out never runs.
+4. **What it borrows.** A state or a resource no entry borrowed before is lent by the
+   composition, a `lend` overload of its `Lender` in `src/runtime/server/composition/`.
+   *compiler*: a grant nobody lends does not compile.
+5. **What the trigger needs.**
+   - `OnReadable<Source>`: the code that watches the descriptor takes its token from the
+     poller, `Poller::template token<Source>(identity)`.
+   - `OnInterval<ms, Phase>`: nothing; `run` may return how soon it runs again.
+   - `OnEvent<Event>`: the entry that announces the fact names it in `Announces` and calls its
+     announcer; an event that is new is a past-tense struct beside the state it describes.
+   - `OnPassed<Request>`: the entry of the loop that takes the request borrows
+     `Passes<Request>` and calls it.
+   - Off the loop, a disk state's operations return `dispatch::DiskResult<T>` and the entry is a
+     template on its concept (rule 6).
+6. **Where helpers go.** A module only this entry imports lives in its folder; one several
+   entries of the resource import, in the resource's folder; one several resources import, above
+   `resources/`. *checker* (rule 11), which names the folder.
+7. **A test** in `resources/<resource>/tests/`, through the entry or the resource's state.
 
 ## Add a use case to the window
 

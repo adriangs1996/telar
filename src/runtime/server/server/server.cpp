@@ -1,6 +1,8 @@
 module telar.runtime.server.server;
 
 import telar.tbc;
+import telar.runtime.dispatch.entry_table;
+import telar.runtime.dispatch;
 import telar.sys.posix;
 import telar.sys.socket;
 import telar.sys.process;
@@ -13,14 +15,12 @@ import telar.platform.primitives;
 import telar.platform.process;
 import telar.runtime.server.config.loader;
 import telar.runtime.terminal.kitty;
-import telar.runtime.history.event;
-import telar.runtime.workers.background_executor;
+import telar.runtime.shell_events.event;
 import telar.runtime.plugins.service;
 import telar.runtime.plugins.tap_configuration;
 import telar.runtime.traffic.proxy.runtime;
-import telar.runtime.core.delivery.client_delivery;
-import telar.runtime.core.media_service;
-import telar.runtime.core.runtime;
+import telar.runtime.server.workers;
+import telar.runtime.server.composition;
 import telar.runtime.traffic.capture;
 import telar.runtime.traffic.control_backend;
 import telar.runtime.traffic.proxy_control;
@@ -29,7 +29,7 @@ import telar.plugins;
 import telar.runtime.host.event_loop;
 import telar.runtime.terminal.shell_integration;
 import telar.runtime.traffic.tap.protocol;
-import telar.runtime.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.generator;
 import telar.runtime.host.name_resolutions;
 import telar.base.ds;
 #ifdef __APPLE__
@@ -39,6 +39,8 @@ import telar.runtime.traffic.redirect.direction;
 import telar.runtime.traffic.redirect.ingress;
 import telar.runtime.traffic.redirect.record;
 import telar.runtime.traffic.redirect.pf_rules;
+import telar.runtime.resources.search.paths;
+import telar.runtime.resources.completion.suggestions;
 #endif
 
 namespace telar::runtime::cli {
@@ -432,11 +434,13 @@ namespace telar::runtime::cli {
     // Queued halves borrow the proxy's capture quota, so workers must release them before the proxy is destroyed.
     const plugins::ShutdownGuard stop_plugins{plugin_service};
     BackgroundService background_service{memory, paths.history.data(), configuration.history_filters};
-    PathService path_service{memory};
-    EditorService editor_service{memory};
+    resources::search::Paths path_service{memory};
+    const auto config_home = RuntimePaths<ConcurrentMemory>::configHome(memory, process_environment);
+    const auto editor_configuration = editorConfiguration(memory, config_home.view());
+    EditorService editor_service{memory, paths.data_home, editor_configuration.view()};
     const auto engine_arguments = configuration.engine.views();
     const auto selected_arguments = options.engine_argument_count == 0 ? engine_arguments.span() : std::span{options.engine_arguments}.first(options.engine_argument_count);
-    SuggestionService suggestion_service{memory, SuggestionOptions{.arguments = selected_arguments, .timeout = configuration.engine.timeout, .idle_timeout = configuration.engine.idle_timeout}};
+    resources::completion::Suggestions suggestion_service{memory, resources::completion::suggestions::SuggestionOptions{.arguments = selected_arguments, .timeout = configuration.engine.timeout, .idle_timeout = configuration.engine.idle_timeout}};
     const auto description_arguments = configuration.descriptions.views();
     BackgroundPool background{memory, background_service, path_service, editor_service, suggestion_service};
     NativeEventLoop<ConcurrentMemory> poller{memory};
@@ -445,9 +449,7 @@ namespace telar::runtime::cli {
     poller.watchSignal(SIGINT);
     poller.watchSignal(SIGCHLD);
     // Without a configuration file, completion specs still come from the configuration directory.
-    const auto config_home = RuntimePaths<ConcurrentMemory>::configHome(memory, process_environment);
     const auto configuration_directory = configuration.configuration_directory.view();
-    const auto editor_configuration = editorConfiguration(memory, config_home.view());
 
     const auto review = reviewDatabase(memory, paths.history);
 
@@ -471,13 +473,13 @@ namespace telar::runtime::cli {
         .shell_completion = configuration.shell_completion,
         .shell_completion_configuration = configuration.shell_completion_rc,
         .configuration_directory = configuration_directory.empty() ? std::string_view{config_home} : configuration_directory,
-        .editor_configuration = editor_configuration.view(),
         .review = review.view(),
         .review_configuration = configuration.configuration_file.view(),
         .review_profile = options.profile,
     };
 
-    Runtime runtime{memory, poller, background, runtime_options, proxy.clientConfiguration()};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> polled{poller};
+    Composition runtime{memory, polled, background, runtime_options, proxy.clientConfiguration()};
 
     runtime.run(proxy, plugin_service);
   }

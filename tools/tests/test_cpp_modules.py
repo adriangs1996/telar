@@ -614,5 +614,116 @@ class PublicModules(unittest.TestCase):
             exposed({'src/runtime/proxy': [], 'lib/base': []}, {})
 
 
+
+class EntryTable(unittest.TestCase):
+    LISTS = {'src/runtime/dispatch/entry_table/CMakeLists.txt': 'telar_add_entry_table(dispatch/entry_table)\n',
+             'src/runtime/resources/history/CMakeLists.txt': 'telar_add_domain(runtime resources/history)\ntelar_add_entry(history query)\n'}
+
+    def test_the_table_imports_dispatch_and_every_declaration(self):
+        files = {*self.LISTS, 'src/runtime/resources/history/query/query.cppm'}
+
+        self.assertEqual(checker.generated_modules(files, self.LISTS.get),
+                         {'telar.runtime.dispatch.entry_table': {'telar.runtime.dispatch', 'telar.runtime.resources.history.query'}})
+
+    def test_an_entry_needs_its_declaration(self):
+        with self.assertRaisesRegex(RuntimeError, 'has no declaration src/runtime/resources/history/query/query.cppm'):
+            checker.generated_modules(set(self.LISTS), self.LISTS.get)
+
+
+class ResourceNames(unittest.TestCase):
+    def check(self, files):
+        return checker.check_resource_names(set(files), ['src/runtime/resources'], files.get)
+
+    def test_a_module_is_its_folder_namespace_and_main_type(self):
+        files = {'src/runtime/resources/panes/processes/processes.cppm':
+                 'export module telar.runtime.resources.panes.processes;\nexport namespace telar::runtime::resources::panes {\n  class Processes {};\n}\n'}
+
+        self.assertEqual(self.check(files), 1)
+
+    def test_rejects_a_module_without_its_main_type_or_outside_its_namespace(self):
+        files = {'src/runtime/resources/panes/processes/processes.cppm':
+                 'export module telar.runtime.resources.panes.processes;\nexport namespace telar::runtime {\n  class Panes {};\n}\n'}
+
+        with self.assertRaisesRegex(RuntimeError, 'exports into telar::runtime; telar.runtime.resources.panes.processes exports into telar::runtime::resources::panes'):
+            self.check(files)
+        with self.assertRaisesRegex(RuntimeError, 'declares no telar::runtime::resources::panes::Processes'):
+            self.check(files)
+
+    def test_rejects_a_role_in_a_folder_or_a_type(self):
+        with self.assertRaisesRegex(RuntimeError, 'the folder media_service names a role'):
+            self.check({'src/runtime/resources/panes/media_service/media_service.cpp': 'module telar.runtime.resources.panes.media_service;\n'})
+        with self.assertRaisesRegex(RuntimeError, 'PaneService names a role'):
+            self.check({'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nclass PaneService {};\n'})
+
+
+class CommonAncestor(unittest.TestCase):
+    INTERFACES = {'src/runtime/host/probe/probe.cppm': 'telar.runtime.host.probe',
+                  'src/runtime/resources/panes/panes.cppm': 'telar.runtime.resources.panes',
+                  'src/runtime/resources/panes/open/open.cppm': 'telar.runtime.resources.panes.open',
+                  'src/runtime/resources/agents/list/list.cppm': 'telar.runtime.resources.agents.list'}
+    RULE = {'mode': 'error', 'folders': ['src/runtime']}
+
+    def check(self, sources, generated={}):
+        return checker.check_common_ancestor(self.INTERFACES, sources, self.RULE, generated)
+
+    def test_a_module_lives_in_the_deepest_folder_of_its_importers(self):
+        sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\n',
+                   'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.resources.panes;\n',
+                   'src/runtime/server/server/server.cpp': 'import telar.runtime.resources.panes.open;\n'}
+
+        with self.assertRaisesRegex(RuntimeError, 'telar.runtime.host.probe lives in src/runtime/host/probe, above src/runtime/resources/panes/open, '
+                                                  'which holds all its importers: tools/move-cpp-domain.py runtime host/probe=resources/panes/open/probe'):
+            self.check(sources, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.agents.list'}})
+
+    def test_what_several_resources_import_lives_above_resources(self):
+        sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n',
+                   'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n',
+                  }
+
+        self.assertEqual(self.check(sources, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.agents.list', 'telar.runtime.resources.panes.open'}}),
+                         '0 modules against the common ancestor')
+
+    def test_the_composition_does_not_place_what_it_imports(self):
+        sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.resources.panes;\n',
+                   'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\n',
+                   'src/runtime/server/server/server.cpp': 'import telar.runtime.host.probe;\nimport telar.runtime.resources.panes.open;\nimport telar.runtime.resources.agents.list;\n'}
+        rule = dict(self.RULE, composition=['src/runtime/server'])
+
+        self.assertEqual(checker.check_common_ancestor(self.INTERFACES, sources, rule, {}), '0 modules against the common ancestor')
+        with self.assertRaisesRegex(RuntimeError, 'telar.runtime.host.probe lives in src/runtime/host/probe, above src/runtime/server/server'):
+            self.check(sources)
+
+    def test_a_generated_module_lives_where_its_generator_puts_it(self):
+        interfaces = dict(self.INTERFACES, **{'src/runtime/dispatch/entry_table/entry_table.cppm': 'telar.runtime.dispatch.entry_table'})
+        sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n',
+                   'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.host.probe;\n',
+                   'src/runtime/server/server/server.cpp': 'import telar.runtime.dispatch.entry_table;\n'}
+
+        self.assertEqual(checker.check_common_ancestor(interfaces, sources, self.RULE, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.panes.open', 'telar.runtime.resources.agents.list'}}),
+                         '0 modules against the common ancestor')
+
+    def test_an_entry_stays_in_its_entry_whoever_imports_it(self):
+        sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n',
+                   'src/runtime/resources/panes/other/other.cpp': 'module telar.runtime.resources.panes.other;\nimport telar.runtime.resources.panes.open;\n',
+                   'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.host.probe;\n'}
+        interfaces = dict(self.INTERFACES, **{'src/runtime/resources/panes/other/other.cppm': 'telar.runtime.resources.panes.other'})
+
+        self.assertEqual(checker.check_common_ancestor(interfaces, sources, self.RULE, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.panes.open', 'telar.runtime.resources.panes.other', 'telar.runtime.resources.agents.list'}}),
+                         '0 modules against the common ancestor')
+
+    def test_a_resource_imports_another_only_through_its_interface(self):
+        sources = {'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\n',
+                   'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n'}
+
+        with self.assertRaisesRegex(RuntimeError, 'resources/agents/list imports telar.runtime.resources.panes.open, which is not the public interface of resources/panes'):
+            self.check(sources)
+
+    def test_a_module_nobody_imports_is_dead_unless_the_table_lists_it(self):
+        with self.assertRaisesRegex(RuntimeError, 'telar.runtime.host.probe has no importer'):
+            self.check({})
+        self.RULE = {'mode': 'warn', 'folders': ['src/runtime']}
+        self.assertEqual(self.check({}), '4 modules against the common ancestor')
+
+
 if __name__ == '__main__':
     unittest.main()

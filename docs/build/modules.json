@@ -108,7 +108,8 @@
     "src/gui/foundation",
     "src/gui/features",
     "src/gui/platform",
-    "src/gui/application"
+    "src/gui/application",
+    "src/runtime/dispatch"
   ],
   "import_rules": {
     "src/gui/foundation": [
@@ -136,40 +137,55 @@
   "process_layers": {
     "runtime": [
       "diagnostics",
+      "fuzzy_match",
       "transport",
+      "dispatch",
       "server/config",
-      "suggestions",
       "host",
+      "traffic/proxy/authenticate",
+      "traffic/proxy/client_configuration",
+      "sqlite",
       "workers",
+      "resources/completion/suggestions",
       "terminal/shell_integration",
-      "terminal/shell_completion",
-      "workspaces",
-      "workspaces/worktrees",
-      "paths",
-      "files",
+      "resources/completion/words",
+      "resources/completion/shell_words",
+      "git",
       "nvim",
-      "metrics",
       "terminal",
-      "history",
-      "review",
+      "shell_events",
       "terminal/command_capture",
       "terminal/graphics",
-      "agents",
+      "agent_observation",
       "traffic/tap",
-      "agents/observation",
-      "core/model",
+      "agent_observation/pane_observer",
+      "state/memory",
+      "resources/monitor",
+      "resources/limits",
+      "resources/shutdown",
+      "resources/clipboard",
+      "resources/clients",
+      "resources/history",
+      "resources/panes",
+      "resources/files",
+      "resources/worktrees",
+      "resources/completion",
+      "resources/search",
+      "resources/editor",
+      "resources/agents",
+      "resources/workspaces",
+      "resources/review",
+      "dispatch/entry_table",
       "traffic/http1",
       "traffic/http",
       "traffic/exchange_capture",
-      "traffic/http2",
-      "traffic/tls",
+      "traffic/proxy/http2",
+      "traffic/proxy/runtime/tls",
       "traffic/redirect",
       "traffic",
       "traffic/proxy",
       "plugins",
-      "workspaces/editors",
-      "core/persistence",
-      "core",
+      "state/disk",
       "server",
       "tests",
       "tools"
@@ -900,88 +916,92 @@
     "src/gui/ui/kit/timing/timing-deadline_timer.cppm": "telar.gui.ui.kit.timing:deadline_timer",
     "src/gui/ui/kit/timing/timing-window_frame_pacer.cppm": "telar.gui.ui.kit.timing:window_frame_pacer",
     "src/gui/ui/kit/timing/timing.cppm": "telar.gui.ui.kit.timing",
-    "src/runtime/agents/description_generator/description_generator.cppm": "telar.runtime.agents.description_generator",
-    "src/runtime/agents/observation/processor/processor.cppm": "telar.runtime.agents.observation.processor",
-    "src/runtime/agents/screen_inference/screen_inference.cppm": "telar.runtime.agents.screen_inference",
-    "src/runtime/agents/snapshot/snapshot.cppm": "telar.runtime.agents.snapshot",
-    "src/runtime/core/attachment_staging/attachment_staging.cppm": "telar.runtime.core.attachment_staging",
-    "src/runtime/core/client_control/client_control.cppm": "telar.runtime.core.client_control",
-    "src/runtime/core/delivery/client_delivery/client_delivery.cppm": "telar.runtime.core.delivery.client_delivery",
-    "src/runtime/core/execution_service/execution_service-execution.cppm": "telar.runtime.core.execution_service:execution",
-    "src/runtime/core/execution_service/execution_service.cppm": "telar.runtime.core.execution_service",
-    "src/runtime/core/media_service/media_service.cppm": "telar.runtime.core.media_service",
-    "src/runtime/core/model/client_layouts/client_layouts-launch_record.cppm": "telar.runtime.core.model.client_layouts:launch_record",
-    "src/runtime/core/model/client_layouts/client_layouts.cppm": "telar.runtime.core.model.client_layouts",
-    "src/runtime/core/model/slot_store/slot_store.cppm": "telar.runtime.core.model.slot_store",
-    "src/runtime/core/persistence/session_store/session_store.cppm": "telar.runtime.core.persistence.session_store",
-    "src/runtime/core/runtime/runtime.cppm": "telar.runtime.core.runtime",
-    "src/runtime/core/runtime_telemetry/runtime_telemetry.cppm": "telar.runtime.core.runtime_telemetry",
-    "src/runtime/core/tests/client_peer/client_peer.cppm": "telar.runtime.core.tests.client_peer",
-    "src/runtime/core/tests/clipboard_task/clipboard_task.cppm": "telar.runtime.core.tests.clipboard_task",
-    "src/runtime/core/tests/protocol_peer/protocol_peer.cppm": "telar.runtime.core.tests.protocol_peer",
-    "src/runtime/core/tests/runtime_host/runtime_host.cppm": "telar.runtime.core.tests.runtime_host",
-    "src/runtime/core/tests/wire_session/wire_session.cppm": "telar.runtime.core.tests.wire_session",
+    "src/runtime/agent_observation/description_generator/description_generator.cppm": "telar.runtime.agent_observation.description_generator",
+    "src/runtime/agent_observation/pane_observer/processor/processor.cppm": "telar.runtime.agent_observation.pane_observer.processor",
+    "src/runtime/agent_observation/screen_inference/screen_inference.cppm": "telar.runtime.agent_observation.screen_inference",
+    "src/runtime/agent_observation/snapshot/snapshot.cppm": "telar.runtime.agent_observation.snapshot",
     "src/runtime/diagnostics/line/line.cppm": "telar.runtime.diagnostics.line",
     "src/runtime/diagnostics/operation/operation.cppm": "telar.runtime.diagnostics.operation",
     "src/runtime/diagnostics/runtime_counters/runtime_counters.cppm": "telar.runtime.diagnostics.runtime_counters",
-    "src/runtime/files/content/content.cppm": "telar.runtime.files.content",
-    "src/runtime/files/directory/directory.cppm": "telar.runtime.files.directory",
-    "src/runtime/files/entry/entry.cppm": "telar.runtime.files.entry",
-    "src/runtime/files/moves/moves.cppm": "telar.runtime.files.moves",
-    "src/runtime/files/operations/operations.cppm": "telar.runtime.files.operations",
-    "src/runtime/files/repository/repository.cppm": "telar.runtime.files.repository",
-    "src/runtime/files/service/service.cppm": "telar.runtime.files.service",
-    "src/runtime/files/touches/touches.cppm": "telar.runtime.files.touches",
-    "src/runtime/history/command/command.cppm": "telar.runtime.history.command",
-    "src/runtime/history/directory_keys/directory_keys.cppm": "telar.runtime.history.directory_keys",
-    "src/runtime/history/event/event.cppm": "telar.runtime.history.event",
-    "src/runtime/history/index/index.cppm": "telar.runtime.history.index",
-    "src/runtime/history/match_pool/match_pool.cppm": "telar.runtime.history.match_pool",
-    "src/runtime/history/matching/matching.cppm": "telar.runtime.history.matching",
-    "src/runtime/history/privacy/privacy.cppm": "telar.runtime.history.privacy",
-    "src/runtime/history/store/store.cppm": "telar.runtime.history.store",
+    "src/runtime/dispatch/dispatch.cppm": "telar.runtime.dispatch",
+    "src/runtime/fuzzy_match/fuzzy_match.cppm": "telar.runtime.fuzzy_match",
+    "src/runtime/shell_events/command/command.cppm": "telar.runtime.shell_events.command",
+    "src/runtime/shell_events/event/event.cppm": "telar.runtime.shell_events.event",
     "src/runtime/host/descriptor_path/descriptor_path.cppm": "telar.runtime.host.descriptor_path",
     "src/runtime/host/event_loop/event_loop.cppm": "telar.runtime.host.event_loop",
     "src/runtime/host/frameworks/frameworks.cppm": "telar.runtime.host.frameworks",
     "src/runtime/host/host_metrics/host_metrics.cppm": "telar.runtime.host.host_metrics",
-    "src/runtime/host/launch_program/launch_program.cppm": "telar.runtime.host.launch_program",
     "src/runtime/host/local_listener/local_listener.cppm": "telar.runtime.host.local_listener",
     "src/runtime/host/name_resolutions/name_resolutions.cppm": "telar.runtime.host.name_resolutions",
-    "src/runtime/host/private_tunnel/private_tunnel.cppm": "telar.runtime.host.private_tunnel",
     "src/runtime/host/proc_file/proc_file.cppm": "telar.runtime.host.proc_file",
     "src/runtime/host/process_probe/process_probe.cppm": "telar.runtime.host.process_probe",
     "src/runtime/host/process_table/process_table.cppm": "telar.runtime.host.process_table",
     "src/runtime/host/session_host/session_host.cppm": "telar.runtime.host.session_host",
     "src/runtime/host/signals/signals.cppm": "telar.runtime.host.signals",
     "src/runtime/host/stream_read_buffer/stream_read_buffer.cppm": "telar.runtime.host.stream_read_buffer",
-    "src/runtime/host/system_certificates/system_certificates.cppm": "telar.runtime.host.system_certificates",
-    "src/runtime/host/tunnel_sockets/tunnel_sockets.cppm": "telar.runtime.host.tunnel_sockets",
-    "src/runtime/metrics/host_sampler/host_sampler.cppm": "telar.runtime.metrics.host_sampler",
-    "src/runtime/metrics/monitor/monitor.cppm": "telar.runtime.metrics.monitor",
+    "src/runtime/resources/monitor/host_metrics/host_sampler/host_sampler.cppm": "telar.runtime.resources.monitor.host_metrics.host_sampler",
     "src/runtime/nvim/editor/editor.cppm": "telar.runtime.nvim.editor",
+    "src/runtime/nvim/editor/redraw/redraw.cppm": "telar.runtime.nvim.editor.redraw",
+    "src/runtime/nvim/editor/rpc/rpc.cppm": "telar.runtime.nvim.editor.rpc",
     "src/runtime/nvim/frames/frames.cppm": "telar.runtime.nvim.frames",
-    "src/runtime/nvim/provision/provision.cppm": "telar.runtime.nvim.provision",
-    "src/runtime/nvim/redraw/redraw.cppm": "telar.runtime.nvim.redraw",
-    "src/runtime/nvim/rpc/rpc.cppm": "telar.runtime.nvim.rpc",
     "src/runtime/nvim/screen/screen.cppm": "telar.runtime.nvim.screen",
-    "src/runtime/paths/query_task/query_task.cppm": "telar.runtime.paths.query_task",
-    "src/runtime/paths/text_search/text_search.cppm": "telar.runtime.paths.text_search",
     "src/runtime/plugins/run_worker/run_worker.cppm": "telar.runtime.plugins.run_worker",
     "src/runtime/plugins/service/service.cppm": "telar.runtime.plugins.service",
     "src/runtime/plugins/tap_configuration/tap_configuration.cppm": "telar.runtime.plugins.tap_configuration",
     "src/runtime/plugins/worker/worker.cppm": "telar.runtime.plugins.worker",
-    "src/runtime/review/diff/diff.cppm": "telar.runtime.review.diff",
-    "src/runtime/review/flags/flags.cppm": "telar.runtime.review.flags",
-    "src/runtime/review/service/service.cppm": "telar.runtime.review.service",
-    "src/runtime/review/store/store.cppm": "telar.runtime.review.store",
-    "src/runtime/review/tests/fixture/fixture.cppm": "telar.runtime.review.tests.fixture",
-    "src/runtime/review/worker/worker.cppm": "telar.runtime.review.worker",
+    "src/runtime/resources/agents/agents.cppm": "telar.runtime.resources.agents",
+    "src/runtime/resources/clients/clients.cppm": "telar.runtime.resources.clients",
+    "src/runtime/resources/clipboard/clipboard.cppm": "telar.runtime.resources.clipboard",
+    "src/runtime/resources/completion/completion.cppm": "telar.runtime.resources.completion",
+    "src/runtime/resources/completion/shell_words/remote/remote.cppm": "telar.runtime.resources.completion.shell_words.remote",
+    "src/runtime/resources/completion/shell_words/tests/ssh_host/ssh_host.cppm": "telar.runtime.resources.completion.shell_words.tests.ssh_host",
+    "src/runtime/resources/completion/suggestions/generator/generator.cppm": "telar.runtime.resources.completion.suggestions.generator",
+    "src/runtime/resources/editor/editor-opening.cppm": "telar.runtime.resources.editor:opening",
+    "src/runtime/resources/editor/editor-prepared.cppm": "telar.runtime.resources.editor:prepared",
+    "src/runtime/resources/editor/editor-provision.cppm": "telar.runtime.resources.editor:provision",
+    "src/runtime/resources/editor/editor.cppm": "telar.runtime.resources.editor",
+    "src/runtime/resources/files/files.cppm": "telar.runtime.resources.files",
+    "src/runtime/resources/history/database/directory_keys/directory_keys.cppm": "telar.runtime.resources.history.database.directory_keys",
+    "src/runtime/resources/history/database/index/index.cppm": "telar.runtime.resources.history.database.index",
+    "src/runtime/resources/history/database/index/match_pool/match_pool.cppm": "telar.runtime.resources.history.database.index.match_pool",
+    "src/runtime/resources/history/database/matcher/matcher.cppm": "telar.runtime.resources.history.database.matcher",
+    "src/runtime/resources/history/database/redaction/redaction.cppm": "telar.runtime.resources.history.database.redaction",
+    "src/runtime/resources/history/history.cppm": "telar.runtime.resources.history",
+    "src/runtime/resources/limits/limits.cppm": "telar.runtime.resources.limits",
+    "src/runtime/resources/monitor/monitor.cppm": "telar.runtime.resources.monitor",
+    "src/runtime/resources/panes/panes.cppm": "telar.runtime.resources.panes",
+    "src/runtime/resources/review/sessions/change_set/change_set.cppm": "telar.runtime.resources.review.sessions.change_set",
+    "src/runtime/resources/review/sessions/database/database.cppm": "telar.runtime.resources.review.sessions.database",
+    "src/runtime/resources/review/sessions/flags/flags.cppm": "telar.runtime.resources.review.sessions.flags",
+    "src/runtime/resources/review/review.cppm": "telar.runtime.resources.review",
+    "src/runtime/resources/review/tests/fixture/fixture.cppm": "telar.runtime.resources.review.tests.fixture",
+    "src/runtime/resources/search/paths/path_index/path_index.cppm": "telar.runtime.resources.search.paths.path_index",
+    "src/runtime/resources/workspaces/executions/executions-execution.cppm": "telar.runtime.resources.workspaces.executions:execution",
+    "src/runtime/resources/workspaces/workspaces.cppm": "telar.runtime.resources.workspaces",
+    "src/runtime/resources/worktrees/worktrees.cppm": "telar.runtime.resources.worktrees",
+    "src/runtime/server/composition/composition.cppm": "telar.runtime.server.composition",
     "src/runtime/server/config/loader/loader.cppm": "telar.runtime.server.config.loader",
     "src/runtime/server/server/server-tap.cppm": "telar.runtime.server.server:tap",
     "src/runtime/server/server/server.cppm": "telar.runtime.server.server",
-    "src/runtime/suggestions/engine/engine.cppm": "telar.runtime.suggestions.engine",
+    "src/runtime/server/telemetry/telemetry.cppm": "telar.runtime.server.telemetry",
+    "src/runtime/server/tests/client_peer/client_peer.cppm": "telar.runtime.server.tests.client_peer",
+    "src/runtime/server/tests/clipboard_task/clipboard_task.cppm": "telar.runtime.server.tests.clipboard_task",
+    "src/runtime/server/tests/protocol_peer/protocol_peer.cppm": "telar.runtime.server.tests.protocol_peer",
+    "src/runtime/server/tests/runtime_host/runtime_host.cppm": "telar.runtime.server.tests.runtime_host",
+    "src/runtime/server/tests/wire_session/wire_session.cppm": "telar.runtime.server.tests.wire_session",
+    "src/runtime/server/worker_lane/worker_lane.cppm": "telar.runtime.server.worker_lane",
+    "src/runtime/server/workers/workers.cppm": "telar.runtime.server.workers",
+    "src/runtime/sqlite/sqlite.cppm": "telar.runtime.sqlite",
+    "src/runtime/state/disk/saved_session/saved_session.cppm": "telar.runtime.state.disk.saved_session",
+    "src/runtime/state/memory/client_layouts/client_layouts-launch_record.cppm": "telar.runtime.state.memory.client_layouts:launch_record",
+    "src/runtime/state/memory/client_layouts/client_layouts.cppm": "telar.runtime.state.memory.client_layouts",
+    "src/runtime/state/memory/clients/clients.cppm": "telar.runtime.state.memory.clients",
+    "src/runtime/state/memory/geometry_lease/geometry_lease.cppm": "telar.runtime.state.memory.geometry_lease",
+    "src/runtime/state/memory/limits/limits.cppm": "telar.runtime.state.memory.limits",
+    "src/runtime/state/memory/shutdown/shutdown.cppm": "telar.runtime.state.memory.shutdown",
+    "src/runtime/state/memory/slot_store/slot_store.cppm": "telar.runtime.state.memory.slot_store",
+    "src/runtime/state/memory/workspace_notifications/workspace_notifications.cppm": "telar.runtime.state.memory.workspace_notifications",
     "src/runtime/terminal/command_capture/tracker/tracker.cppm": "telar.runtime.terminal.command_capture.tracker",
-    "src/runtime/terminal/control/checksum/checksum.cppm": "telar.runtime.terminal.control.checksum",
     "src/runtime/terminal/control/clipboard/clipboard.cppm": "telar.runtime.terminal.control.clipboard",
     "src/runtime/terminal/control/control-capabilities.cppm": "telar.runtime.terminal.control:capabilities",
     "src/runtime/terminal/control/control-classification.cppm": "telar.runtime.terminal.control:classification",
@@ -1001,10 +1021,8 @@
     "src/runtime/terminal/control/control-size_report.cppm": "telar.runtime.terminal.control:size_report",
     "src/runtime/terminal/control/control-vt_state.cppm": "telar.runtime.terminal.control:vt_state",
     "src/runtime/terminal/control/control.cppm": "telar.runtime.terminal.control",
-    "src/runtime/terminal/control/engine/engine.cppm": "telar.runtime.terminal.control.engine",
-    "src/runtime/terminal/control/glyph/glyph.cppm": "telar.runtime.terminal.control.glyph",
     "src/runtime/terminal/ghostty/ghostty.cppm": "telar.runtime.terminal.ghostty",
-    "src/runtime/terminal/graphics/file_input/file_input.cppm": "telar.runtime.terminal.graphics.file_input",
+    "src/runtime/terminal/graphics/pane_media/file_input/file_input.cppm": "telar.runtime.terminal.graphics.pane_media.file_input",
     "src/runtime/terminal/graphics/pane_media/pane_media.cppm": "telar.runtime.terminal.graphics.pane_media",
     "src/runtime/terminal/graphics/prepared_images/prepared_images.cppm": "telar.runtime.terminal.graphics.prepared_images",
     "src/runtime/terminal/graphics/synchronizer/synchronizer.cppm": "telar.runtime.terminal.graphics.synchronizer",
@@ -1012,13 +1030,12 @@
     "src/runtime/terminal/grid/grid.cppm": "telar.runtime.terminal.grid",
     "src/runtime/terminal/kitty/kitty.cppm": "telar.runtime.terminal.kitty",
     "src/runtime/terminal/osc_scanner/osc_scanner.cppm": "telar.runtime.terminal.osc_scanner",
-    "src/runtime/terminal/shell_completion/remote/remote.cppm": "telar.runtime.terminal.shell_completion.remote",
-    "src/runtime/terminal/shell_completion/shell_completion.cppm": "telar.runtime.terminal.shell_completion",
-    "src/runtime/terminal/shell_completion/tests/ssh_host/ssh_host.cppm": "telar.runtime.terminal.shell_completion.tests.ssh_host",
     "src/runtime/terminal/shell_integration/git_context/git_context.cppm": "telar.runtime.terminal.shell_integration.git_context",
     "src/runtime/terminal/shell_integration/shell_integration.cppm": "telar.runtime.terminal.shell_integration",
     "src/runtime/terminal/shell_integration/token/token.cppm": "telar.runtime.terminal.shell_integration.token",
-    "src/runtime/terminal/shell_integration/words/words.cppm": "telar.runtime.terminal.shell_integration.words",
+    "src/runtime/terminal/text_reader/engine/checksum/checksum.cppm": "telar.runtime.terminal.text_reader.engine.checksum",
+    "src/runtime/terminal/text_reader/engine/engine.cppm": "telar.runtime.terminal.text_reader.engine",
+    "src/runtime/terminal/text_reader/engine/glyph/glyph.cppm": "telar.runtime.terminal.text_reader.engine.glyph",
     "src/runtime/terminal/text_reader/text_reader.cppm": "telar.runtime.terminal.text_reader",
     "src/runtime/tools/control_clipboard_fixture/control_clipboard_fixture.cppm": "telar.runtime.tools.control_clipboard_fixture",
     "src/runtime/tools/control_png_pty_inputs/control_png_pty_inputs.cppm": "telar.runtime.tools.control_png_pty_inputs",
@@ -1031,18 +1048,24 @@
     "src/runtime/traffic/http/content/content.cppm": "telar.runtime.traffic.http.content",
     "src/runtime/traffic/http/message/message.cppm": "telar.runtime.traffic.http.message",
     "src/runtime/traffic/http1/head/head.cppm": "telar.runtime.traffic.http1.head",
-    "src/runtime/traffic/http2/direction_observer/direction_observer.cppm": "telar.runtime.traffic.http2.direction_observer",
-    "src/runtime/traffic/http2/frame_reader/frame_reader.cppm": "telar.runtime.traffic.http2.frame_reader",
-    "src/runtime/traffic/http2/tests/http2_fixture/http2_fixture.cppm": "telar.runtime.traffic.http2.tests.http2_fixture",
     "src/runtime/traffic/proxy/authenticate/authenticate.cppm": "telar.runtime.traffic.proxy.authenticate",
     "src/runtime/traffic/proxy/client_configuration/client_configuration.cppm": "telar.runtime.traffic.proxy.client_configuration",
+    "src/runtime/traffic/proxy/direction_observer/direction_observer.cppm": "telar.runtime.traffic.proxy.direction_observer",
+    "src/runtime/traffic/proxy/http2/frame_reader/frame_reader.cppm": "telar.runtime.traffic.proxy.http2.frame_reader",
+    "src/runtime/traffic/proxy/http2/tests/http2_fixture/http2_fixture.cppm": "telar.runtime.traffic.proxy.http2.tests.http2_fixture",
     "src/runtime/traffic/proxy/http2_capture_streams/http2_capture_streams.cppm": "telar.runtime.traffic.proxy.http2_capture_streams",
-    "src/runtime/traffic/proxy/intercepted_relay/intercepted_relay.cppm": "telar.runtime.traffic.proxy.intercepted_relay",
+    "src/runtime/traffic/proxy/interception/interception.cppm": "telar.runtime.traffic.proxy.interception",
     "src/runtime/traffic/proxy/relay_direction/relay_direction.cppm": "telar.runtime.traffic.proxy.relay_direction",
+    "src/runtime/traffic/proxy/runtime/intercepted_relay/intercepted_relay.cppm": "telar.runtime.traffic.proxy.runtime.intercepted_relay",
     "src/runtime/traffic/proxy/runtime/runtime.cppm": "telar.runtime.traffic.proxy.runtime",
+    "src/runtime/traffic/proxy/runtime/system_certificates/system_certificates.cppm": "telar.runtime.traffic.proxy.runtime.system_certificates",
+    "src/runtime/traffic/proxy/runtime/tls/system_root_bundle/system_root_bundle.cppm": "telar.runtime.traffic.proxy.runtime.tls.system_root_bundle",
+    "src/runtime/traffic/proxy/runtime/tls/tests/hello_fixture/hello_fixture.cppm": "telar.runtime.traffic.proxy.runtime.tls.tests.hello_fixture",
+    "src/runtime/traffic/proxy/tunnel_sockets/tunnel_sockets.cppm": "telar.runtime.traffic.proxy.tunnel_sockets",
     "src/runtime/traffic/proxy_control/proxy_control.cppm": "telar.runtime.traffic.proxy_control",
     "src/runtime/traffic/redirect/direction/direction.cppm": "telar.runtime.traffic.redirect.direction",
     "src/runtime/traffic/redirect/ingress/ingress.cppm": "telar.runtime.traffic.redirect.ingress",
+    "src/runtime/traffic/redirect/ingress/private_tunnel/private_tunnel.cppm": "telar.runtime.traffic.redirect.ingress.private_tunnel",
     "src/runtime/traffic/redirect/pf_rules/pf_rules.cppm": "telar.runtime.traffic.redirect.pf_rules",
     "src/runtime/traffic/redirect/record/record.cppm": "telar.runtime.traffic.redirect.record",
     "src/runtime/traffic/redirect/socket_owners/socket_owners.cppm": "telar.runtime.traffic.redirect.socket_owners",
@@ -1050,16 +1073,11 @@
     "src/runtime/traffic/tap/frames/frames.cppm": "telar.runtime.traffic.tap.frames",
     "src/runtime/traffic/tap/protocol/protocol.cppm": "telar.runtime.traffic.tap.protocol",
     "src/runtime/traffic/tests/packet_fixture/packet_fixture.cppm": "telar.runtime.traffic.tests.packet_fixture",
-    "src/runtime/traffic/tls/interception/interception.cppm": "telar.runtime.traffic.tls.interception",
-    "src/runtime/traffic/tls/system_root_bundle/system_root_bundle.cppm": "telar.runtime.traffic.tls.system_root_bundle",
-    "src/runtime/traffic/tls/tests/hello_fixture/hello_fixture.cppm": "telar.runtime.traffic.tls.tests.hello_fixture",
     "src/runtime/transport/connection/connection.cppm": "telar.runtime.transport.connection",
     "src/runtime/workers/background_executor/background_executor.cppm": "telar.runtime.workers.background_executor",
     "src/runtime/workers/request_worker/request_worker.cppm": "telar.runtime.workers.request_worker",
-    "src/runtime/workspaces/editors/remote_editor/remote_editor.cppm": "telar.runtime.workspaces.editors.remote_editor",
-    "src/runtime/workspaces/git_probe/git_probe.cppm": "telar.runtime.workspaces.git_probe",
-    "src/runtime/workspaces/git_status/git_status.cppm": "telar.runtime.workspaces.git_status",
-    "src/runtime/workspaces/worktrees/git_probe/git_probe.cppm": "telar.runtime.workspaces.worktrees.git_probe"
+    "src/runtime/git/probe/probe.cppm": "telar.runtime.git.probe",
+    "src/runtime/git/status/status.cppm": "telar.runtime.git.status"
   },
   "textual_boundaries": {
     "lib/base/include/telar_base/diagnostics/config.hpp": "Project macro header: TELAR_DIAGNOSTIC, TELAR_DIAGNOSTICS and TELAR_ASSERT; includes nothing",
@@ -1102,7 +1120,7 @@
     "src/gui/tests/platform/private_clipboard.hpp": "Objective-C++ ABI",
     "src/gui/tests/platform/window_activation.hpp": "Objective-C++ ABI",
     "src/gui/tools/animation_presentation.hpp": "Objective-C++ ABI",
-    "src/runtime/review/tests/fixtures/scrollback/base/src/ring.hpp": "Test data: a file of the review fixture repository, copied by review-fixture.sh, never compiled"
+    "src/runtime/resources/review/tests/fixtures/scrollback/base/src/ring.hpp": "Test data: a file of the review fixture repository, copied by review-fixture.sh, never compiled"
   },
   "macro_headers": [
     "lib/base/include/telar_base/diagnostics/config.hpp",
@@ -1344,13 +1362,13 @@
       "telar.wire.clipboard",
       "telar.wire.content",
       "telar.wire.editor",
-      "telar.wire.files",
       "telar.wire.execution",
+      "telar.wire.files",
       "telar.wire.graphics",
       "telar.wire.history",
       "telar.wire.layout",
-      "telar.wire.nvim",
       "telar.wire.monitor",
+      "telar.wire.nvim",
       "telar.wire.pane_io",
       "telar.wire.review",
       "telar.wire.runtime",
@@ -1382,14 +1400,14 @@
     "src/cli/commands/monitor": [
       "telar.cli.commands.monitor"
     ],
-    "src/cli/commands/review": [
-      "telar.cli.commands.review"
-    ],
     "src/cli/commands/plugin": [
       "telar.cli.commands.plugin"
     ],
     "src/cli/commands/project_setup": [
       "telar.cli.commands.project_setup"
+    ],
+    "src/cli/commands/review": [
+      "telar.cli.commands.review"
     ],
     "src/cli/commands/tab": [
       "telar.cli.commands.tab"
@@ -1471,6 +1489,9 @@
     "src/gui/features/terminal/copy_mode": [
       "telar.gui.features.terminal.copy_mode"
     ],
+    "src/gui/features/terminal/filter": [
+      "telar.gui.features.terminal.filter"
+    ],
     "src/gui/features/terminal/graphics": [
       "telar.gui.features.terminal.graphics"
     ],
@@ -1534,61 +1555,45 @@
       "telar.gui.ui.app",
       "telar.gui.ui.kit.fonts"
     ],
-    "src/runtime/agents": [
-      "telar.runtime.agents.description_generator",
-      "telar.runtime.agents.observation.processor",
-      "telar.runtime.agents.screen_inference",
-      "telar.runtime.agents.snapshot"
-    ],
-    "src/runtime/core": [
-      "telar.runtime.core.delivery.client_delivery",
-      "telar.runtime.core.media_service",
-      "telar.runtime.core.runtime"
+    "src/runtime/agent_observation": [
+      "telar.runtime.agent_observation.description_generator",
+      "telar.runtime.agent_observation.pane_observer.processor",
+      "telar.runtime.agent_observation.screen_inference",
+      "telar.runtime.agent_observation.snapshot"
     ],
     "src/runtime/diagnostics": [
       "telar.runtime.diagnostics.line",
       "telar.runtime.diagnostics.operation",
       "telar.runtime.diagnostics.runtime_counters"
     ],
-    "src/runtime/files": [
-      "telar.runtime.files.moves",
-      "telar.runtime.files.service",
-      "telar.runtime.files.touches"
+    "src/runtime/dispatch": [
+      "telar.runtime.dispatch",
+      "telar.runtime.dispatch.entry_table"
     ],
-    "src/runtime/history": [
-      "telar.runtime.history.command",
-      "telar.runtime.history.event",
-      "telar.runtime.history.store"
+    "src/runtime/fuzzy_match": [
+      "telar.runtime.fuzzy_match"
+    ],
+    "src/runtime/shell_events": [
+      "telar.runtime.shell_events.command",
+      "telar.runtime.shell_events.event"
     ],
     "src/runtime/host": [
       "telar.runtime.host.descriptor_path",
       "telar.runtime.host.event_loop",
+      "telar.runtime.host.frameworks",
       "telar.runtime.host.host_metrics",
-      "telar.runtime.host.launch_program",
       "telar.runtime.host.local_listener",
       "telar.runtime.host.name_resolutions",
-      "telar.runtime.host.private_tunnel",
       "telar.runtime.host.proc_file",
       "telar.runtime.host.process_probe",
       "telar.runtime.host.process_table",
       "telar.runtime.host.session_host",
       "telar.runtime.host.signals",
-      "telar.runtime.host.stream_read_buffer",
-      "telar.runtime.host.system_certificates",
-      "telar.runtime.host.tunnel_sockets"
-    ],
-    "src/runtime/metrics": [
-      "telar.runtime.metrics.host_sampler",
-      "telar.runtime.metrics.monitor"
+      "telar.runtime.host.stream_read_buffer"
     ],
     "src/runtime/nvim": [
       "telar.runtime.nvim.editor",
-      "telar.runtime.nvim.frames",
-      "telar.runtime.nvim.provision"
-    ],
-    "src/runtime/paths": [
-      "telar.runtime.paths.query_task",
-      "telar.runtime.paths.text_search"
+      "telar.runtime.nvim.frames"
     ],
     "src/runtime/plugins": [
       "telar.runtime.plugins.run_worker",
@@ -1596,15 +1601,61 @@
       "telar.runtime.plugins.tap_configuration",
       "telar.runtime.plugins.worker"
     ],
-    "src/runtime/review": [
-      "telar.runtime.review.service",
-      "telar.runtime.review.worker"
+    "src/runtime/resources": [
+      "telar.runtime.resources.agents",
+      "telar.runtime.resources.agents.deferred_reports",
+      "telar.runtime.resources.agents.descriptions",
+      "telar.runtime.resources.agents.observations",
+      "telar.runtime.resources.agents.session_files",
+      "telar.runtime.resources.clients",
+      "telar.runtime.resources.clients.admission",
+      "telar.runtime.resources.clients.delivery",
+      "telar.runtime.resources.clipboard",
+      "telar.runtime.resources.clipboard.attachment_staging",
+      "telar.runtime.resources.completion",
+      "telar.runtime.resources.completion.shell_words",
+      "telar.runtime.resources.editor",
+      "telar.runtime.resources.editor.remote_editor",
+      "telar.runtime.resources.files",
+      "telar.runtime.resources.files.moves",
+      "telar.runtime.resources.files.touches",
+      "telar.runtime.resources.history",
+      "telar.runtime.resources.limits",
+      "telar.runtime.resources.monitor",
+      "telar.runtime.resources.monitor.host_metrics",
+      "telar.runtime.resources.panes",
+      "telar.runtime.resources.panes.descents",
+      "telar.runtime.resources.panes.media",
+      "telar.runtime.resources.review",
+      "telar.runtime.resources.review.sessions",
+      "telar.runtime.resources.search.paths",
+      "telar.runtime.resources.search.text_search",
+      "telar.runtime.resources.workspaces",
+      "telar.runtime.resources.workspaces.executions",
+      "telar.runtime.resources.workspaces.git",
+      "telar.runtime.resources.workspaces.open_editor",
+      "telar.runtime.resources.worktrees",
+      "telar.runtime.resources.worktrees.git_probe"
+    ],
+    "src/runtime/resources/completion/suggestions": [
+      "telar.runtime.resources.completion.suggestions",
+      "telar.runtime.resources.completion.suggestions.generator"
     ],
     "src/runtime/server": [
       "telar.runtime.server.server"
     ],
-    "src/runtime/suggestions": [
-      "telar.runtime.suggestions.engine"
+    "src/runtime/sqlite": [
+      "telar.runtime.sqlite"
+    ],
+    "src/runtime/state": [
+      "telar.runtime.state.disk.saved_session",
+      "telar.runtime.state.memory.client_layouts",
+      "telar.runtime.state.memory.clients",
+      "telar.runtime.state.memory.geometry_lease",
+      "telar.runtime.state.memory.limits",
+      "telar.runtime.state.memory.shutdown",
+      "telar.runtime.state.memory.slot_store",
+      "telar.runtime.state.memory.workspace_notifications"
     ],
     "src/runtime/terminal": [
       "telar.runtime.terminal.command_capture.tracker",
@@ -1616,11 +1667,9 @@
       "telar.runtime.terminal.graphics_storage",
       "telar.runtime.terminal.kitty",
       "telar.runtime.terminal.osc_scanner",
-      "telar.runtime.terminal.shell_completion",
       "telar.runtime.terminal.shell_integration",
       "telar.runtime.terminal.shell_integration.git_context",
       "telar.runtime.terminal.shell_integration.token",
-      "telar.runtime.terminal.shell_integration.words",
       "telar.runtime.terminal.text_reader"
     ],
     "src/runtime/traffic": [
@@ -1650,14 +1699,22 @@
       "telar.runtime.workers.background_executor",
       "telar.runtime.workers.request_worker"
     ],
-    "src/runtime/workspaces": [
-      "telar.runtime.workspaces.editors.remote_editor",
-      "telar.runtime.workspaces.git_probe",
-      "telar.runtime.workspaces.git_status",
-      "telar.runtime.workspaces.worktrees.git_probe"
+    "src/runtime/git": [
+      "telar.runtime.git.probe",
+      "telar.runtime.git.status"
+    ]
+  },
+  "typed_folders": [
+    "src/runtime/resources",
+    "src/runtime/state"
+  ],
+  "ancestor_rule": {
+    "mode": "error",
+    "folders": [
+      "src/runtime"
     ],
-    "src/gui/features/terminal/filter": [
-      "telar.gui.features.terminal.filter"
+    "composition": [
+      "src/runtime/server"
     ]
   }
 }

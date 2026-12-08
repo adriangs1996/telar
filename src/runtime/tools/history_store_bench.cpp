@@ -24,8 +24,8 @@
 import std;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
-import telar.runtime.history.event;
-import telar.runtime.history.store;
+import telar.runtime.shell_events.event;
+import telar.runtime.resources.history.database;
 import telar.runtime.transport.connection;
 import telar.wire.history;
 import telar.wire.vocabulary;
@@ -35,6 +35,7 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources::history;
   using Clock = std::chrono::steady_clock;
 
   constexpr std::size_t checked_runs = 100'000;
@@ -164,7 +165,7 @@ namespace {
   };
 
   constexpr std::array<std::string_view, 16> nouns{
-      "src/runtime/history/store.cpp",
+      "src/runtime/resources/history/database.cpp",
       "feature/login-page",
       "main",
       "deployment.yaml",
@@ -215,7 +216,7 @@ namespace {
     return std::format("{}[run {}]\n", lines.at(roll % lines.size()), run);
   }
 
-  void populate(HistoryStore& store, std::size_t runs) {
+  void populate(Database& store, std::size_t runs) {
     constexpr std::size_t directories = 200;
     // About one run in eight is a command never run before, as a long-lived shell history has it.
     const std::size_t distinct = std::max<std::size_t>(runs / 8, 1);
@@ -238,7 +239,7 @@ namespace {
       const std::span output{reinterpret_cast<const Byte*>(printed.data()), printed.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): an output is the bytes of its text
 
       time_ms += static_cast<std::int64_t>(random() % 60'000);
-      store.record({.kind = HistoryEventKind::command_finished, .session = session, .command = {.command = command, .directory = directory, .started = {.milliseconds = time_ms}, .duration_ns = static_cast<std::int64_t>(random() % 5'000'000'000ULL), .exit_code = exit_code, .output = output, .output_observed = output.size()}});
+      store.record({.kind = HistoryEventKind::command_finished, .session = session, .command = {.command = command, .directory = directory, .started = {.milliseconds = time_ms}, .duration_ns = static_cast<std::int64_t>(random() % 5'000'000'000ULL), .exit_code = exit_code, .output = output, .output_observed = output.size()}}).value();
     }
 
     std::println(R"({{"workload":"populate","runs":{},"seconds":{:.2f}}})", runs, std::chrono::duration<double>(Clock::now() - started).count());
@@ -256,7 +257,7 @@ namespace {
 
   // Each prefix of each query, as a person types it, through `typed`'s mode; every keystroke a
   // sample. A query of the prompt keeps the same snapshot, as the window does while it types.
-  void typeQueries(ConcurrentMemory& memory, HistoryStore& store, const Typed& typed, std::size_t iterations) {
+  void typeQueries(ConcurrentMemory& memory, Database& store, const Typed& typed, std::size_t iterations) {
     constexpr std::array<std::string_view, 4> commands{"git commit", "kubectl get", "vim src/runtime", "cmake build"};
     constexpr std::array<std::string_view, 4> printed{"error: could", "warning: unused", "Permission denied", "Connection refused"};
     const auto& queries = typed.output ? printed : commands;
@@ -277,7 +278,7 @@ namespace {
 
           const auto start = Clock::now();
 
-          store.query(asked, reply);
+          store.query(asked, reply).value();
           samples.add(Clock::now() - start);
           reply_bytes = std::max(reply_bytes, reply.payload().size());
         }
@@ -289,7 +290,7 @@ namespace {
   }
 
   // The same query again and again: the empty one the prompt and the browser open with.
-  void repeat(ConcurrentMemory& memory, HistoryStore& store, std::string_view name, const QueryHistory& query, std::size_t iterations) {
+  void repeat(ConcurrentMemory& memory, Database& store, std::string_view name, const QueryHistory& query, std::size_t iterations) {
     Samples samples;
     std::size_t reply_bytes = 0;
 
@@ -297,7 +298,7 @@ namespace {
       EncodedReply reply{memory};
       const auto start = Clock::now();
 
-      store.query(query, reply);
+      store.query(query, reply).value();
       samples.add(Clock::now() - start);
       reply_bytes = reply.payload().size();
     }
@@ -307,7 +308,7 @@ namespace {
   }
 
   // The pages a browser scrolls through, each after the one before.
-  void scroll(ConcurrentMemory& memory, HistoryStore& store, std::string_view name, bool distinct, std::size_t pages) {
+  void scroll(ConcurrentMemory& memory, Database& store, std::string_view name, bool distinct, std::size_t pages) {
     constexpr std::uint16_t page = 100;
     std::vector<Byte> storage(std::size_t{8} * 1024 * 1024);
     Samples samples;
@@ -317,7 +318,7 @@ namespace {
       EncodedReply reply{memory};
       const auto start = Clock::now();
 
-      store.query(query, reply);
+      store.query(query, reply).value();
       samples.add(Clock::now() - start);
 
       DecodeStorage decoded{storage};
@@ -337,7 +338,7 @@ namespace {
 
   // What an inspector reads of the runs a listing showed: each run alone, by its id, and its
   // output.
-  void inspect(ConcurrentMemory& memory, HistoryStore& store, std::size_t runs, std::size_t iterations) {
+  void inspect(ConcurrentMemory& memory, Database& store, std::size_t runs, std::size_t iterations) {
     Samples entries;
     Samples outputs;
     std::uint64_t request = 1;
@@ -348,13 +349,13 @@ namespace {
       EncodedReply entry{memory};
       auto start = Clock::now();
 
-      store.query(QueryHistory{.request_id = request++, .limit = 1, .entry_id = id}, entry);
+      store.query(QueryHistory{.request_id = request++, .limit = 1, .entry_id = id}, entry).value();
       entries.add(Clock::now() - start);
 
       EncodedReply output{memory};
 
       start = Clock::now();
-      store.readOutput(ReadHistoryOutput{.request_id = request++, .id = id}, output);
+      store.readOutput(ReadHistoryOutput{.request_id = request++, .id = id}, output).value();
       outputs.add(Clock::now() - start);
     }
 
@@ -447,14 +448,14 @@ int main(int argc, char** argv) {
 
   const bool fresh = !std::filesystem::exists(path);
   const auto opened = Clock::now();
-  HistoryStore store{memory, path.c_str()};
+  Database store{memory, path.c_str()};
 
   std::println(R"({{"workload":"open","seconds":{:.3f}}})", std::chrono::duration<double>(Clock::now() - opened).count());
 
   // What the writer does before its first write: an older file's upgrade, off the runtime's start.
   const auto upgrading = Clock::now();
 
-  store.upgrade();
+  store.upgrade().value();
   std::println(R"({{"workload":"upgrade","seconds":{:.3f}}})", std::chrono::duration<double>(Clock::now() - upgrading).count());
   if (fresh) {
     populate(store, options.runs);
@@ -463,14 +464,14 @@ int main(int argc, char** argv) {
   const auto directory = directoryOf(0);
   const auto warming = Clock::now();
 
-  store.warm();
+  store.warm().value();
   std::println(R"({{"workload":"warm","seconds":{:.3f}}})", std::chrono::duration<double>(Clock::now() - warming).count());
 
   // How SQLite reads what the index does not answer: listings while it loads, and outputs.
   const auto plan = [&](std::string_view name, const QueryHistory& query) {
     ds::String<ConcurrentMemory> text{memory};
 
-    store.plan(query, text);
+    store.plan(query, text).value();
     std::string line{text.view()};
 
     std::ranges::replace(line, '\n', ';');
@@ -502,7 +503,7 @@ int main(int argc, char** argv) {
   // The writer's first idle: retention, and the vacuum a migrated file waits for until then.
   const auto maintained = Clock::now();
 
-  store.maintain(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+  store.maintain(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()).value();
   std::println(R"({{"workload":"first_maintenance","seconds":{:.3f}}})", std::chrono::duration<double>(Clock::now() - maintained).count());
 
   if (!root.empty()) {

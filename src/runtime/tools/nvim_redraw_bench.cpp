@@ -13,7 +13,7 @@ import telar.testing.test_memory;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.runtime.nvim.frames;
-import telar.runtime.nvim.redraw;
+import telar.runtime.nvim.editor.redraw;
 import telar.runtime.nvim.screen;
 
 namespace {

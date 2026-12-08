@@ -90,3 +90,24 @@ inline void persist(const ReportAgentCommand& request, const RequestContext& con
 ```
 
 The same applies between groups of related members in a class and between groups of related declarations in an interface.
+
+## Naming
+
+`tools/check-cpp-modules.py` enforces the first three in `src/runtime/resources/` (rule 12).
+
+- A folder is named for what it holds, never for its role. Not `core`, `common`, `shared`,
+  `utils`, `kernel`, `engine(s)`, `service`, `manager`, `model` or `api`.
+- Folder = module = namespace = main type. The name does not repeat the namespace:
+  `resources/panes/processes/` is `telar.runtime.resources.panes.processes`, which exports
+  `telar::runtime::resources::panes::Processes`.
+- A type is named for what it is or keeps: `panes::Processes`, `history::Database`, never a
+  `*Service`, `*Manager` or `*Helper`.
+- A function is a verb and the object it changes. An entry's function is `run`, the name
+  `dispatch` calls; a bare `collect()`, `process()`, `apply()` or `update()` says what it
+  collects or applies.
+- An entry is a verb and its object, read with its resource as a phrase (`panes/send_input`);
+  an entry of one message takes the message's name without the resource's.
+- Events are facts in the past tense (`InputSent`, `PaneExited`); triggers start with `On`.
+- Use the words telar already has, in the GUI, `lib/wire` and the code: monitor, editor,
+  worktrees, projection, publish, review. The structs and tags of `lib/wire` keep their names:
+  they are in published contracts.

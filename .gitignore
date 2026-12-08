@@ -17,7 +17,7 @@
 references/*
 !references/README.md
 .lavish/*
-state/
+/state/
 /coverage.lcov
 /*.zcov
 __pycache__/

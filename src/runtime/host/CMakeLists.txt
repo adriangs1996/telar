@@ -1,16 +1,13 @@
 telar_add_domain(runtime host
   SOURCES
     descriptor_path/descriptor_path.cpp
-    launch_program/launch_program.cpp
     local_listener/local_listener.cpp
     name_resolutions/name_resolutions.cpp
-    private_tunnel/private_tunnel.cpp
     process_probe/process_inspector.cpp
     process_table/process_table.cpp
     session_host/session_host.cpp
     signals/signals.cpp
     stream_read_buffer/stream_read_buffer.cpp
-    system_certificates/system_certificates.cpp
   MACOS_SOURCES
     event_loop/macos/event_loop.cpp
     frameworks/frameworks.cppm
