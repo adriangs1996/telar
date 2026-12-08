@@ -3,10 +3,10 @@ name: C++ runtime
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['CMakeLists.txt', 'CMakePresets.json', 'src/CMakeLists.txt', 'src/runtime/**', 'src/cli/**', 'src/gateway/**', 'lib/**', 'cmake/**', 'tools/check-cpp-*.py', 'tools/tests/**', 'justfile', 'tools/cpp', 'tools/bootstrap-cpp.py', 'tools/toolchain/**', '.github/actions/cpp-toolchain/**', '.github/actions/save-latest/**', '.github/actions/build-tree/**', 'tools/ci-tree.py', '.github/workflows/runtime-cpp.yml', 'packaging/release/**', '.clang-tidy']
+    paths: ['CMakeLists.txt', 'CMakePresets.json', 'src/CMakeLists.txt', 'src/runtime/**', 'src/cli/**', 'src/gateway/**', 'lib/**', 'cmake/**', 'tools/check-cpp-*.py', 'tools/tests/**', 'tools/cpp', 'tools/bootstrap-cpp.py', 'tools/toolchain/**', '.github/actions/cpp-toolchain/**', '.github/actions/save-latest/**', '.github/actions/build-tree/**', 'tools/ci-tree.py', '.github/workflows/runtime-cpp.yml', 'packaging/release/**', '.clang-tidy']
   push:
     branches: [main]
-    paths: ['CMakeLists.txt', 'CMakePresets.json', 'src/CMakeLists.txt', 'src/runtime/**', 'src/cli/**', 'src/gateway/**', 'lib/**', 'cmake/**', 'tools/check-cpp-*.py', 'tools/tests/**', 'justfile', 'tools/cpp', 'tools/bootstrap-cpp.py', 'tools/toolchain/**', '.github/actions/cpp-toolchain/**', '.github/actions/save-latest/**', '.github/actions/build-tree/**', 'tools/ci-tree.py', '.github/workflows/runtime-cpp.yml', 'packaging/release/**', '.clang-tidy']
+    paths: ['CMakeLists.txt', 'CMakePresets.json', 'src/CMakeLists.txt', 'src/runtime/**', 'src/cli/**', 'src/gateway/**', 'lib/**', 'cmake/**', 'tools/check-cpp-*.py', 'tools/tests/**', 'tools/cpp', 'tools/bootstrap-cpp.py', 'tools/toolchain/**', '.github/actions/cpp-toolchain/**', '.github/actions/save-latest/**', '.github/actions/build-tree/**', 'tools/ci-tree.py', '.github/workflows/runtime-cpp.yml', 'packaging/release/**', '.clang-tidy']
 
 permissions:
   contents: read
@@ -68,9 +68,9 @@ jobs:
           key: ${{ steps.cpp.outputs.native-key }}
           hit: ${{ steps.cpp.outputs.native-hit }}
 
+      # The module rules themselves run once, in ci.yml's cpp-modules.
       - name: Validate public modules and editor
         run: |
-          python3 tools/check-cpp-modules.py
           python3 -m unittest discover -s tools/tests -p 'test_cpp_*.py' -v
           tools/cpp build ci -- --target lib/all src/gateway/all --parallel "$CPP_JOBS"
           tools/cpp test ci -- --timeout 300 -L '^lib\.' --parallel "$CPP_JOBS"
@@ -113,13 +113,12 @@ jobs:
           path: lib/tbc/out/release/tbc-lint
           key: ${{ steps.tbc-lint.outputs.cache-primary-key }}
 
-      # One pass of tbc-lint, which parses each unit once for the four checks: every unit of the
-      # lifetime check's scope but the generated ones stays in the safe subset
-      # (<build>/checks/safety.txt).
-      - name: Check lifetimes, interface bodies, blank lines and the safe subset
+      # The build's tbc-plugin already checked lifetimes, interface bodies, blank lines and the safe
+      # subset of every unit it compiled. It reads no header, so tbc-lint checks their blank lines.
+      - name: Check the blank lines of the headers
         if: matrix.configuration == 'Release'
         run: |
-          tools/cpp exec -- cmake -DCHECK=lifetime+interface_bodies+blank_lines+safety \
+          tools/cpp exec -- cmake -DCHECK=blank_lines \
             -DBUILD_DIRECTORY=out/ci -DJOBS="$CPP_JOBS" -P cmake/scripts/check.cmake
 
       # The checker lib/tbc/formal proves sound certifies every function the lowering covers, and a
@@ -228,9 +227,9 @@ jobs:
           key: ${{ steps.cpp.outputs.native-key }}
           hit: ${{ steps.cpp.outputs.native-hit }}
 
+      # The module rules themselves run once, in ci.yml's cpp-modules.
       - name: Validate public modules and editor
         run: |
-          python3 tools/check-cpp-modules.py
           python3 -m unittest discover -s tools/tests -p 'test_cpp_*.py' -v
           tools/cpp build ci -- --target lib/all src/gateway/all --parallel "$CPP_JOBS"
           tools/cpp test ci -- --timeout 300 -L '^lib\.' --parallel "$CPP_JOBS"

@@ -13,7 +13,6 @@ on:
       - 'lib/**'
       - '.clang-tidy'
       - 'cmake/**'
-      - 'justfile'
       - 'tools/check-cpp-*.py'
       - 'tools/qt_moc/**'
       - 'tools/tests/**'
@@ -37,7 +36,6 @@ on:
       - 'lib/**'
       - '.clang-tidy'
       - 'cmake/**'
-      - 'justfile'
       - 'tools/check-cpp-*.py'
       - 'tools/qt_moc/**'
       - 'tools/tests/**'
@@ -164,12 +162,13 @@ jobs:
           path: lib/tbc/out/release/tbc-lint
           key: ${{ steps.tbc-lint.outputs.cache-primary-key }}
 
-      # One pass of tbc-lint, which parses each unit once for its checks. Only the macOS units have
-      # had the blank lines of docs/code-style.md applied.
-      - name: Check lifetimes, interface bodies and blank lines
-        if: matrix.configuration == 'Release'
+      # The build's tbc-plugin already checked lifetimes and interface bodies of every unit it
+      # compiled, and on macOS their blank lines. It reads no header, so tbc-lint checks the blank
+      # lines of the headers; only the macOS units have had those of docs/code-style.md applied.
+      - name: Check the blank lines of the headers
+        if: matrix.configuration == 'Release' && runner.os == 'macOS'
         run: |
-          tools/cpp exec -- cmake -DCHECK=lifetime+interface_bodies${{ runner.os == 'macOS' && '+blank_lines' || '' }} \
+          tools/cpp exec -- cmake -DCHECK=blank_lines \
             -DBUILD_DIRECTORY=out/ci -DJOBS="$CPP_JOBS" -P cmake/scripts/check.cmake
 
       - name: Install Lean for GUI certification
