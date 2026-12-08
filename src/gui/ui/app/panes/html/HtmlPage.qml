@@ -128,7 +128,8 @@ WebEngineView {
 
     readonly property string policy: "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:"
 
-    // The theme as CSS: every colour of it as `--telar-<name>`, its name in kebab case, and the fonts.
+    // The theme as CSS: every colour of it as `--telar-<name>`, its name in kebab case
+    // (`terminalBackground` is `--telar-terminal-background`), and the fonts.
     function themeCss() {
         let variables = "";
         for (const name in page.colors) {
@@ -136,7 +137,7 @@ WebEngineView {
             if (colour === null || typeof colour !== "object" || colour.r === undefined) {
                 continue;
             }
-            const kebab = name.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase());
+            const kebab = name.replace(/_/g, "-").replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase());
             variables += "--telar-" + kebab + ":rgba(" + Math.round(colour.r * 255) + "," + Math.round(colour.g * 255) + "," + Math.round(colour.b * 255) + "," + colour.a.toFixed(3) + ");";
         }
         const background = page.colors.terminalBackground || page.colors.background;
@@ -190,7 +191,11 @@ WebEngineView {
     onStateJsonChanged: bridge.changed(page.stateJson)
     onColorsChanged: bridge.themed(page.themeCss())
     onNavigationRequested: (request) => {
-        request.action = page.navigating ? WebEngineNavigationRequest.AcceptRequest : WebEngineNavigationRequest.IgnoreRequest;
+        if (page.navigating) {
+            request.accept();
+        } else {
+            request.reject();
+        }
     }
     onLoadingChanged: (request) => {
         if (request.status !== WebEngineLoadingInfo.LoadStartedStatus) {

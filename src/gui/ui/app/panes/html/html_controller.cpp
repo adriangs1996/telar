@@ -95,7 +95,8 @@ namespace telar::gui::qt {
     }
 
     const auto* pane = store_.session().findPane(found->pane_id);
-    const auto origin = pane == nullptr ? QString{} : pane->title.empty() ? toQString(pane->foreground) : toQString(pane->title);
+    // What runs in the pane, `claude`, names the agent better than its title, which an agent rewrites.
+    const auto origin = pane == nullptr ? QString{} : pane->foreground.empty() ? toQString(pane->title) : toQString(pane->foreground);
 
     return {
         {u"ready"_s, true},

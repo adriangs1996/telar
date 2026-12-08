@@ -31,11 +31,13 @@ gives one line: `[HTML: TITLE · t:ID]`.
 
 The page runs sandboxed: no network, files or clipboard; inline styles, scripts and
 data: images only. It reads the theme's colors as CSS variables (`--telar-background`,
-`--telar-foreground`, `--telar-accent`, `--telar-red`... ) that follow the theme as it
-changes. Its state is a map of keys to JSON values, at most 1 MiB, that every view
-of the page and every watcher shares: `telar.state.get(KEY)`, `telar.state.set(KEY,
-VALUE)` and `telar.state.subscribe(callback)` in the page, `set`, `get` and `watch`
-here. An element with `data-telar-key="KEY"` is bound to its key. The last write of a
-key wins; a field the person is typing in is written when they leave it.
+`--telar-foreground`, `--telar-accent`, `--telar-terminal-background`, `--telar-red`...)
+and its fonts (`--telar-font-body`, `--telar-font-mono`, `--telar-font-size`), which
+follow the theme as it changes. Its state is a map of keys to JSON values, at most
+1 MiB, that every view of the page and every watcher shares: `telar.state.get(KEY)`,
+`telar.state.set(KEY, VALUE)` and `telar.state.subscribe(callback)` in the page,
+`set`, `get` and `watch` here. An element with `data-telar-key="KEY"` is bound to its
+key. The last write of a key wins; a change to a field the person is typing in shows
+once they leave it.
 
 `telar html put --help` and `telar html set --help` explain their arguments.
