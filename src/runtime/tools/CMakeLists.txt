@@ -10,7 +10,7 @@ target_compile_options(runtime-tools-support PUBLIC ${TELAR_PROCESS_OPTIONS})
 
 telar_add_test(plugin-exchange-probe PROBE SOURCES plugin_exchange_probe.cpp LIBRARIES runtime-traffic-tap runtime-plugins runtime-tools-support)
 telar_add_test(control-pty-latency-probe PROBE SOURCES control_pty_latency_probe.cpp LIBRARIES runtime-tools-support)
-telar_add_test(control-query-probe SHARED
+telar_add_test(control-query-probe SHARED PROBE
   SOURCES control_query_probe.cpp control_component_probe.cpp control_clipboard_fixture/control_clipboard_fixture.cppm
   LIBRARIES runtime-diagnostics runtime-terminal runtime-server-tests-support runtime-tools-support)
 telar_add_test(runtime-probe PROBE SOURCES runtime_probe.cpp LIBRARIES runtime-terminal runtime-tools-support)

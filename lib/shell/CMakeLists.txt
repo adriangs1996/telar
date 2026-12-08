@@ -7,4 +7,5 @@ if(BUILD_TESTING)
   # Not a test: prints what lexing typical lines costs. Use a Release build.
   add_executable(telar-shell-bench tools/syntax_bench.cpp)
   target_link_libraries(telar-shell-bench PRIVATE telar::shell)
+  set_target_properties(telar-shell-bench PROPERTIES EXCLUDE_FROM_ALL ON)
 endif()

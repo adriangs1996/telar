@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise real application handlers without desktop access or a running runtime."""
 import ctypes
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,5 +65,5 @@ class Probe:
             raise ForeignResponse(result, self.foreign_calls(self.ptr))
         return result
 
-GHOSTTY = ROOT / 'dependencies/control-baselines/ghostty-application/libghostty-control-oracle-threaded.dylib'
-NATIVE = ROOT.parents[1] / 'out/dev/src/runtime/libcontrol-query-probe.dylib'
+# The probe `cmake --build out/dev --target control-query-probe` builds.
+NATIVE = ROOT.parents[1] / f"out/dev/src/runtime/libcontrol-query-probe{'.dylib' if sys.platform == 'darwin' else '.so'}"

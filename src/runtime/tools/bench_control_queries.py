@@ -19,7 +19,7 @@ import sys
 import time
 import zlib
 import base64
-from control_query_oracle import ROOT, GHOSTTY, NATIVE
+from control_query_oracle import ROOT, NATIVE
 
 
 def png_query(width, height):
@@ -162,7 +162,8 @@ def process_snapshot():
 def main():
     args = argparse.ArgumentParser()
     args.add_argument('--native', type=Path, default=NATIVE)
-    args.add_argument('--reference', type=Path, default=GHOSTTY)
+    # The Ghostty oracle library to compare against: built by hand, it is not in the repository.
+    args.add_argument('--reference', type=Path, required=True)
     args.add_argument('--component', action='store_true')
     args.add_argument('--in-process', action='store_true', help='Historical exploratory mode; default isolates each library in its own persistent process')
     args.add_argument('--reference-component', action='store_true')
