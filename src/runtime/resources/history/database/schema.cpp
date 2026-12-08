@@ -460,7 +460,7 @@ CREATE TABLE IF NOT EXISTS command_output (
       Statement title{*documents, "SELECT title FROM html_document WHERE id = ?1", Preparation::kept};
 
       plain.append(out.view());
-      collapseHtmlTags(plain.view(), out, [&](std::uint64_t id) -> std::string_view {
+      html_tag::collapse(plain.view(), out, [&](std::uint64_t id) -> std::string_view {
         title.reset();
         title.bind(1, static_cast<std::int64_t>(id));
         return title.next() ? title.text(0) : std::string_view{};

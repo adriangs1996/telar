@@ -63,34 +63,4 @@ CREATE TABLE IF NOT EXISTS html_state (
     ds::String<ConcurrentMemory> text_;
   };
 
-  // Rewrites `text`, a terminal's output made plain, into `out`: the rows a document's tags cover
-  // become one line, `[HTML: <title> · t:<id>]`, so a search finds the block by its title. `title`
-  // names a document's title, empty when it is not known.
-  template <typename Title>
-  [[tbc::generic]] void collapseHtmlTags(std::string_view text, ds::String<ConcurrentMemory>& out, Title&& title) {
-    out.clear();
-    std::size_t from = 0;
-    std::uint64_t last = 0;
-
-    while (auto tag = html_tag::find(text, from)) {
-      out.append(text.substr(from, tag->offset - from));
-      // One line for every run of tags of one document, whichever rows of it the output holds.
-      if (tag->id != last) {
-        const auto id = html_tag::formatId(tag->id);
-        const std::string_view name = title(tag->id);
-
-        out.append("[HTML: ");
-        out.append(name.empty() ? std::string_view{"untitled"} : name);
-        out.append(" \xC2\xB7 t:");
-        out.append(std::string_view{id.data(), id.size()});
-        out.push(']');
-      }
-
-      last = tag->id;
-      from = tag->offset + tag->size;
-    }
-
-    out.append(text.substr(from));
-  }
-
 }

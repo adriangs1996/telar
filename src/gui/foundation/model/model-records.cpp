@@ -4,6 +4,7 @@ import std;
 
 import telar.base.memory.allocators;
 import telar.wire.vocabulary;
+import telar.wire.html;
 import telar.gui.foundation.core;
 
 namespace telar::gui::inline foundation::inline model {
@@ -145,7 +146,9 @@ namespace telar::gui::inline foundation::inline model {
 
       line.remove_suffix(line.size() - std::min(end, line.size()));
       const auto first = line.find_first_not_of(" \t");
-      if (first != std::string_view::npos) {
+      const auto tag = first == std::string_view::npos ? decltype(html_tag::find(line)){} : html_tag::find(line, first);
+      // A row of an HTML document is drawn, not said: the card reads the words around it.
+      if (first != std::string_view::npos && !(tag && tag->offset == first)) {
         line.remove_suffix(line.size() - line.find_last_not_of(" \t") - 1);
         line.remove_prefix(first);
 

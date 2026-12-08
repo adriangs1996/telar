@@ -1,5 +1,7 @@
 import std;
 import telar.testing;
+import telar.testing.test_memory;
+import telar.base.memory.allocators;
 import telar.wire.html;
 import telar.wire.vocabulary;
 import telar.base.ds;
@@ -57,8 +59,35 @@ namespace {
     check(!html_tag::parseId("0000000000il"), "nor are the letters it leaves out");
   }
 
+  void testTagsCollapseToOneLine() {
+    telar::testing::TestMemory adapter;
+    ds::String<Memory> out{adapter};
+    ds::Array<char, html_tag::max_bytes> row{};
+    std::string text = "before\n";
+
+    // The same document printed twice, with a line between.
+    for (const std::string_view between : {"between\n", "after"}) {
+      for (std::uint16_t index = 1; index <= 3; ++index) {
+        text.append(row.data(), html_tag::format(row.viewMut(), 42, index, 3));
+        text.append("\r\n");
+      }
+
+      text += between;
+    }
+
+    html_tag::collapse(text, out, [](std::uint64_t id) {
+      return id == 42 ? std::string_view{"Plan"} : std::string_view{};
+    });
+
+    const auto id = html_tag::formatId(42);
+    const auto line = "[HTML: Plan \xC2\xB7 t:" + std::string{id.data(), id.size()} + "]\r\n";
+
+    check(out.view() == "before\n" + line + "between\n" + line + "after", "a document's rows are one line that names it, once each time it is printed");
+  }
+
   const telar::testing::Case case_format_then_find{"html_tag.format_then_find_is_the_same_tag", testFormatThenFindIsTheSameTag};
   const telar::testing::Case case_refuses_what_is_not_a_tag{"html_tag.refuses_what_is_not_a_tag", testRefusesWhatIsNotATag};
   const telar::testing::Case case_refuses_an_id_past_sixty_bits{"html_tag.refuses_an_id_past_sixty_bits", testRefusesAnIdPastSixtyBits};
+  const telar::testing::Case case_collapse{"html_tag.tags_collapse_to_one_line", testTagsCollapseToOneLine};
 
 }

@@ -3,7 +3,6 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.runtime.resources.history.database;
-import telar.runtime.resources.history.database.html_documents;
 import telar.runtime.transport.connection;
 import telar.wire.html;
 import telar.wire.vocabulary;
@@ -133,32 +132,9 @@ namespace {
           "a removed document is gone");
   }
 
-  void testTagsCollapseToOneLine() {
-    telar::testing::TestMemory adapter;
-    ds::String<ConcurrentMemory> out{adapter};
-    ds::Array<char, html_tag::max_bytes> row{};
-    std::string text = "before\n";
-
-    for (std::uint16_t index = 1; index <= 3; ++index) {
-      text.append(row.data(), html_tag::format(row.viewMut(), 42, index, 3));
-      text.push_back('\n');
-    }
-
-    text += "after";
-    database::collapseHtmlTags(text, out, [](std::uint64_t id) {
-      return id == 42 ? std::string_view{"Plan"} : std::string_view{};
-    });
-
-    const auto id = html_tag::formatId(42);
-    const auto expected = "before\n[HTML: Plan \xC2\xB7 t:" + std::string{id.data(), id.size()} + "]\n\n\nafter";
-
-    check(out.view() == expected, "a document's rows are one line that names it");
-  }
-
   const telar::testing::Case case_put{"html_documents.put_gives_an_id_and_a_replace_a_version", testPutGivesAnIdAndAReplaceAVersion};
   const telar::testing::Case case_state{"html_documents.state_is_written_key_by_key", testStateIsWrittenKeyByKey};
   const telar::testing::Case case_state_bytes{"html_documents.state_keeps_to_its_bytes", testStateKeepsToItsBytes};
   const telar::testing::Case case_remove_and_list{"html_documents.remove_and_list", testRemoveAndList};
-  const telar::testing::Case case_collapse{"html_documents.tags_collapse_to_one_line", testTagsCollapseToOneLine};
 
 }

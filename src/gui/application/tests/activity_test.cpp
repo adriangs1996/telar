@@ -19,6 +19,7 @@ import telar.gui.tests.allocation_gate;
 import telar.gui.application.tests.session_fixture;
 import telar.gui.application;
 import telar.gui.features.activity;
+import telar.wire.html;
 import telar.wire.layout;
 import telar.wire.pane_io;
 import telar.wire.runtime;
@@ -179,6 +180,13 @@ namespace {
 
     agent.final_message.assign("\n \t\n  Final answer\t\nother");
     check(agent.finalLine() == "Final answer", "task summaries must use the original first nonempty line");
+    ds::Array<char, html_tag::max_bytes> row{};
+    std::string drawn{"  "};
+
+    drawn.append(row.data(), html_tag::format(row.viewMut(), 42, 1, 2));
+    drawn += "\nThe plan above";
+    agent.final_message.assign(drawn);
+    check(agent.finalLine() == "The plan above", "a summary passes over the rows of an HTML document");
   }
 
   void crossMachineAliasesResolveDeterministically() {

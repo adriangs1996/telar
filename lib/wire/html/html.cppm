@@ -326,6 +326,39 @@ export {
       inline constexpr std::size_t max_bytes = open.size() + id_characters + 1 + 3 + 1 + 3 + close.size();
       [[nodiscard]] std::size_t format(std::span<char> output, std::uint64_t id, std::uint16_t row, std::uint16_t rows) noexcept;
 
+      // Rewrites `text`, a terminal's text made plain, into `out`: the rows a document's tags
+      // cover become one line, `[HTML: <title> · t:<id>]`, so a search or a copy reads the block
+      // by its title. `title` names a document's title, empty when it is not known.
+      template <typename Out, typename Title>
+      [[tbc::generic]] void collapse(std::string_view text, Out& out, Title&& title) {
+        out.clear();
+        std::size_t from = 0;
+        std::uint64_t last = 0;
+
+        while (auto tag = find(text, from)) {
+          const auto gap = text.substr(from, tag->offset - from);
+          // A row after the one before it, with only line breaks between, joins that row's line.
+          const bool joins = tag->id == last && tag->row != 1 && gap.find_first_not_of(" \r\n") == std::string_view::npos;
+
+          if (!joins) {
+            out.append(gap);
+            const auto id = formatId(tag->id);
+            const std::string_view name = title(tag->id);
+
+            out.append("[HTML: ");
+            out.append(name.empty() ? std::string_view{"untitled"} : name);
+            out.append(" \xC2\xB7 t:");
+            out.append(std::string_view{id.data(), id.size()});
+            out.push(']');
+          }
+
+          last = tag->id;
+          from = tag->offset + tag->size;
+        }
+
+        out.append(text.substr(from));
+      }
+
     }
 
   } // namespace telar

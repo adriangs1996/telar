@@ -12,6 +12,7 @@ import telar.base.text;
 import telar.wire.clipboard;
 import telar.wire.content;
 import telar.wire.editor;
+import telar.wire.html;
 import telar.wire.pane_io;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
@@ -308,6 +309,20 @@ namespace telar::gui::application {
           return Change::terminal;
         }
       }
+    }
+
+    // A document's tagged rows copy as one line that names it.
+    if (text.contains(html_tag::open)) {
+      ds::String<Memory> collapsed{memory};
+
+      html_tag::collapse(text, collapsed, [this](std::uint64_t id) {
+        const auto* document = html::document(*this, id);
+
+        return document == nullptr ? std::string_view{} : document->title.view();
+      });
+
+      clipboard_.assign(collapsed.view());
+      return Change::clipboard;
     }
 
     clipboard_.assign(text);
