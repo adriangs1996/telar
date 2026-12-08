@@ -77,7 +77,7 @@ def main():
     check_cycles(imports)
     exposed = check_public_modules(inventory['public_modules'], placed_interfaces,
                                    {name: text.decode(errors='replace') for name, text in units.items()})
-    check_includes(owned, inventory['macro_headers'], inventory['header_owners'], inventory['library_owners'])
+    check_includes(owned, inventory['macro_headers'], inventory['header_owners'], inventory['shared_headers'])
     owned = check_header_owners(inventory['header_owners'], owned_units(owned))
     check_reexports(sources)
     check_unused_imports(units, provided)
@@ -854,15 +854,17 @@ def qt_adapters(sources):
     return qt
 
 
-def textual_include_sites(files, macro_headers, owners, libraries, modules):
+def textual_include_sites(files, macro_headers, owners, shared, modules):
     """The includes rule 5 does not excuse, by file.
 
     lib/sys, Qt/moc adapters (qt_adapters) and C or Objective-C(++) sources may include, and so
     may the headers they reach: those headers stay textual because they cannot import. An owner
-    module may include the headers it owns that cross that boundary, and the units of the module
-    that `libraries` names for a third-party header may include it, the headers that module owns
-    included. Any file may include a macro header or a generated `.inc` data fragment, which the
-    build writes outside the tree. Tests, tools and OUTSIDE_RULE_5 are out of the rule.
+    module may include the headers it owns that cross that boundary. A third-party header, one no
+    project file answers, is included by the units of one module alone, the headers that module
+    owns included, so its declarations are not merged again in every importer; `shared` lists
+    those several modules include. Any file may include a macro header or a generated `.inc` data
+    fragment, which the build writes outside the tree. Tests, tools and OUTSIDE_RULE_5 are out of
+    the rule. Returns the sites and the modules that include each third-party header.
     """
     sources = {name: (ROOT / name).read_text(errors='replace') for name in files
                if name.endswith(SOURCE_SUFFIXES) and not name.startswith(OUTSIDE_RULE_5)
@@ -880,13 +882,22 @@ def textual_include_sites(files, macro_headers, owners, libraries, modules):
         text = sources.get(name) or (ROOT / name).read_text(errors='replace')
         pending += [header for header in (resolve(name, s) for s in includes_of(text)) if header]
 
+    def foreign(unit, spelling):
+        return resolve(unit, spelling) is None and not (spelling.endswith('.inc') and not spelling.startswith('<'))
+
+    includers = collections.defaultdict(set)
+    for name, text in sources.items():
+        if name not in reached and modules.get(name):
+            for spelling in includes_of(text):
+                if foreign(name, spelling):
+                    includers[spelling].add(modules[name])
+
     def excused(unit, spelling):
-        if spelling in libraries:
-            allowed = libraries[spelling]
-            return modules.get(unit) in ([allowed] if isinstance(allowed, str) else allowed)
+        if foreign(unit, spelling):
+            return bool(modules.get(unit)) and (len(includers[spelling]) == 1 or spelling in shared)
 
         header = resolve(unit, spelling)
-        if header is None and spelling.endswith('.inc') and not spelling.startswith('<'):
+        if header is None:
             return True
 
         return header in macro_headers or header in reached and header in owners.get(unit, ())
@@ -900,21 +911,16 @@ def textual_include_sites(files, macro_headers, owners, libraries, modules):
         if spellings:
             sites[name] = spellings
 
-    return sites
+    return sites, includers
 
 
-def check_includes(files, macro_headers, owners, libraries):
-    """Rule 5: no #include outside the exceptions. `macro_headers` lists the project's macro headers, which include nothing themselves.
-    `libraries` maps each third-party header to the one module whose units include it."""
+def check_includes(files, macro_headers, owners, shared):
+    """Rule 5: no #include outside the exceptions. `macro_headers` lists the project's macro
+    headers, which include nothing themselves. `shared` lists the third-party headers several
+    modules include, each with its reason."""
     errors = []
 
     modules = unit_modules(files, owners)
-    included = {(module, spelling) for name, module in modules.items() if module
-                for spelling in includes_of((ROOT / name).read_text(errors='replace'))}
-    errors += [f'{owner} owns {spelling} but does not include it'
-               for spelling, owners_spec in sorted(libraries.items())
-               for owner in ([owners_spec] if isinstance(owners_spec, str) else owners_spec)
-               if (owner, spelling) not in included]
 
     for header in macro_headers:
         if header not in files:
@@ -922,11 +928,19 @@ def check_includes(files, macro_headers, owners, libraries):
         elif includes_of((ROOT / header).read_text()):
             errors.append(f'macro header {header} includes other headers')
 
-    sites = textual_include_sites(files, set(macro_headers), owners, libraries, modules)
+    sites, includers = textual_include_sites(files, set(macro_headers), owners, shared, modules)
 
-    errors += [f'{name} includes {spelling}' for name, found in sorted(sites.items()) for spelling in sorted(found)]
+    def site(name, spelling):
+        others = sorted(includers.get(spelling, set()) - {modules.get(name)})
+        if others and modules.get(name):
+            return f'{name} includes {spelling}, which {", ".join(others)} includes too; import it or list the header in shared_headers'
+        return f'{name} includes {spelling}'
+
+    errors += [site(name, spelling) for name, found in sorted(sites.items()) for spelling in sorted(found)]
+    errors += [f'{spelling} is in shared_headers, but only {", ".join(sorted(includers[spelling])) or "no module"} includes it'
+               for spelling in sorted(shared) if len(includers.get(spelling, ())) < 2]
     if errors:
-        raise RuntimeError('Includes outside the exceptions of rule 5:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 5: includes outside the exceptions:\n  ' + '\n  '.join(errors))
 
 
 TOKEN_RE = re.compile(r'''
