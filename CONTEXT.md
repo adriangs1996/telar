@@ -10,11 +10,17 @@ One running lifetime of Telar's backend, including its authoritative runtime
 model and the physical resources that support it until ordered shutdown.
 _Avoid_: Server, Runtime model
 
-**Runtime resources**:
+**Runtime handles**:
 The live processes, descriptors, sockets, workers and storage connections
 acquired for one runtime lifetime. They support the runtime model but are
 neither its state nor persistable checkpoint data.
-_Avoid_: Runtime model, Global state
+_Avoid_: Runtime resources (a resource is the owner below), Runtime model, Global state
+
+**Resource**:
+In the runtime's code, the one owner of a part of the runtime model, with the
+entries that run its code: a folder of `src/runtime/resources/`
+(`docs/build/runtime-architecture.md`).
+_Avoid_: Service, Manager
 
 **Runtime model**:
 The authoritative semantic state owned by one running runtime. Client
@@ -315,7 +321,8 @@ _Avoid_: Pane ownership, pane ancestry
 **Agent tracker**:
 The runtime authority that reconciles process, screen and lifecycle
 observations with the corresponding agents and publishes their client-facing
-state.
+state. In code it is `resources::Agents`; `agent_observation/` produces the
+observations it reconciles.
 _Avoid_: Agent registry, Agent observer, Agent repository
 
 **Open agent**:
@@ -453,10 +460,11 @@ official flow and revocable there alone. Setup records whether it is
 `pending`, `done` or `failed` as it last saw it.
 _Avoid_: Credentials sync, token copy
 
-**Dispatch**:
+**Machine dispatch**:
 Starting work on another machine: one CLI command, a worktree or an agent. The
 machine that dispatches sends what the work needs, such as commits, and a
-failure there never falls back to the local machine.
+failure there never falls back to the local machine. Unrelated to
+`src/runtime/dispatch/`, which runs the entries of the runtime's resources.
 _Avoid_: Remote exec, offload
 
 **Repository identity**:
