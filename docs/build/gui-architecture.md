@@ -205,8 +205,8 @@ Fuera de `ui`, un encabezado sigue textual solo si un fuente en C, Objective-C u
 incluye: los fuentes de Qt importan los módulos como cualquier otro, así que lo que solo ellos
 leían es una partición de su módulo (`core:terminal_size`, `terminal:screen`,
 `application:fold_map`). Los que quedan viven en `platform/` (`platform/font.h`, que posee
-`foundation/fonts`), y `header_owners` y `textual_boundaries` de `modules.json` dicen quién los
-posee y por qué siguen textuales.
+`foundation/fonts`): siguen textuales porque los incluye Objective-C++, y `header_owners` de
+`modules.json` dice qué módulo los posee.
 
 **Estado que ui sostiene.** Una clase con estado que no guarda la sesión sino cada ítem o ventana
 de ui, y que se lee en un camino caliente, sigue exportada con sus métodos: el gesto del ratón de

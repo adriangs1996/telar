@@ -44,9 +44,7 @@ def main():
     provided = provided_names(sources, interfaces, inventory['implicit_uses'])
 
     headers = {name for name in owned if name.endswith(('.h', '.hpp'))}
-    boundaries = inventory['textual_boundaries']
-    if headers != set(boundaries):
-        raise RuntimeError('Document each live textual boundary: ' + str(headers ^ set(boundaries)))
+    check_textual_boundaries(headers, owned, inventory['macro_headers'], inventory['textual_boundaries'])
     graph = {}
     for source, text in sources.items():
         name = interfaces[source]
@@ -912,6 +910,22 @@ def textual_include_sites(files, macro_headers, owners, shared, modules):
             sites[name] = spellings
 
     return sites, includers
+
+
+def check_textual_boundaries(headers, files, macro_headers, boundaries):
+    """Rule 5: a project header is a macro header, lies in OUTSIDE_RULE_5, or is reached from a C
+    or Objective-C(++) source, which cannot import; `boundaries` gives the reason of any other."""
+    reached, pending = set(), [name for name in files if name.endswith(FOREIGN_SUFFIXES)]
+    while pending:
+        name = pending.pop()
+        if name not in reached:
+            reached.add(name)
+            pending += [header for header in (resolve(name, s) for s in includes_of((ROOT / name).read_text(errors='replace'))) if header]
+    needed = {name for name in headers if name not in macro_headers and not name.startswith(OUTSIDE_RULE_5) and name not in reached}
+    errors = [f'{name} is a textual header with no reason; give one in textual_boundaries' for name in sorted(needed - boundaries.keys())]
+    errors += [f'{name} needs no entry in textual_boundaries; remove it' for name in sorted(boundaries.keys() - needed)]
+    if errors:
+        raise RuntimeError('Rule 5: textual headers:\n  ' + '\n  '.join(errors))
 
 
 def check_includes(files, macro_headers, owners, shared):
