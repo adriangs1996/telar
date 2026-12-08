@@ -169,11 +169,6 @@ namespace telar::msgpack {
       return token.kind == Kind::array ? token.bits : 0;
     }
 
-    // The same bytes as text and as the bytes a value holds.
-    std::span<const std::uint8_t> byteView(std::string_view text) noexcept {
-      return ds::asBytes(text);
-    }
-
   }
 
   tbc::val_a<std::string_view> Token::text() const noexcept {
@@ -541,7 +536,7 @@ namespace telar::msgpack {
       return;
     }
 
-    append(byteView(value));
+    append(ds::asBytes(value));
   }
 
   void Writer::binary(std::span<const std::uint8_t> value) noexcept {
