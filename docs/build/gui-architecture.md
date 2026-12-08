@@ -16,8 +16,7 @@ Una feature nunca importa otra feature ni `application`; `ui` nunca importa una 
 con el nombre (regla 1) y el namespace (regla 8) de cada módulo. Los tests pueden importar una
 feature directamente para probar sus casos de uso.
 
-`src/gui/platform/` es la frontera nativa, entre las features y `application` en
-`process_layers`: los fuentes en C, Objective-C y Objective-C++, sus encabezados y un módulo, `telar.gui.platform`, que exporta en
+`src/gui/platform/` es la frontera nativa, entre las features y `application`: los fuentes en C, Objective-C y Objective-C++, sus encabezados y un módulo, `telar.gui.platform`, que exporta en
 `telar::gui::platform` lo que esos fuentes comparten en C++ (el tubo de imágenes del portapapeles
 y la transferencia que completa una declaración adelantada de Objective-C++). Importa solo
 `telar.gui.foundation`. Los encabezados textuales de la GUI están todos aquí. Importan
@@ -36,8 +35,9 @@ herramientas.
   vocabulario se nombra corto (`Rect`) en todo `telar::gui`, como hasta ahora.
 - `application` es un módulo, `telar.gui.application`, con una partición por feature que expone
   (`application-history.cppm`), y exporta en `telar::gui::application::<feature>`.
-- Cada carpeta es un dominio de CMake, `telar_add_domain(gui features/history DEPS foundation/core …)`,
-  y figura en `process_layers.gui` de `modules.json`.
+- Cada carpeta es un dominio de CMake, `telar_add_domain(gui features/history DEPS foundation/core …)`;
+  el checker ordena los dominios por lo que importan, y `process_tops.gui` de `modules.json` pone
+  `qt`, `ui` y `tests` encima de todos.
 
 ## La interfaz de una feature
 

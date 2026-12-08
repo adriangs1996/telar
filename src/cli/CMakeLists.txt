@@ -18,7 +18,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_compile_definitions(cli-settings INTERFACE _GNU_SOURCE)
 endif()
 
-# The domains of docs/build/modules.json (process_layers), lowest first.
+# The domains; tools/check-cpp-modules.py orders them by what they import.
 #   console/   what a command prints and how it fails
 #   session/   reaching a runtime: finding or starting it and exchanging requests
 #   commands/  one folder per family of `telar FAMILY ...`

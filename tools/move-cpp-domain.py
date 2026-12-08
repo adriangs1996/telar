@@ -111,15 +111,6 @@ def rewrite_cmake(path, text, process, moves):
     return text
 
 
-def rewrite_layers(text, process, moves):
-    """The domains of process_layers in docs/build/modules.json."""
-    start = text.index('"process_layers"')
-    start = text.index(f'"{process}": [', start) + len(f'"{process}": [')
-    end = text.index(']', start)
-    block = re.sub(r'"([\w/]+)"', lambda match: '"' + moves.get(match[1], match[1]) + '"', text[start:end])
-    return text[:start] + block + text[end:]
-
-
 def seal(folder):
     """Give `folder` one entry of public_modules in place of those of the domains below it: the
     modules a unit outside the folder imports today. The domains inside then import each other
@@ -180,8 +171,15 @@ def fix_deps():
     files = set(subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard'],
                                         cwd=ROOT, text=True).splitlines())
     files = {name for name in files if (ROOT / name).is_file()}
+    read = lambda path: (ROOT / path).read_text()
+    sources = {name: read(name) for name in sorted(files) if name.startswith(checker.SCOPES) and name.endswith('.cppm')}
+    interfaces = checker.interface_inventory(sources)
+    graph = {interfaces[path]: checker.imports_of(interfaces[path], text) for path, text in sources.items()}
+    generated = checker.generated_modules(files, read)
+    imports = checker.unit_imports({name for name in files if name.startswith(checker.SCOPES)}, graph | generated)
+    layers = checker.process_layers(files, read, inventory['process_tops'], generated, imports)
     try:
-        checker.check_domain_targets(inventory['process_layers'], files, lambda path: (ROOT / path).read_text())
+        checker.check_domain_targets(layers, files, read)
         return
     except RuntimeError as error:
         lines = str(error).splitlines()[1:]
@@ -196,7 +194,7 @@ def fix_deps():
         (added if missing else removed).add(found[4])
 
     for (path, process, domain), (added, removed) in changes.items():
-        order = inventory['process_layers'][process]
+        order = layers[process]
         text = (ROOT / path).read_text()
         call = re.search(rf'telar_add_domain\({process} {re.escape(domain)}\b([^()]*)\)', text)
         body = call[1]
@@ -276,8 +274,6 @@ def main():
             result = result.replace(key, value)
         if name.endswith(CMAKE):
             result = rewrite_cmake(name, result, arguments.process, moves)
-        if name == 'docs/build/modules.json':
-            result = rewrite_layers(result, arguments.process, moves)
         if result != text:
             path.write_text(result)
             changed += 1

@@ -277,13 +277,6 @@ class DomainTargets(unittest.TestCase):
     def test_accepts_deps_that_match_the_imports(self):
         self.assertEqual(check_domains(domain_files('platform terminal')), 1)
 
-    def test_rejects_a_dependency_above_the_domain(self):
-        with self.assertRaisesRegex(RuntimeError, r'telar_add_domain\(runtime http\) depends on proxy, which is not below http'):
-            check_domains(domain_files('platform terminal', extra={
-                'src/runtime/http/CMakeLists.txt': 'telar_add_domain(runtime http DEPS proxy)\n',
-                'src/runtime/http/message/message.cppm': 'export module telar.runtime.http.message;\nimport telar.runtime.proxy.relay;\n',
-            }))
-
     def test_rejects_an_imported_domain_missing_from_deps(self):
         with self.assertRaisesRegex(RuntimeError, r'telar_add_domain\(runtime proxy\) does not depend on platform, but '
                                     'src/runtime/proxy/relay/relay.cpp imports telar.runtime.platform.socket'):
@@ -302,10 +295,30 @@ class DomainTargets(unittest.TestCase):
     def test_rejects_a_domain_outside_its_folder_or_the_layers(self):
         with self.assertRaisesRegex(RuntimeError, 'belongs in src/runtime/proxy/CMakeLists.txt'):
             check_domains({'src/runtime/CMakeLists.txt': 'telar_add_domain(runtime proxy)\n'})
-        with self.assertRaisesRegex(RuntimeError, 'names no domain of process_layers'):
-            check_domains({'src/runtime/tests/CMakeLists.txt': 'telar_add_domain(runtime tests)\n'})
         with self.assertRaisesRegex(RuntimeError, 'depends on cache, which is no domain of runtime'):
             check_domains(domain_files('platform terminal cache'))
+
+
+class ProcessLayers(unittest.TestCase):
+    LISTS = {'src/runtime/http/CMakeLists.txt': 'telar_add_domain(runtime http)\n',
+             'src/runtime/proxy/CMakeLists.txt': 'telar_add_domain(runtime proxy)\n'}
+
+    def layers(self, imports):
+        return checker.process_layers(set(self.LISTS), self.LISTS.get, {'runtime': ['tests']}, {}, imports)
+
+    def test_a_domain_comes_after_what_it_imports_and_the_tops_last(self):
+        self.assertEqual(self.layers({'telar.runtime.http.message': {'telar.runtime.proxy.relay'}})['runtime'],
+                         ['proxy', 'http', 'tests'])
+
+    def test_rejects_domains_that_import_each_other(self):
+        with self.assertRaisesRegex(RuntimeError, 'Rule 2: domains of runtime import each other'):
+            self.layers({'telar.runtime.http.message': {'telar.runtime.proxy.relay'},
+                         'telar.runtime.proxy.relay:hosts': {'telar.runtime.http.parser'}})
+
+    def test_rejects_a_domain_importing_a_top(self):
+        layers = self.layers({})
+        with self.assertRaisesRegex(RuntimeError, 'telar.runtime.http.message -> telar.runtime.tests.peer imports upward'):
+            checker.check_process_layers(layers, {'telar.runtime.http.message': {'telar.runtime.tests.peer'}})
 
 
 NESTED_LAYERS = {'gui': ['core', 'foundation/text', 'features/terminal/screen', 'features/terminal/links', 'tests']}
@@ -333,13 +346,6 @@ class NestedDomains(unittest.TestCase):
     def test_accepts_nested_deps_that_match_the_imports(self):
         files = nested_files()
         self.assertEqual(checker.check_domain_targets(NESTED_LAYERS, set(files), files.__getitem__), 2)
-
-    def test_rejects_a_nested_dependency_above_the_domain(self):
-        files = nested_files()
-        files['src/gui/features/terminal/screen/CMakeLists.txt'] = 'telar_add_domain(gui features/terminal/screen\n  DEPS features/terminal/links)\n'
-        files['src/gui/features/terminal/screen/screen.cppm'] = 'export module telar.gui.features.terminal.screen;\nimport telar.gui.features.terminal.links;\n'
-        with self.assertRaisesRegex(RuntimeError, r'depends on features/terminal/links, which is not below features/terminal/screen'):
-            checker.check_domain_targets(NESTED_LAYERS, set(files), files.__getitem__)
 
     def test_a_domain_leaves_out_the_domains_it_excludes(self):
         files = nested_files()

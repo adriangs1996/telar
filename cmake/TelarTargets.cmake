@@ -163,7 +163,7 @@ endfunction()
 # telar_add_domain(<process> <domain> [SOURCES <file>...] [MACOS_SOURCES <file>...]
 #                  [LINUX_SOURCES <file>...] [INCLUDES <directory>...]
 #                  [EXCLUDE <folder>...] [DEPS <domain or target>...] [CHECKS <check>...])
-# A domain of a process (docs/build/modules.json, process_layers) as the library
+# A domain of a process as the library
 # <process>-<domain>, aliased telar::<process>::<domain>, from the folder whose
 # CMakeLists.txt declares it, below the folder of telar_process(<process>). A domain may be
 # a nested folder, features/terminal/links: its target and alias spell the folders with

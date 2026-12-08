@@ -25,7 +25,7 @@ target_link_libraries(gui-settings INTERFACE tbc::tbc telar::shell telar::render
 target_include_directories(gui-settings INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(gui-settings INTERFACE telar::config telar::machines gui-harfbuzz deps::ghostty_vt)
 
-# The module domains of docs/build/modules.json (process_layers), lowest first.
+# The folders of the module domains; tools/check-cpp-modules.py orders them by what they import.
 foreach(domain IN ITEMS foundation features
     platform
     application)

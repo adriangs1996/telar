@@ -143,7 +143,8 @@ else()
   target_link_libraries(runtime-settings INTERFACE util)
 endif()
 
-# The domains of docs/build/modules.json (process_layers), lowest first.
+# The domains. tools/check-cpp-modules.py orders them by what they import; here the order of
+# resources/ is the order of the entry table.
 foreach(domain IN ITEMS diagnostics fuzzy_match transport dispatch server/config host traffic/proxy/authenticate traffic/proxy/client_configuration sqlite workers resources/completion/suggestions
     terminal/shell_integration resources/completion/words resources/completion/shell_words git nvim terminal shell_events
     terminal/command_capture terminal/graphics agent_observation traffic/tap agent_observation/pane_observer

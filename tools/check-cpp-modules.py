@@ -4,6 +4,7 @@ textual boundaries."""
 import argparse
 import collections
 import functools
+import graphlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -67,9 +68,10 @@ def main():
                                          lambda path: (ROOT / path).read_text(errors='replace'))
     imports = unit_imports(owned, graph)
     check_library_layers(inventory['library_layers'], interfaces, imports)
-    check_process_layers(inventory['process_layers'], imports)
-    domains = check_domain_targets(inventory['process_layers'], owned, lambda path: (ROOT / path).read_text())
-    tests = check_test_placement(inventory['process_layers'], inventory['library_layers'], owned,
+    layers = process_layers(owned, lambda path: (ROOT / path).read_text(), inventory['process_tops'], generated, imports)
+    check_process_layers(layers, imports)
+    domains = check_domain_targets(layers, owned, lambda path: (ROOT / path).read_text())
+    tests = check_test_placement(layers, inventory['library_layers'], owned,
                                  lambda path: (ROOT / path).read_text(errors='replace'),
                                  inventory.get('import_rules', {}).get('src/gui/ui', ()))
     check_cycles(imports)
@@ -211,7 +213,7 @@ def check_library_layers(layers, interfaces, imports):
 
 def component(name, layers):
     """`lib/<library>` for a library module. For a process module, `<process>/<domain>`: the
-    longest folder of `process_layers` that holds the module, so a domain may be nested
+    longest folder of `layers` (process_layers) that holds the module, so a domain may be nested
     (`gui/features/terminal/links`); a module below none of them names its top folder."""
     parts = name.split(':')[0].split('.')
     if parts[1] not in PROCESSES:
@@ -225,16 +227,50 @@ def component(name, layers):
     return f'{parts[1]}/{parts[2]}'
 
 
+def process_layers(files, read, tops, generated, imports):
+    """Rule 2: the components of each process, lowest first: its domains, the telar_add_domain
+    calls and the entry tables, in the topological order of what their modules import, then the
+    folders `process_tops` in modules.json places above every domain. Rule 7 keeps each domain's
+    DEPS equal to those imports."""
+    domains = {process: set() for process in PROCESSES}
+    for path in sorted(name for name in files if name.endswith('CMakeLists.txt')):
+        for process, domain, _ in domain_declarations(path, read(path)):
+            domains[process].add(domain)
+    for table in generated:
+        domains[table.split('.')[1]].add('/'.join(table.split('.')[2:]))
+
+    graphs = {process: {domain: set() for domain in sorted(found)} for process, found in domains.items()}
+    for name, dependencies in imports.items():
+        source = component(name, domains)
+        process, _, domain = source.partition('/')
+        if domain not in graphs.get(process, {}):
+            continue
+        for dependency in dependencies:
+            target = component(dependency, domains)
+            if target != source and target.startswith(process + '/') and target[len(process) + 1:] in graphs[process]:
+                graphs[process][domain].add(target[len(process) + 1:])
+
+    layers = {}
+    for process, graph in graphs.items():
+        try:
+            layers[process] = [*graphlib.TopologicalSorter({domain: sorted(graph[domain]) for domain in graph}).static_order(),
+                               *tops.get(process, ())]
+        except graphlib.CycleError as error:
+            raise RuntimeError(f'Rule 2: domains of {process} import each other: ' + ' -> '.join(error.args[1])) from None
+
+    return layers
+
+
 def check_process_layers(layers, imports):
     """Rule 2: a module imports only downward. Libraries sit below every process, and
-    `process_layers` in modules.json orders the components of each process, lowest first. A
-    process reaches only libraries and its own components."""
+    `layers` (process_layers) orders the components of each process, lowest first. A process
+    reaches only libraries and its own components."""
     position = {f'{process}/{folder}': index
                 for process, folders in layers.items() for index, folder in enumerate(folders)}
     unplaced = {component(name, layers) for name in imports} - position.keys()
     unplaced = sorted(name for name in unplaced if not name.startswith('lib/'))
     if unplaced:
-        raise RuntimeError('Rule 2: place each component in process_layers: ' + ', '.join(unplaced))
+        raise RuntimeError('Rule 2: make each folder a domain (telar_add_domain) or list it in process_tops: ' + ', '.join(unplaced))
 
     def downward(source, target):
         upper, lower = component(source, layers), component(target, layers)
@@ -282,8 +318,7 @@ def domain_declarations(path, text):
 def check_domain_targets(layers, files, read):
     """Rule 7: a domain target (telar_add_domain) declares in DEPS exactly the domains of its
     process that its files import: the module interfaces below its folder and its sources.
-    A DEPS entry names a lower domain of `process_layers`, since the target links it; a domain
-    imported but missing from DEPS builds only while another dependency happens to bring it,
+    A domain imported but missing from DEPS builds only while another dependency happens to bring it,
     and one declared but not imported relinks the target for nothing. DEPS entries that name
     a target rather than a domain (telar::config) are not checked. A domain may be a nested
     folder (`features/terminal/links`); EXCLUDE leaves out the folders below it that are
@@ -297,17 +332,11 @@ def check_domain_targets(layers, files, read):
             if path != f'{folder}/CMakeLists.txt':
                 errors.append(f'{where} belongs in {folder}/CMakeLists.txt')
                 continue
-            order = [name for name in layers.get(process, []) if name != 'tests']
-            if domain not in order:
-                errors.append(f'{where} names no domain of process_layers')
-                continue
-
+            order = layers[process]
             declared = [name for name in arguments.get('DEPS', []) if re.fullmatch(r'[a-z0-9_]+(/[a-z0-9_]+)*', name)]
             for name in declared:
                 if name not in order:
                     errors.append(f'{where} depends on {name}, which is no domain of {process}')
-                elif order.index(name) >= order.index(domain):
-                    errors.append(f'{where} depends on {name}, which is not below {domain} in process_layers')
 
             excluded = tuple(f'{folder}/{name}/' for name in arguments.get('EXCLUDE', []))
             compiled = [name for name in files if name.startswith(folder + '/') and name.endswith('.cppm')
@@ -326,10 +355,10 @@ def check_domain_targets(layers, files, read):
                         imported.setdefault(owner[len(process) + 1:], f'{source} imports {name}')
             for name in sorted(imported.keys() - set(declared), key=order.index):
                 errors.append(f'{where} does not depend on {name}, but {imported[name]}')
-            for name in sorted(set(declared) - imported.keys()):
+            for name in sorted(set(declared) & set(order) - imported.keys()):
                 errors.append(f'{where} depends on {name}, which none of its files imports')
     if errors:
-        raise RuntimeError('Domain targets against their imports:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 7: domain targets against their imports:\n  ' + '\n  '.join(errors))
 
     return count
 
