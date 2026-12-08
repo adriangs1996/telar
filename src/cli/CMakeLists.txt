@@ -26,7 +26,7 @@ foreach(domain IN ITEMS console/command_error console/output console/render cons
     session/control_session commands/monitor session/runtime_observer session/server
     commands/worktree_git commands/history commands/hooks commands/integration commands/plugin
     commands/project_setup commands/window commands/hook commands/machine_gateway commands/tab
-    commands/worktree commands/machine commands/launch_commands commands/review)
+    commands/worktree commands/machine commands/launch_commands commands/review commands/html)
   add_subdirectory(${domain})
 endforeach()
 
@@ -42,7 +42,7 @@ target_link_libraries(telar PRIVATE cli-console-command_error cli-console-output
   cli-console-command_limit cli-session-control_session cli-commands-monitor cli-session-runtime_observer
   cli-session-server cli-commands-worktree_git cli-commands-history cli-commands-hooks
   cli-commands-integration cli-commands-plugin cli-commands-project_setup cli-commands-window
-  cli-commands-hook cli-commands-tab cli-commands-worktree cli-commands-launch_commands cli-commands-review cli-launch)
+  cli-commands-hook cli-commands-tab cli-commands-worktree cli-commands-launch_commands cli-commands-review cli-commands-html cli-launch)
 # Nothing loads symbols from telar. Exporting none spares dyld from coalescing
 # every weak template instantiation against libc++ on each start, which
 # `hook` pays per agent event.

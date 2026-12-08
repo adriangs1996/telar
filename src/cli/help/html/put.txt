@@ -1,0 +1,17 @@
+telar html put: Keep a page with the runtime and print the rows the window draws it over
+
+Usage: telar html put [FILE|-] [--title TEXT] [--id ID] [--rows N] [--json] [--socket PATH]
+
+Reads the page from FILE, or from standard input, at most 1 MiB of UTF-8. TITLE names
+it in lists, copies and history searches, at most 256 bytes. `--id ID` puts a new
+version of page ID: every view of it reloads in place and its state stays, so nothing
+is printed again.
+
+Effects: inside a Telar pane, a new page is printed as N tagged rows, one per line.
+The window the person last typed in lays the page out at the pane's width and gives
+N, about half a second; without a window, or with `--rows N` (1 to 200), N is that.
+A page taller than its rows scrolls inside them.
+
+Results: the rows; outside a Telar pane, or with --id, `t:ID version V`; with --json,
+JSON `id` and `version` and no rows (`telar html show ID` prints them). Exit 0; 1 for
+a page past 1 MiB, one that is not UTF-8, or an ID the runtime does not keep.

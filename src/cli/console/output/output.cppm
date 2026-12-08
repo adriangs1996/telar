@@ -77,6 +77,7 @@ export {
       monitor,
       edit,
       review,
+      html,
       count,
     };
 

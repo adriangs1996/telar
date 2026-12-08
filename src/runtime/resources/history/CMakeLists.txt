@@ -24,6 +24,7 @@ telar_add_entry(history watch)
 telar_add_entry(history store_documents)
 telar_add_entry(history read_documents)
 telar_add_entry(history watch_documents)
+telar_add_entry(history publish_documents)
 telar_add_entry(history record_agent_command)
 telar_add_entry(history record_command)
 

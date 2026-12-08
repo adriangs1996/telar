@@ -29,6 +29,7 @@ Execution (runtime-owned, no terminal)
   file            Publish a file from standard input, or write one to standard output, byte-exact
   clipboard       Read text or an encoded image from the runtime machine's clipboard
   render          Show a Markdown file as a native document in this pane, or as styled text elsewhere
+  html            Show an HTML page in this pane and share its state with the person using it
 
 Machines (other computers)
   machine         Save, check and set up other machines; `telar --machine LABEL COMMAND...` runs a command there

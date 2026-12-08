@@ -342,6 +342,7 @@
     ],
     "src/cli/commands/history": [],
     "src/cli/commands/hook": [],
+    "src/cli/commands/html": [],
     "src/cli/commands/hooks": [
       "telar.cli.commands.hooks.command",
       "telar.cli.commands.hooks.session"

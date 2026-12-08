@@ -21,6 +21,7 @@ import telar.cli.commands.worktree_git;
 import telar.cli.console.render;
 import telar.cli.commands.monitor;
 import telar.cli.commands.review;
+import telar.cli.commands.html;
 import telar.cli.console.command_error;
 import telar.platform.error;
 import telar.base.memory.allocators;
@@ -75,6 +76,8 @@ namespace telar::runtime::cli {
         return runRuntime(memory, RuntimeOptions::parse(options));
       case Family::review:
         return review::run(memory, review::Options::parse(options));
+      case Family::html:
+        return html::run(memory, html::Options::parse(options));
       case Family::process:
       case Family::monitor:
         return monitor::run(memory, monitor::Options::parse(family, options));

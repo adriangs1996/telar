@@ -1,0 +1,16 @@
+telar html set: Write keys of a page's state, as the agent
+
+Usage: telar html set ID KEY=VALUE... [--json] [--socket PATH]
+       telar html set ID '{"KEY":VALUE,...}' [--json] [--socket PATH]
+
+A VALUE that is JSON is written as it is (`count=3`, `done=true`, `items=[1,2]`);
+any other text is written as a JSON string (`name=Ada`). `KEY=` and a JSON `null`
+remove the key. Keys are at most 256 bytes, values 64 KiB, and the state of a page
+at most 1 MiB.
+
+Effects: every view of the page and every `telar html watch` is told the keys, with
+`agent` as their origin. A field the person is typing in keeps what they type until
+they leave it.
+
+Results: nothing, or JSON `revision` with --json. Exit 0; 1 for an ID the runtime
+does not keep, or a state that would pass 1 MiB: nothing of it is written then.
