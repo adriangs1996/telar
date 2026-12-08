@@ -232,5 +232,5 @@ the package's channels. Closing Desktop does not trigger any of this recovery.
 
 ```sh
 cmake --build out/dev --target telar-runtime runtime-plugins-tests runtime-traffic-tap-tests runtime-traffic-proxy-tests
-ctest --test-dir out/dev -L '^runtime\.(plugins|vocabulary|proxy)$' --output-on-failure
+ctest --test-dir out/dev -L '^runtime\.(plugins|traffic\.proxy)$' --output-on-failure
 ```

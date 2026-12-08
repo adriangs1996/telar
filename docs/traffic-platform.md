@@ -1,5 +1,9 @@
 # Traffic applications on the C++ runtime
 
+> **Desktop** in this document is an earlier Lua client that no longer exists. Today the
+> `telar.traffic` Lua API runs in the runtime's plugin workers: see
+> [traffic-workers.md](traffic-workers.md).
+
 Target contract for the requested traffic platform. Packet observation is
 documented in [traffic-capture.md](traffic-capture.md); implemented flow events,
 transparent TLS and stream hooks are documented in [traffic-flows.md](traffic-flows.md).
@@ -9,25 +13,18 @@ export across Desktop reconnects. [Persistent runtime traffic workers](traffic-w
 support digest-bound observation, interception, recording and administration
 grants with live revocation and isolated recording namespaces.
 [Runtime administration](traffic-control.md) is implemented with an explicit
-account-level grant. On 2026-10-29, the user reported passing native Lua-driven
-capture/redirect activation, binary relay, cleanup and restored direct connections.
+account-level grant.
 Repeater workflows belong to client applications.
 
 The [transparent TCP adapter](transparent-redirect.md) selects
 local connections by runtime account and numeric destination, with optional
 birth-pinned process selection. The administration API resolves exact DNS names
 to an activation-time numeric snapshot without privileging DNS resolution.
-Process ownership, DNS bounds and numeric authorization pass native tests;
-privileged process/domain selection also passed on 2026-10-30. Its root helper
+Process ownership, DNS bounds and numeric authorization pass native tests. Its root helper
 uses a private utun for discovery and exact PF rules for socket handoff to the
 C++ runtime. Explicit incoming-only and combined direction selection is also
 implemented for active local non-loopback destinations, with a socket-account
-check before handoff. Incoming-only and combined IPv4 forwarding passed native
-acceptance on 2026-10-30. On 2026-10-27, the user reported passing combined native acceptance
-for IPv4/IPv6 loopback and IPv4 LAN forwarding, destination exclusion, concurrent
-helpers, crash recovery and cleanup. Native loopback packet capture through
-Desktop Lua also passed. Explicitly bound IPv4 LAN sockets on `en0` passed capture
-and forwarding on 2026-10-30. VPN and incoming IPv6 remain unverified.
+check before handoff. VPN and incoming IPv6 remain unverified.
 
 The proxy provides traffic infrastructure for user applications. It does not
 derive agent lifecycle state from network activity. Capture, forwarding, TLS
@@ -65,11 +62,9 @@ through TUN and preserves more-specific LAN, loopback and VPN routes.
 | C++ `traffic/proxy/` | Authenticated CONNECT, bounded connections, DNS resolution, forwarding, privileged transparent TCP socket ingress, HTTP/1 and terminating HTTP/2 message editing; incoming-only and combined IPv4 forwarding acceptance passed | Incoming IPv6 and VPN forwarding acceptance |
 | C++ `traffic/redirect/` | Numeric IPv4/IPv6 TCP selection, optional outgoing process ownership and DNS address snapshots, explicit incoming/both modes for local destinations, private PF activation/recovery, root-owned egress and socket-account-checked handoff; process/domain, incoming/both IPv4, bound IPv4 LAN and helper lifecycle acceptance passed | Incoming IPv6, DNS refresh, VPN/bound remote-IPv6 checks and platform adapters |
 | C++ `traffic/` | C++ libpcap helper, interface discovery, private data channel, BPF subscriptions, bounded IPv4/IPv6 fragment and TCP reconstruction, structured UDP/ICMP messages, packet/flow/HTTP delivery, ordered decisions, bounded recording/query and PCAPNG export; native loopback/LAN, bound IPv4 LAN, virtual-interface lifecycle and offline fragment/datagram delivery to Lua passed | VPN capture acceptance and durable archives |
-| C++ `traffic/tls/` and `traffic/proxy/trust/` | CA persistence, leaf minting, origin verification, ALPN, trust installation/removal/rotation, app-facing certificate/status/control, session-safe signer replacement and staged failure events; forced TLS 1.2/1.3, pinning rejection and opaque exclusion fixtures pass; actual Chrome/user-keychain installation, rotation, publication-failure recovery and removal passed | Native fault injection of partial OS trust-command rollback; browsers with private trust stores |
+| C++ `traffic/proxy/runtime/tls/` and `lib/tls` | CA persistence, leaf minting, origin verification, ALPN, trust installation/removal/rotation, app-facing certificate/status/control, session-safe signer replacement and staged failure events; forced TLS 1.2/1.3, pinning rejection and opaque exclusion fixtures pass; actual Chrome/user-keychain installation, rotation, publication-failure recovery and removal passed | Native fault injection of partial OS trust-command rollback; browsers with private trust stores |
 | C++ `traffic/exchange_capture/` | HTTP/1 and HTTP/2 capture, byte quotas, decoding and joining; completed exchanges retained through runtime recordings | Cross-source passive/proxy packet correlation |
 | C++ `plugins/` | Digest-bound traffic grants with live revocation, isolated persistent Lua workers, subscriptions, ordered inline decisions, package-bound control/recording and bounded crash recovery | Configuration reload and app management from Desktop |
-| Desktop `ui/api.lua` | Runtime subscriptions, asynchronous I/O, Lua UI, traffic subscriptions, scoped hooks, runtime capture/redirect and CA administration, recording/query/PCAPNG | Package-bound traffic permissions |
-| Go `src/proxy/` | macOS/Linux TUN adapters, TCP netstack, IPv4/IPv6 forwarding and TLS detection | Telar IPC, full interface observation and interception decisions |
 
 These paths are independent of the agent tracker. Existing tap callbacks
 receive completed captured exchanges and return notification effects; they
@@ -288,7 +283,7 @@ establish capture or interception support.
 
 ## Acceptance evidence
 
-The delivery scope above remains the completion checklist. Evidence below is
+A record of the native runs made with the earlier Desktop client. The delivery scope above remains the completion checklist. Evidence below is
 limited to the exercised paths; a prepared verifier is not a passing native run.
 
 | Delivery | Verified evidence | Remaining native acceptance |

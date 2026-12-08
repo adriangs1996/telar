@@ -1,5 +1,9 @@
 # Runtime traffic recordings
 
+> **Desktop** in this document is an earlier Lua client that no longer exists. Today the
+> `telar.traffic` Lua API runs in the runtime's plugin workers: see
+> [traffic-workers.md](traffic-workers.md).
+
 `telar.traffic.recordings` retains bounded packet, datagram, flow and completed HTTP events
 inside the C++ runtime. Closing Desktop does not stop a recording. A new client
 can list its sessions and resume reading by cursor. Recordings are held in memory;
@@ -138,8 +142,7 @@ export format through their ordinary filesystem API.
 ## Verification
 
 ```sh
-cmake --build out/dev --target traffic-recording-tests
-ctest --test-dir out/dev -R '^traffic-recording-tests$' --output-on-failure
+just domain-test runtime.traffic -R '^runtime\.traffic\.traffic_recording\.'
 ```
 
 Unit checks cover count/byte/age retention, gaps, pagination, binary payloads,

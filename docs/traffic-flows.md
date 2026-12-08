@@ -1,5 +1,9 @@
 # Flow events and inline stream hooks
 
+> **Desktop** in this document is an earlier Lua client that no longer exists. Today the
+> `telar.traffic` Lua API runs in the runtime's plugin workers: see
+> [traffic-workers.md](traffic-workers.md).
+
 The C++ runtime exposes passive TCP reconstruction, forwarded stream events,
 transparent TLS inspection and asynchronous hooks to Desktop Lua. The capture
 helper and redirect helper are independent privileged processes. The runtime,
@@ -357,25 +361,11 @@ range. Clearing HTTP rows preserves known losses; a new capture resets the
 capture-specific counters. Loss details use a second footer line and do not
 replace a capture error's status message.
 
-The module `traffic_inspector` is a small Desktop app that lists captured HTTP
-requests, filters literal domain substrings and shows bounded binary-safe
-header/body previews. Open it from a Desktop Lua callback:
-
-```lua
-require("telar.workbench").command("view", { module = "traffic_inspector" })
-```
-
-Enable HTTP capture and route the selected TLS destinations as above. The app
-retains at most 200 entries and 2 MiB of preview data, clips each header/body
-preview at 4 KiB, supports pause/clear, reports subscription errors and drops,
-and unsubscribes on unmount. History storage and repeater workflows remain
-client features. The example does not install trust or change redirection.
-
 ## Verification
 
 ```sh
-cmake --build out/dev --target telar-runtime runtime-tests runtime-traffic-tests runtime-traffic-proxy-tests runtime-traffic-proxy-runtime-tls-tests telar-tls-tests
-ctest --test-dir out/dev -L '^(runtime\.(integration|traffic|proxy|tls)|lib\.tls)$' --output-on-failure
+cmake --build out/dev --target telar-runtime runtime-tests runtime-traffic-tests runtime-traffic-proxy-tests telar-tls-tests
+ctest --test-dir out/dev -L '^(runtime\.(integration|traffic|traffic\.proxy)|lib\.tls)$' --output-on-failure
 ctest --test-dir out/dev -R '^redirect-check-tests$' --output-on-failure
 ```
 

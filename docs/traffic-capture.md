@@ -1,5 +1,9 @@
 # Traffic subscriptions on the C++ runtime
 
+> **Desktop** in this document is an earlier Lua client that no longer exists. Today the
+> `telar.traffic` Lua API runs in the runtime's plugin workers: see
+> [traffic-workers.md](traffic-workers.md).
+
 The C++ runtime publishes interface packets, UDP/ICMP datagrams, reconstructed TCP flows, forwarded
 streams and captured HTTP exchanges to Desktop Lua. Selected local TCP
 connections use the [transparent PF adapter](transparent-redirect.md).
@@ -201,8 +205,8 @@ Import a PCAP through the same data channel. Every imported event is labelled
 From the repository root, run the focused checks:
 
 ```sh
-cmake --build out/dev --target telar-runtime runtime-tests runtime-traffic-tests runtime-plugins-tests runtime-traffic-proxy-runtime-tls-tests telar-tls-tests
-ctest --test-dir out/dev -L '^(runtime\.(integration|traffic|plugins|tls)|lib\.tls)$' --output-on-failure
+cmake --build out/dev --target telar-runtime runtime-tests runtime-traffic-tests runtime-plugins-tests telar-tls-tests
+ctest --test-dir out/dev -L '^(runtime\.(integration|traffic|traffic\.proxy|plugins)|lib\.tls)$' --output-on-failure
 ```
 
 The virtual-interface fixture `traffic-interface-probe` creates only its own

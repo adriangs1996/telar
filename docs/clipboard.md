@@ -68,9 +68,9 @@ clipboard requests then fail explicitly. Static headless Linux distribution
 builds default to this setting, preserving their dependency-free linkage.
 
 ```sh
-cmake --build out/dev --target telar telar-runtime runtime-clipboard-tests
+cmake --build out/dev --target telar telar-runtime runtime-server-tests
 ctest --test-dir out/dev \
-  -R '^(runtime-clipboard-tests|clipboard-cli-tests|cli-help-tests)$' --output-on-failure
+  -R '^(runtime\.server\.(runtime|control)_clipboard\.|clipboard-cli-tests$|cli-help-tests$)' --output-on-failure
 ```
 
 On Linux, `-DTELAR_CLIPBOARD_INTEGRATION_TESTS=ON` adds
