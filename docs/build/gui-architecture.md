@@ -1,28 +1,28 @@
 # Arquitectura de `src/gui`
 
-`src/gui` se corta por casos de uso. Cuatro capas, de abajo arriba:
+`src/gui` se corta por casos de uso. Cuatro capas, de abajo arriba, más la frontera nativa
+(`platform`) y los envoltorios de Qt (`qt`):
 
 | Capa | Carpeta | Qué contiene | Importa, de `telar.gui.*` |
 |---|---|---|---|
 | foundation | `src/gui/foundation/<x>/` | Vocabulario sin casos de uso: tipos de valor, geometría, texto, fuentes, teclas, acciones, el modelo que informa el runtime, servicios del sistema | solo `telar.gui.foundation` |
 | features | `src/gui/features/<x>/`, `features/terminal/<x>/` | Una feature por grupo de casos de uso relacionados; un módulo profundo cada una | solo `telar.gui.foundation` |
 | application | `src/gui/application/` | La sesión de una máquina, el enrutado del protocolo del runtime, los casos de uso que cruzan features y la presentación compuesta | `telar.gui.features`, `telar.gui.foundation` |
-| ui | `src/gui/ui/` | La capa Qt: controladores, ítems y QML | `telar.gui.application`, `telar.gui.foundation` |
+| ui | `src/gui/ui/` | La capa Qt: controladores, ítems y QML | `telar.gui.application`, `telar.gui.foundation`, `telar.gui.platform`, `telar.gui.qt`, `telar.gui.ui` |
+| qt | `src/gui/qt/` | Qt como módulos (`telar.gui.qt`), los adaptadores Qt de Linux de `platform` (`qt/platform`) y el soporte de los tests de Qt | sin `import_rules` |
 
 Una feature nunca importa otra feature ni `application`; `ui` nunca importa una feature.
-`tools/check-cpp-modules.py` lo comprueba (regla 9, `import_rules` en `modules.json`), junto
+`tools/check-cpp-modules.py` lo comprueba (regla 13, `import_rules` en `modules.json`), junto
 con el nombre (regla 1) y el namespace (regla 8) de cada módulo. Los tests pueden importar una
 feature directamente para probar sus casos de uso.
 
 `src/gui/platform/` es la frontera nativa, entre las features y `application` en
-`process_layers`: los fuentes en C, Objective-C y Objective-C++, sus encabezados, los adaptadores
-Qt de Linux que los implementan y un módulo, `telar.gui.platform`, que exporta en
+`process_layers`: los fuentes en C, Objective-C y Objective-C++, sus encabezados y un módulo, `telar.gui.platform`, que exporta en
 `telar::gui::platform` lo que esos fuentes comparten en C++ (el tubo de imágenes del portapapeles
 y la transferencia que completa una declaración adelantada de Objective-C++). Importa solo
-`telar.gui.foundation` y su propio módulo, e incluye textualmente los encabezados que una feature
-comparte con Objective-C++ (`features/terminal/attachments/*.hpp`). Fuera de
-`platform`, solo los tests y las herramientas importan `telar.gui.platform`; `ui` y `main.cpp`
-incluyen sus encabezados.
+`telar.gui.foundation`. Los encabezados textuales de la GUI están todos aquí. Importan
+`telar.gui.platform` los adjuntos y el portapapeles de `ui`, `qt/platform`, los tests y las
+herramientas.
 
 ## Carpeta = módulo = namespace
 
@@ -204,16 +204,9 @@ alcanza por `Access` (`sharesImages`, `sharedImage`, `recoverRuntime`, `report`)
 Fuera de `ui`, un encabezado sigue textual solo si un fuente en C, Objective-C u Objective-C++ lo
 incluye: los fuentes de Qt importan los módulos como cualquier otro, así que lo que solo ellos
 leían es una partición de su módulo (`core:terminal_size`, `terminal:screen`,
-`application:fold_map`). El encabezado que queda vive en la carpeta del módulo que lo posee
-(`foundation/core/memory.hpp`, `features/terminal/attachments/types.hpp`), y `header_owners` y
-`textual_boundaries` de `modules.json` dicen quién lo posee y por qué sigue textual.
-
-Un encabezado textual de `foundation` (`foundation/core/wheel_accumulator.hpp`) declara sus
-nombres en el namespace inline del módulo que lo posee
-(`telar::gui::inline foundation::inline core`), y ese módulo los reexporta con `using` desde su
-fragmento global (`core-wheel.cppm`). Así un fuente de Qt que incluye el encabezado después de
-importar el módulo nombra una sola entidad. Reexportar desde el namespace inline nombres que el
-encabezado declara en `telar::gui` los deja ambiguos en ese mismo fuente.
+`application:fold_map`). Los que quedan viven en `platform/` (`platform/font.h`, que posee
+`foundation/fonts`), y `header_owners` y `textual_boundaries` de `modules.json` dicen quién los
+posee y por qué siguen textuales.
 
 **Estado que ui sostiene.** Una clase con estado que no guarda la sesión sino cada ítem o ventana
 de ui, y que se lee en un camino caliente, sigue exportada con sus métodos: el gesto del ratón de
@@ -253,10 +246,7 @@ primaria (`copy_mode::key`, `commit`, `clearPointer`, `follow`; `graphics::pause
 llamada a la clase oculta que costaba el método de `Session`. Uno genérico sobre el llamable del
 llamador (`graphics::pause`, `resume`) es una plantilla de la interfaz que reenvía a la de la clase.
 
-**Encabezados textuales de una feature.** El encabezado que Objective-C++ comparte
-(`features/terminal/attachments/capture.hpp`) declara en `telar::gui`; la partición que lo incluye
-en su fragmento global reexporta sus nombres con `using` en el namespace de la feature, y ui, que
-lo incluye, los nombra como antes. Una sección que hace I/O de la plataforma (`ClipboardImagePipe` lee un
+**I/O de la plataforma.** Una sección que hace I/O de la plataforma (`ClipboardImagePipe` lee un
 descriptor) se queda en `platform`, que reexporta lo que entrega en vez de importar la feature.
 
 **Estado por pane en un camino caliente.** `prompt` guarda una línea por pane, y una tecla compone
