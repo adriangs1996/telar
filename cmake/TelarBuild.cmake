@@ -176,7 +176,6 @@ if(TELAR_TBC_PLUGIN)
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fpass-plugin=${telar_tbc_plugin}>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-checks=${telar_tbc_plugin_checks}>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-warnings-as-errors>"
-      "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-interface-allowlist=${CMAKE_SOURCE_DIR}/docs/build/interface-bodies-allowlist.txt>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-standard-containers-allowlist=${CMAKE_SOURCE_DIR}/docs/build/standard-containers-allowlist.txt>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=lifetime=${CMAKE_BINARY_DIR}/checks/lifetime.txt>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=interface-bodies=${CMAKE_BINARY_DIR}/checks/interface_bodies.txt>"
