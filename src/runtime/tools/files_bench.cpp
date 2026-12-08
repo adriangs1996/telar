@@ -14,7 +14,7 @@ import std;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.platform.fs;
-import telar.runtime.server.workers;
+import telar.runtime.server.worker_lane;
 import telar.runtime.resources.agents.descriptions;
 import telar.runtime.resources.panes.media;
 import telar.runtime.resources.workspaces.git;
