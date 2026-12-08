@@ -2571,3 +2571,27 @@ void parityStdThreadFunctionBorrows() {
 }
 
 // END CASE
+
+// CASE: parity.g5.unwind_boundary_noexcept
+// PAIR: parity.g5.unwind_boundary
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: checkFunction
+// STATUS: implemented
+// CONTRACT: A function C code calls cannot unwind into it, as Rust's extern "C" fn aborts on a panic.
+// SCENARIO: accept: the C function is noexcept.
+extern "C" int parityCallbackNoexcept(int value) noexcept {
+  return value + 1;
+}
+
+// END CASE
+
+// CASE: parity.g5.unwind_boundary_throwing
+// PAIR: parity.g5.unwind_boundary
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: checkFunction
+// STATUS: implemented
+// CONTRACT: A function C code calls cannot unwind into it, as Rust's extern "C" fn aborts on a panic.
+// SCENARIO: The C function may throw, and nothing stops the exception at the C frame.
+extern "C" int parityCallbackThrowing(int value) { // expected-error [tbc-unwind-boundary]
+  return value + 1;
+}
+
+// END CASE

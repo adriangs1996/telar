@@ -38,11 +38,11 @@ comparison. Notes are permitted but their wording and locations are not yet part
 of the assertion. There is no message-substring match that can accidentally
 accept a different rule's warning.
 
-The corpus contains **639 cases in 292 groups**: 319 accepted and 320 rejected
-examples. All 639 cases are implemented regressions (`0` pending). The original 58 cases are supplemented by 74 inference cases,
+The corpus contains **641 cases in 293 groups**: 320 accepted and 321 rejected
+examples. All 641 cases are implemented regressions (`0` pending). The original 58 cases are supplemented by 74 inference cases,
 42 pointer and lambda cases, 51 standard-library cases, 22 third-party library
 cases, 60 storage-place cases, 2 system-macro cases, 2 elided-contract cases,
-4 retention-path cases, 3 static-result cases, 2 opaque-constructor cases, 18 elision, self-field and labeled-field cases, 2 deduced-result cases, 73 declaration cases, 10 cross-unit cases, 12 constness cases, 8 shorthand cases, 4 exclusive-aliasing cases (`aliasing.cpp`), 34 borrow-rule, move, drop-check, outlives, and soundness cases (`borrow_rules.cpp`), and 155 Rust parity cases (`rust_parity.cpp`).
+4 retention-path cases, 3 static-result cases, 2 opaque-constructor cases, 18 elision, self-field and labeled-field cases, 2 deduced-result cases, 73 declaration cases, 10 cross-unit cases, 12 constness cases, 8 shorthand cases, 4 exclusive-aliasing cases (`aliasing.cpp`), 34 borrow-rule, move, drop-check, outlives, and soundness cases (`borrow_rules.cpp`), and 157 Rust parity cases (`rust_parity.cpp`).
 
 ## Verifier migration gate
 
