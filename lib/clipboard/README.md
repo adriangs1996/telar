@@ -131,13 +131,13 @@ Rebuild before debugging changed code; launching does not build automatically.
 just format
 just format-check
 just lint
-just lifetime
-just blank-lines
+just check lifetime
+just check blank_lines
 ```
 
 The targets come from the repository's `cmake/TelarChecks.cmake`. `format` and
 `format-check` cover every C++ file Git tracks in the repository; `lint`,
-`lifetime` and `blank-lines` analyze the sources of the targets that register for
+`lifetime` and `blank_lines` analyze the sources of the targets that register for
 them, the library, the `clipboard` executable and its test among them. Tooling runs
 explicitly, not during normal builds.
 Add new implementation files to the `clipboard` target in `CMakeLists.txt`.

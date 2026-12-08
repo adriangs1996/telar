@@ -1,5 +1,5 @@
 {
-  "build_directory": "out/debug",
-  "linter": "out/debug/tbc-lint",
+  "build_directory": "out",
+  "linter": "out/tbc-lint",
   "header_translation_unit": "main.cpp"
 }

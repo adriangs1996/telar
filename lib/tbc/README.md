@@ -146,7 +146,7 @@ cmake --build --preset debug --target lifetime-check
 Several sources are checked in parallel, one per physical core unless `-j N`
 says otherwise; each source's diagnostics are printed together. Consumer projects
 name the optimized checker in their `.tbc.json`, which `just lifetime-checker`
-builds at `out/release/tbc-lint`. `just lifetime` checks every target of the
+builds at `out/release/tbc-lint`. `just check lifetime` checks every target of the
 repository's dev tree that registers for the lifetime check.
 
 The compilation database supplies C++23 flags, includes, definitions, and the
@@ -340,8 +340,8 @@ interfaces keep no body, so that its entry is removed once its bodies move.
 
 ## Neovim
 
-Configure Debug before editing. `.clangd` selects `out/debug/compile_commands.json`
-without symlinks. Your existing clangd and Conform setup already recognizes the
+Configure with `tools/cpp configure tbc` before editing. `.clangd` selects
+`out/compile_commands.json`, the tree it writes, without symlinks. Your existing clangd and Conform setup already recognizes the
 project root, C++ flags, formatting rules, navigation, and compiler diagnostics.
 No change to global clangd or formatting configuration is required.
 
