@@ -64,7 +64,7 @@ void optionalArrowRead(std::string_view text) {
 
 // CASE: std.unique_get_escape
 // PAIR: std.unique_get
-// SOURCE: lib/base/memory/allocators/allocators.cppm :: Owned
+// SOURCE: lib/base/memory/allocators/allocators.cppm :: historical: Owned
 // STATUS: implemented
 // CONTRACT: unique_ptr::get points into storage that the owner releases when it dies.
 // SCENARIO: The pointer from a local owner is returned.
@@ -77,7 +77,7 @@ const standard::record* uniqueGetEscape(std::string_view text) {
 
 // CASE: std.unique_get_read
 // PAIR: std.unique_get
-// SOURCE: lib/base/memory/allocators/allocators.cppm :: Owned
+// SOURCE: lib/base/memory/allocators/allocators.cppm :: historical: Owned
 // STATUS: implemented
 // CONTRACT: Contents read through a smart pointer borrow what the owned object borrows.
 // SCENARIO: The owned record's text outlives the owner; accept.
@@ -90,7 +90,7 @@ std::string_view uniqueGetRead(std::string_view text) {
 
 // CASE: std.value_or_dangling
 // PAIR: std.value_or
-// SOURCE: src/cli/commands/hook/hook.cppm :: optionalText
+// SOURCE: src/cli/commands/hook/hook.cpp :: optionalText
 // STATUS: implemented
 // CONTRACT: value_or copies a contained view, keeping that view's dependency.
 // SCENARIO: The contained view's source dies before the copy is read.
@@ -108,7 +108,7 @@ void valueOrDangling() {
 
 // CASE: std.value_or_temporary
 // PAIR: std.value_or
-// SOURCE: src/cli/commands/hook/hook.cppm :: optionalText
+// SOURCE: src/cli/commands/hook/hook.cpp :: optionalText
 // STATUS: implemented
 // CONTRACT: value_or on a temporary optional does not borrow the temporary optional.
 // SCENARIO: The copied view outlives the optional that held it; accept.
@@ -152,7 +152,7 @@ const std::string_view* iteratorRangeFor(const std::vector<std::string_view>& va
 
 // CASE: std.element_escape
 // PAIR: std.element
-// SOURCE: lib/base/text/text.cppm :: JsonNode::find
+// SOURCE: lib/base/text/json/json.cppm :: JsonNode::find
 // STATUS: implemented
 // CONTRACT: An element reference from a range-for borrows the iterated container.
 // SCENARIO: A pointer to an element of a local vector is returned.
@@ -168,7 +168,7 @@ const std::string_view* elementEscape() {
 
 // CASE: std.initializer_list_copy
 // PAIR: std.element
-// SOURCE: lib/base/text/text.cppm :: JsonNode::find
+// SOURCE: lib/base/text/json/json.cppm :: JsonNode::find
 // STATUS: implemented
 // CONTRACT: A container copies an initializer list instead of borrowing its backing array.
 // SCENARIO: Elements built from an initializer list are read after the list's full expression; accept.
@@ -462,7 +462,7 @@ standard::node* movedIntoLocalOwner() {
 
 // CASE: std.emplaced_view_escape
 // PAIR: std.emplaced_view
-// SOURCE: src/runtime/terminal/text_reader/text_reader.cppm :: FrameSync::encode
+// SOURCE: src/runtime/terminal/text_reader/text_reader.cpp :: FrameSync::encode
 // STATUS: implemented
 // CONTRACT: A view element emplaced from a pointer and a size designates what the pointer designates.
 // SCENARIO: The emplaced view points into a local string that dies before the returned vector.
@@ -477,7 +477,7 @@ std::vector<std::string_view> emplacedViewEscape() {
 
 // CASE: std.emplaced_view_parameter
 // PAIR: std.emplaced_view
-// SOURCE: src/runtime/terminal/text_reader/text_reader.cppm :: FrameSync::encode
+// SOURCE: src/runtime/terminal/text_reader/text_reader.cpp :: FrameSync::encode
 // STATUS: implemented
 // CONTRACT: A view element emplaced from a pointer and a size designates what the pointer designates.
 // SCENARIO: The emplaced view points into the caller's string; accept.
@@ -491,7 +491,7 @@ std::vector<std::string_view> emplacedViewParameter(const std::string& text) {
 
 // CASE: std.pointer_element_escape
 // PAIR: std.pointer_element
-// SOURCE: src/gui/foundation/system/system-runtime_endpoint.cpp :: spawn
+// SOURCE: src/gui/foundation/system/system-runtime_endpoint.cpp :: historical: spawn
 // STATUS: implemented
 // CONTRACT: A pointer element, pushed or emplaced, designates the object it points to.
 // SCENARIO: The stored pointers designate a local that dies before the returned vector.
@@ -507,7 +507,7 @@ std::vector<const int*> pointerElementEscape() {
 
 // CASE: std.pointer_element_position
 // PAIR: std.pointer_element
-// SOURCE: src/gui/foundation/system/system-runtime_endpoint.cpp :: spawn
+// SOURCE: src/gui/foundation/system/system-runtime_endpoint.cpp :: historical: spawn
 // STATUS: implemented
 // CONTRACT: The position an insertion or an emplacement takes is not stored as an element.
 // SCENARIO: The stored pointers designate the caller's object, inserted at a position of the local vector; accept.

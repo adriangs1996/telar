@@ -213,7 +213,7 @@ void movePartialFieldSiblingOk() {
 
 // CASE: drop.reverse_order_bad
 // PAIR: drop.declaration_order
-// SOURCE: lib/tbc/linter/lifetime_analysis.cpp :: checkDestructorDependency
+// SOURCE: lib/tbc/linter/lifetime_analysis.cpp :: historical: checkDestructorDependency
 // STATUS: implemented
 // CONTRACT: A local with a non-trivial destructor must not hold a borrow of a local declared after it.
 // SCENARIO: watcher is declared before value, so value is destroyed before ~drop_watcher runs.
@@ -227,7 +227,7 @@ void dropReverseOrderBad() {
 
 // CASE: drop.declaration_order_ok
 // PAIR: drop.declaration_order
-// SOURCE: lib/tbc/linter/lifetime_analysis.cpp :: checkDestructorDependency
+// SOURCE: lib/tbc/linter/lifetime_analysis.cpp :: historical: checkDestructorDependency
 // STATUS: implemented
 // CONTRACT: A local declared after its referent is destroyed first, so its destructor observes live storage.
 // SCENARIO: value outlives watcher in reverse destruction order; accept.

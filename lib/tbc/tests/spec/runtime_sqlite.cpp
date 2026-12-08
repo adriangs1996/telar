@@ -44,7 +44,7 @@ void sqliteResetInvalidates(tbc::view<spec::statement&> statement) {
 
 // CASE: runtime.sqlite_transient_bind
 // PAIR: runtime.sqlite_reset
-// SOURCE: src/runtime/resources/history/database/database.cpp :: Statement::bind / SQLITE_TRANSIENT
+// SOURCE: src/runtime/sqlite/sqlite.cpp :: Statement::bind / SQLITE_TRANSIENT
 // STATUS: implemented
 // CONTRACT: bind copies input; reset may invalidate old rows but cannot dangle a consumed input.
 // SCENARIO: A temporary bind argument is safe; read only a newly acquired row afterward.

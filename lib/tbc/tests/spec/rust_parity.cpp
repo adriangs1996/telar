@@ -1103,7 +1103,7 @@ void parityCheckedElement(parity::Vec<int>& values) {
 
 // CASE: parity.g3.mutable_global
 // PAIR: parity.g3.global
-// SOURCE: lib/tbc/linter/soundness_checks.cpp :: mutable globals
+// SOURCE: lib/tbc/linter/linter-soundness_checks.cppm :: mutable globals
 // STATUS: implemented
 // CONTRACT: A mutable global that is not Sync is not accessed, as Rust's static mut needs unsafe.
 // SCENARIO: The plain int is incremented.
@@ -1115,7 +1115,7 @@ void parityMutableGlobal() {
 
 // CASE: parity.g3.atomic_global
 // PAIR: parity.g3.global
-// SOURCE: lib/tbc/linter/soundness_checks.cpp :: mutable globals
+// SOURCE: lib/tbc/linter/linter-soundness_checks.cppm :: mutable globals
 // STATUS: implemented
 // CONTRACT: A Sync global may be shared.
 // SCENARIO: The atomic is incremented; accept.
@@ -1165,7 +1165,7 @@ int parityUnionInUnsafe() {
 
 // CASE: parity.g4.uninitialized_scalar
 // PAIR: parity.g4.uninitialized_scalar
-// SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
+// SOURCE: lib/tbc/linter/linter-access_validity.cppm :: definite initialization
 // STATUS: implemented
 // CONTRACT: A local is initialized before it is read.
 // SCENARIO: The local is read without a value, as in Rust's E0381.
@@ -1179,7 +1179,7 @@ int parityUninitializedScalar() {
 
 // CASE: parity.g4.initialized_scalar
 // PAIR: parity.g4.uninitialized_scalar
-// SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
+// SOURCE: lib/tbc/linter/linter-access_validity.cppm :: definite initialization
 // STATUS: implemented
 // CONTRACT: A local assigned on every path may be read.
 // SCENARIO: accept.
@@ -1198,7 +1198,7 @@ int parityInitializedScalar(bool flag) {
 
 // CASE: parity.g4.uninitialized_field
 // PAIR: parity.g4.uninitialized_field
-// SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
+// SOURCE: lib/tbc/linter/linter-access_validity.cppm :: definite initialization
 // STATUS: implemented
 // CONTRACT: A field without an initializer is initialized before it is read.
 // SCENARIO: The aggregate is default-initialized, so its scalar field holds no value.
@@ -1212,7 +1212,7 @@ int parityUninitializedField() {
 
 // CASE: parity.g4.value_initialized_field
 // PAIR: parity.g4.uninitialized_field
-// SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
+// SOURCE: lib/tbc/linter/linter-access_validity.cppm :: definite initialization
 // STATUS: implemented
 // CONTRACT: Value-initialization sets every field.
 // SCENARIO: accept.
@@ -1416,7 +1416,7 @@ int parityGuardedConditional(const int* value, const int& fallback) {
 
 // CASE: parity.g4.search_position
 // PAIR: parity.g4.null_copy
-// SOURCE: lib/tbc/linter/access_validity.cpp :: standardPosition
+// SOURCE: lib/tbc/linter/access_validity.cpp :: historical: standardPosition
 // STATUS: implemented
 // CONTRACT: A standard search returns a position in its range, an element or the end, which is null only as an empty range's end is: past the end check it designates an element.
 // SCENARIO: accept.
@@ -1639,7 +1639,7 @@ int parityCallsUnsafeFunctionBody() {
 
 // CASE: parity.g4.self_initialization
 // PAIR: parity.g4.self_initialization
-// SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
+// SOURCE: lib/tbc/linter/linter-access_validity.cppm :: definite initialization
 // STATUS: implemented
 // CONTRACT: A local is not read by its own initializer.
 // SCENARIO: The initializer reads the local it initializes.
@@ -1653,7 +1653,7 @@ int paritySelfInitialization() {
 
 // CASE: parity.g4.initialized_before_update
 // PAIR: parity.g4.self_initialization
-// SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
+// SOURCE: lib/tbc/linter/linter-access_validity.cppm :: definite initialization
 // STATUS: implemented
 // CONTRACT: A local initialized first may be read to update it.
 // SCENARIO: accept.

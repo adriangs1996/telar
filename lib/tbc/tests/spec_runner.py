@@ -67,6 +67,8 @@ def load_cases(directory=CORPUS, repository=REPOSITORY):
                 origin, separator, symbol = fields["SOURCE"].partition(" :: ")
                 if not separator or not symbol or not (repository / origin).is_file():
                     raise ValueError(f"{path}:{number}: missing project provenance")
+                if not symbol.startswith("historical: ") and not names_symbol((repository / origin).read_text(errors="replace"), symbol):
+                    raise ValueError(f"{path}:{number}: {origin} no longer names {symbol}; point SOURCE at its file or mark it historical")
                 cases.append(Case(fields["CASE"], path.resolve(), start, number, fields, expected))
                 fields = None
         if fields is not None:
@@ -79,6 +81,11 @@ def load_cases(directory=CORPUS, repository=REPOSITORY):
     if any(outcomes != {True, False} for outcomes in pairs.values()):
         raise ValueError("Every pair must contain both accepted and rejected examples")
     return cases
+
+
+def names_symbol(text, symbol):
+    """Whether `text` holds every name of `symbol`, a note in parentheses aside."""
+    return all(re.search(rf"\b{re.escape(name)}\b", text) for name in re.findall(r"[A-Za-z_]\w*", re.sub(r"\(.*?\)", "", symbol)))
 
 
 def companion_units(source):

@@ -52,7 +52,7 @@ namespace pointers {
 
 // CASE: pointer.dereference_dead
 // PAIR: pointer.dereference
-// SOURCE: lib/base/text/text.cppm :: JsonNode::find
+// SOURCE: lib/base/text/json/json.cppm :: JsonNode::find
 // STATUS: implemented
 // CONTRACT: Reading through a pointer requires its pointee to be alive.
 // SCENARIO: The pointee dies at the end of its block before the pointer is dereferenced.
@@ -69,7 +69,7 @@ void pointerDereferenceDead() {
 
 // CASE: pointer.dereference_live
 // PAIR: pointer.dereference
-// SOURCE: lib/base/text/text.cppm :: JsonNode::find
+// SOURCE: lib/base/text/json/json.cppm :: JsonNode::find
 // STATUS: implemented
 // CONTRACT: A pointer to a live view lends that view's referent.
 // SCENARIO: The pointee and its referent outlive every read; accept.
@@ -83,7 +83,7 @@ void pointerDereferenceLive(std::string_view text) {
 
 // CASE: pointer.referent_invalidated
 // PAIR: pointer.referent
-// SOURCE: lib/base/text/text.cppm :: JsonNode::find
+// SOURCE: lib/base/text/json/json.cppm :: JsonNode::find
 // STATUS: implemented
 // CONTRACT: A member call through a pointer reads the pointee's contents, not the pointer's storage.
 // SCENARIO: The view designated by the pointer loses its referent before data() is read.
@@ -99,7 +99,7 @@ void pointerReferentInvalidated() {
 
 // CASE: pointer.referent_live
 // PAIR: pointer.referent
-// SOURCE: lib/base/text/text.cppm :: JsonNode::find
+// SOURCE: lib/base/text/json/json.cppm :: JsonNode::find
 // STATUS: implemented
 // CONTRACT: A member call through a pointer to a live view is valid.
 // SCENARIO: The referent is unchanged before data() is read; accept.
@@ -642,7 +642,7 @@ bool cFunctionArgument() {
 
 // CASE: pointer.function_pointer_resource
 // PAIR: pointer.c_function
-// SOURCE: src/cli/commands/tab/tab.cppm :: sqlite3_column_text through a loaded symbol
+// SOURCE: src/cli/commands/tab/tab.cppm :: historical: sqlite3_column_text through a loaded symbol
 // STATUS: implemented
 // CONTRACT: A C function's pointer borrows only arguments of its own pointee type; otherwise, like a raw pointer from Rust's FFI, it names an unchecked resource.
 // SCENARIO: A column read through a function pointer is a library row, not a view of the statement handle; accept.

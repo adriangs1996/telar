@@ -1278,7 +1278,7 @@ void inferredFunctionAddressObject() {
 
 // CASE: inference.binding_escape
 // PAIR: inference.binding
-// SOURCE: src/runtime/traffic/capture_analysis/capture_analysis.cppm :: structured binding over a flow map entry
+// SOURCE: src/runtime/traffic/capture_analysis/capture_analysis.cppm :: historical: structured binding over a flow map entry
 // STATUS: implemented
 // CONTRACT: A structured binding names the part of the object its declaration decomposes.
 // SCENARIO: A view of a binding into a local pair is returned; reject.
@@ -1293,7 +1293,7 @@ std::string_view inferredBindingEscape() {
 
 // CASE: inference.binding_retained
 // PAIR: inference.binding
-// SOURCE: src/runtime/traffic/capture_analysis/capture_analysis.cppm :: structured binding over a flow map entry
+// SOURCE: src/runtime/traffic/capture_analysis/capture_analysis.cppm :: historical: structured binding over a flow map entry
 // STATUS: implemented
 // CONTRACT: A structured binding names the part of the object its declaration decomposes.
 // SCENARIO: A view of a binding into the caller's pair is returned; accept.

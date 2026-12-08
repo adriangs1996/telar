@@ -145,7 +145,7 @@ namespace places {
 
 // CASE: place.owned_object_mutation
 // PAIR: place.owned_object
-// SOURCE: src/gui/application/application-session.cppm :: Session::panes_
+// SOURCE: src/gui/application/application-session.cppm :: historical: Session::panes_
 // STATUS: implemented
 // CONTRACT: Mutating an object owned through a container element does not invalidate the container's elements.
 // SCENARIO: Each owned pane is detached, through a mutable reference to its owner as Rust's `iter_mut` gives, while the range loop keeps iterating the vector; accept.
@@ -159,7 +159,7 @@ void placeOwnedObjectMutation(std::vector<std::unique_ptr<places::pane>>& panes)
 
 // CASE: place.owned_object_destroyed
 // PAIR: place.owned_object
-// SOURCE: src/gui/application/application-session.cppm :: Session::panes_
+// SOURCE: src/gui/application/application-session.cppm :: historical: Session::panes_
 // STATUS: implemented
 // CONTRACT: Clearing a container of owners destroys the objects they own.
 // SCENARIO: A pointer to an owned pane is read after the vector is cleared.
@@ -173,7 +173,7 @@ void placeOwnedObjectDestroyed(std::vector<std::unique_ptr<places::pane>>& panes
 
 // CASE: place.owned_object_survives_growth
 // PAIR: place.growth
-// SOURCE: src/runtime/plugins/service/service.cppm :: PluginService::workers_
+// SOURCE: src/runtime/plugins/service/service.cppm :: historical: PluginService::workers_
 // STATUS: implemented
 // CONTRACT: Growing a container of owners moves the owners, not the objects they own.
 // SCENARIO: A pointer to an owned pane is read after another pane is appended; accept.
@@ -187,7 +187,7 @@ void placeOwnedObjectSurvivesGrowth(std::vector<std::unique_ptr<places::pane>>& 
 
 // CASE: place.element_slot_growth
 // PAIR: place.growth
-// SOURCE: src/runtime/plugins/service/service.cppm :: PluginService::workers_
+// SOURCE: src/runtime/plugins/service/service.cppm :: historical: PluginService::workers_
 // STATUS: implemented
 // CONTRACT: Growing a container can move its elements, so a pointer to an element slot is invalidated.
 // SCENARIO: A pointer to the owner stored in the vector is read after growth.
@@ -244,7 +244,7 @@ void placeNestedGrandchildGrowth(places::tree& root) {
 
 // CASE: place.inline_element_growth
 // PAIR: place.inline_element
-// SOURCE: lib/base/text/text.cppm :: JsonNode::ensure
+// SOURCE: lib/base/text/json/json.cppm :: JsonNode::ensure
 // STATUS: implemented
 // CONTRACT: An element that keeps its contents inline, like a short string, moves them when the container grows.
 // SCENARIO: A view of a string element is read after the vector grows.
@@ -258,7 +258,7 @@ void placeInlineElementGrowth(std::vector<std::string>& names) {
 
 // CASE: place.detached_element_growth
 // PAIR: place.inline_element
-// SOURCE: lib/base/text/text.cppm :: JsonNode::ensure
+// SOURCE: lib/base/text/json/json.cppm :: JsonNode::ensure
 // STATUS: implemented
 // CONTRACT: An element that owns its contents through an allocation leaves them in place when the container grows.
 // SCENARIO: A view of a uniquely owned string is read after the vector grows; accept.
@@ -304,7 +304,7 @@ void placeMovedOwnerSurvivesGrowth(std::vector<std::unique_ptr<places::pane>>& p
 
 // CASE: place.sibling_field_mutation
 // PAIR: place.sibling_field
-// SOURCE: src/gui/application/application-session.cppm :: Session::launch_arguments_
+// SOURCE: src/gui/application/application-session.cppm :: historical: Session::launch_arguments_
 // STATUS: implemented
 // CONTRACT: Mutating one field of an object leaves borrows of its other fields valid, including the object's views of itself.
 // SCENARIO: A closure reads views of the launcher's strings after its history field grows; accept.
@@ -323,7 +323,7 @@ void placeSiblingFieldMutation() {
 
 // CASE: place.viewed_field_growth
 // PAIR: place.sibling_field
-// SOURCE: src/gui/application/application-session.cppm :: Session::launch_arguments_
+// SOURCE: src/gui/application/application-session.cppm :: historical: Session::launch_arguments_
 // STATUS: implemented
 // CONTRACT: Growing the field that views borrow invalidates those views.
 // SCENARIO: The arguments are read after the strings they view are reallocated.
@@ -339,7 +339,7 @@ void placeViewedFieldGrowth() {
 
 // CASE: place.rebuilt_views
 // PAIR: place.sibling_field
-// SOURCE: src/gui/application/application-session.cppm :: Session::launch_arguments_
+// SOURCE: src/gui/application/application-session.cppm :: historical: Session::launch_arguments_
 // STATUS: implemented
 // CONTRACT: A method borrows its whole receiver, as `&mut self` does, so it may mutate any field.
 // SCENARIO: The arguments are read after a method that grows only the history; reject at the call.
@@ -430,7 +430,7 @@ void placeCalleeSiblingMutation(std::vector<std::unique_ptr<places::stream>>& st
 
 // CASE: place.direct_sibling_mutation
 // PAIR: place.callee_field
-// SOURCE: src/runtime/traffic/http1/head/head.cppm :: Http1Session::response_
+// SOURCE: src/runtime/traffic/http1/head/head.cppm :: historical: Http1Session::response_
 // STATUS: implemented
 // CONTRACT: Mutating one field directly leaves borrows of the object's other fields valid.
 // SCENARIO: The request method is read after the response headers are cleared in place; accept.
@@ -460,7 +460,7 @@ void placeCalleeFieldMutation(std::vector<std::unique_ptr<places::stream>>& stre
 
 // CASE: place.element_sibling_mutation
 // PAIR: place.element_field
-// SOURCE: src/runtime/server/composition/composition.cppm :: WorkspaceService
+// SOURCE: src/runtime/server/composition/composition.cppm :: historical: WorkspaceService
 // STATUS: implemented
 // CONTRACT: Mutating one field of a container element leaves borrows of the element's other fields valid.
 // SCENARIO: The last tab's title is read after a pane is added to the same tab; accept.
@@ -474,7 +474,7 @@ void placeElementSiblingMutation(std::vector<places::tab>& tabs) {
 
 // CASE: place.element_field_mutation
 // PAIR: place.element_field
-// SOURCE: src/runtime/server/composition/composition.cppm :: WorkspaceService
+// SOURCE: src/runtime/server/composition/composition.cppm :: historical: WorkspaceService
 // STATUS: implemented
 // CONTRACT: Mutating a field of a container element invalidates borrows of that field.
 // SCENARIO: The last tab's title is read after it is reassigned.
@@ -488,7 +488,7 @@ void placeElementFieldMutation(std::vector<places::tab>& tabs) {
 
 // CASE: place.element_member_growth
 // PAIR: place.element_member
-// SOURCE: src/runtime/server/composition/composition.cppm :: WorkspaceService
+// SOURCE: src/runtime/server/composition/composition.cppm :: historical: WorkspaceService
 // STATUS: implemented
 // CONTRACT: A pointer to a field of a container element is invalidated when the container moves its elements.
 // SCENARIO: A pointer to the last tab's title is read after another tab is appended.
@@ -502,7 +502,7 @@ void placeElementMemberGrowth(std::vector<places::tab>& tabs) {
 
 // CASE: place.owned_member_growth
 // PAIR: place.element_member
-// SOURCE: src/runtime/server/composition/composition.cppm :: WorkspaceService
+// SOURCE: src/runtime/server/composition/composition.cppm :: historical: WorkspaceService
 // STATUS: implemented
 // CONTRACT: A pointer to a field of an object owned by a container element survives the container's growth.
 // SCENARIO: A pointer to the last owned tab's title is read after another tab is appended; accept.
@@ -516,7 +516,7 @@ void placeOwnedMemberGrowth(std::vector<std::unique_ptr<places::tab>>& tabs) {
 
 // CASE: place.field_overwrite
 // PAIR: place.field_overwrite
-// SOURCE: src/runtime/terminal/text_reader/text_reader.cppm :: FrameSync::encode
+// SOURCE: src/runtime/terminal/text_reader/text_reader.cpp :: FrameSync::encode
 // STATUS: implemented
 // CONTRACT: Assigning one field of a local aggregate replaces what that field borrowed.
 // SCENARIO: The spans field is pointed at the new storage after the old storage is cleared; accept.
@@ -532,7 +532,7 @@ void placeFieldOverwrite(std::vector<int>& spans, std::string_view metadata) {
 
 // CASE: place.sibling_overwrite
 // PAIR: place.field_overwrite
-// SOURCE: src/runtime/terminal/text_reader/text_reader.cppm :: FrameSync::encode
+// SOURCE: src/runtime/terminal/text_reader/text_reader.cpp :: FrameSync::encode
 // STATUS: implemented
 // CONTRACT: Assigning one field of an aggregate leaves what its other fields borrow.
 // SCENARIO: Only the metadata field is reassigned, so the header still views the cleared spans.
@@ -911,7 +911,7 @@ void placeReborrowRepeated(places::menu_holder& holder) {
 
 // CASE: place.write_through_merged
 // PAIR: place.write_through
-// SOURCE: src/runtime/server/composition/composition.cpp :: AgentService::report (an agent found in the registry, or made for its pane)
+// SOURCE: src/runtime/server/composition/composition.cpp :: historical: AgentService::report (an agent found in the registry, or made for its pane)
 // STATUS: implemented
 // CONTRACT: A call through a reference or a pointer reborrows what it designates, as a Rust `&mut` does: it invalidates other borrows of those objects, never the variable's own, even when the variable borrows two places at once.
 // SCENARIO: An entry is found in a field, or made through the object holding it, then changed through the one reference and reported; accept.
@@ -954,7 +954,7 @@ void places::entry_service::update(int id) {
 
 // CASE: place.write_through_inner
 // PAIR: place.write_through
-// SOURCE: src/runtime/server/composition/composition.cpp :: AgentService::report (an agent found in the registry, or made for its pane)
+// SOURCE: src/runtime/server/composition/composition.cpp :: historical: AgentService::report (an agent found in the registry, or made for its pane)
 // STATUS: implemented
 // CONTRACT: A call through a reference or a pointer reborrows what it designates, as a Rust `&mut` does: it invalidates other borrows of those objects, never the variable's own, even when the variable borrows two places at once.
 // SCENARIO: A value inside the entry is kept across the change, which may replace it; reject at the change.
@@ -1286,7 +1286,7 @@ int placeWriteThroughCallbackGrows(std::vector<int>& values) {
 
 // CASE: place.write_through_callback_this
 // PAIR: place.write_through_inferred
-// SOURCE: src/cli/commands/hooks/command/command.cpp :: Event (a workspace root is kept from each element of a list)
+// SOURCE: src/cli/commands/hooks/command/command.cpp :: historical: Event (a workspace root is kept from each element of a list)
 // STATUS: implemented
 // CONTRACT: A call through a reference to an object whose callee the checker reads, as a lambda's call operator, reborrows that reference, as Rust calls an `&mut impl FnMut` again and again: it ends other borrows, never the reference's own.
 // SCENARIO: A method hands each element to a consumer that captures this object and changes one of its fields; accept.

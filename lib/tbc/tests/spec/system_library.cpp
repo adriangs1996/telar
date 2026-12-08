@@ -125,7 +125,7 @@ void libraryViewsInOwnerLive(const library::string& owner) {
 
 // CASE: library.compiled_function
 // PAIR: library.function
-// SOURCE: src/runtime/traffic/proxy/interception/interception.cppm :: selectAlpn
+// SOURCE: src/runtime/traffic/proxy/interception/interception.cppm :: historical: selectAlpn
 // STATUS: implemented
 // CONTRACT: A compiled library function is outside the analysis and is not reported.
 // SCENARIO: The result of a function without a visible body is used; accept.
@@ -137,7 +137,7 @@ void libraryCompiledFunction() {
 
 // CASE: library.inline_function
 // PAIR: library.function
-// SOURCE: src/runtime/traffic/proxy/interception/interception.cppm :: selectAlpn
+// SOURCE: src/runtime/traffic/proxy/interception/interception.cppm :: historical: selectAlpn
 // STATUS: implemented
 // CONTRACT: A library function with a visible body is inferred from the shape of its arguments.
 // SCENARIO: The pointer passed through the library function views a local buffer and is returned.

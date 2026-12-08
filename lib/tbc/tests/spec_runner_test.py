@@ -134,6 +134,21 @@ class SpecRunnerTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "malformed"):
                 spec_runner.load_cases(root, root)
 
+    def test_a_source_names_a_symbol_its_file_holds_or_is_historical(self):
+        def case(symbol):
+            return (f"// CASE: one\n// PAIR: pair\n// SOURCE: origin.cpp :: {symbol}\n// STATUS: implemented\n"
+                    "// CONTRACT: c\n// SCENARIO: s\n// END CASE\n")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "origin.cpp").write_text("void Reader::next();\n")
+            (root / "fixture.cpp").write_text(case("Reader::gone (a note)"))
+            with self.assertRaisesRegex(ValueError, "no longer names Reader::gone"):
+                spec_runner.load_cases(root, root)
+            (root / "fixture.cpp").write_text(case("historical: Reader::gone"))
+            with self.assertRaisesRegex(ValueError, "Every pair"):
+                spec_runner.load_cases(root, root)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,7 +23,7 @@ Each `CASE` / `END CASE` block contains:
 | --- | --- |
 | `CASE` | Stable, unique case identifier. |
 | `PAIR` | A group containing both accepted and rejected examples of one obligation. A group may have more than two cases. |
-| `SOURCE` | Existing project path and the symbol/pattern that motivated the reduction. This is provenance, not a claim that the source has a bug. |
+| `SOURCE` | Existing project path and the symbol/pattern that motivated the reduction; the file must still name it. One the code no longer has reads `historical: <symbol>`, with the file it lived in or its successor. This is provenance, not a claim that the source has a bug. |
 | `STATUS` | `implemented` is a required regression test; `pending` is an unimplemented acceptance criterion. |
 | `CONTRACT` | The lifetime, ownership, effect, or access promise being tested. |
 | `SCENARIO` | What happens, why it is accepted/rejected, and where the primary diagnostic belongs. |
