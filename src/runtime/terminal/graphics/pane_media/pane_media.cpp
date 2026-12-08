@@ -1021,10 +1021,6 @@ namespace telar::runtime {
     return busy_ || !terminal_ ? nullptr : &terminal_.getMut();
   }
 
-  std::uint64_t PaneMedia::takeDroppedBytes() noexcept {
-    return std::exchange(dropped_bytes_, 0);
-  }
-
   void PaneMedia::responseProgress() noexcept {
     if (terminal_) {
       terminal_.getMut().drainResponses();
@@ -1046,7 +1042,6 @@ namespace telar::runtime {
 
     TELAR_DIAGNOSTIC(diagnostics::accumulate(queue_metrics_.dropped_events, batch.events().size() + 1));
     TELAR_DIAGNOSTIC(diagnostics::accumulate(queue_metrics_.dropped_bytes, batch.byteCount() + incoming));
-    dropped_bytes_ += batch.byteCount() + incoming;
     batch.clear();
     batch.requestReset();
   }

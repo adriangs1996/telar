@@ -43,7 +43,6 @@ namespace {
     check(!runBatch(media) && !media.failed());
     media.output(bytes(filler + "\x1b_Ga=T,f=32,s=1,v=1,i=2,q=2;/wAA/w==\x1b\\"));
     check(media.failed());
-    check(media.takeDroppedBytes() == 0);
 
     // The failed pane runs no further batch and lets its media terminal go.
     check(!media.seal());

@@ -409,8 +409,6 @@ export {
 
       MediaTerminal* terminal() noexcept;
 
-      std::uint64_t takeDroppedBytes() noexcept;
-
       // The next media of the retired list this one is on.
       [[tbc::hot_path]] inline std::shared_ptr<PaneMedia>& retiredNextMut() noexcept {
         return retired_next_;
@@ -437,7 +435,6 @@ export {
       TerminalSize sealed_size_{};
       std::size_t active_ = 0;
       std::size_t sealed_ = 0;
-      std::uint64_t dropped_bytes_ = 0;
 #if TELAR_DIAGNOSTICS
       diagnostics::MediaCounters batch_metrics_;
       diagnostics::MediaQueue queue_metrics_;

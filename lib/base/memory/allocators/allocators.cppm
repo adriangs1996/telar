@@ -108,7 +108,6 @@ export {
         }
 
         live_bytes_ += size;
-        peak_bytes_ = live_bytes_ > peak_bytes_ ? live_bytes_ : peak_bytes_;
         ++allocations_;
         TELAR_DIAGNOSTIC(recordAllocation(size));
         return pointer;
@@ -126,10 +125,6 @@ export {
 
       [[nodiscard]] inline std::size_t liveBytes() const noexcept {
         return live_bytes_;
-      }
-
-      [[nodiscard]] inline std::size_t peakBytes() const noexcept {
-        return peak_bytes_;
       }
 
       [[nodiscard]] inline std::size_t allocations() const noexcept {
@@ -167,7 +162,6 @@ export {
       Upstream& upstream_;
       std::size_t limit_;
       std::size_t live_bytes_ = 0;
-      std::size_t peak_bytes_ = 0;
       std::size_t allocations_ = 0;
       std::size_t failures_ = 0;
     };
