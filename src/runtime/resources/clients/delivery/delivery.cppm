@@ -15,6 +15,7 @@ import telar.wire.editor;
 import telar.wire.layout;
 import telar.wire.nvim;
 import telar.wire.pane_io;
+import telar.wire.html;
 import telar.wire.runtime;
 import telar.platform.primitives;
 import telar.runtime.terminal.control.clipboard;
@@ -69,6 +70,12 @@ export {
 
       // An explorer pane has what every pane has to say and nothing of its own: the window draws it.
       bool prepare(Output& output, Attachment& attachment, PaneRef<ExplorerBody> pane, DeliveryLane lane);
+
+      // Nor has an html pane: the window loads its document.
+      bool prepare(Output& output, Attachment& attachment, PaneRef<HtmlBody> pane, DeliveryLane lane);
+
+      // The lanes of a pane that runs no program, which the window draws on its own.
+      bool still(Output& output, Attachment& attachment, Pane& pane, DeliveryLane lane);
 
       // What the client lacks of an editor's screen, as the grids of one frame and its end.
       bool editorFrame(Output& output, Attachment& attachment, PaneRef<const NvimBody> pane);
@@ -199,6 +206,11 @@ export {
           // And an explorer, where its windows are.
           if (const auto kept = explorerKept(*pane, scratch)) {
             send(*kept);
+          }
+
+          // And an html pane, the document it shows.
+          if (const auto html = htmlPane(*pane)) {
+            send(*html);
           }
 
           // And an editor, the files it holds, for the explorer to mark whatever tab shows.

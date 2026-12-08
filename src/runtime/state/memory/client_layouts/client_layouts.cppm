@@ -36,6 +36,7 @@ import telar.wire.layout;
 import telar.wire.files;
 import telar.wire.pane_io;
 import telar.wire.worktrees;
+import telar.wire.html;
 import telar.platform.primitives;
 import telar.render.document;
 import telar.runtime.diagnostics.line;
@@ -318,6 +319,23 @@ export {
       ds::Vec<Byte, ConcurrentMemory> kept_;
     };
 
+    // What a pane that shows an HTML document has of its own: the document. It runs no program: a
+    // window loads the page, and every view of the document shares its state through the history.
+    class HtmlBody {
+    public:
+      static constexpr PaneKind pane_kind = PaneKind::html;
+
+      explicit HtmlBody(std::uint64_t document) noexcept;
+
+      [[nodiscard]] std::uint64_t document() const noexcept;
+
+      // It has no program to ask.
+      void endProgram() noexcept;
+
+    private:
+      std::uint64_t document_;
+    };
+
     // A pane: what every pane has, whatever its kind, which is where it is, the process it
     // started and what the runtime reports of both, and `body`, the state of the kind it is. Code
     // that needs that state asks for the body by name, `as<TerminalBody>()`, and gets none from a
@@ -337,6 +355,15 @@ export {
       };
 
       explicit Pane(ConcurrentMemory& memory, std::uint64_t identity, TabLocation tab, Explorer explorer);
+
+      // A pane that shows HTML document `document`, drawn at `size`, in `directory`.
+      struct Html {
+        std::string_view directory;
+        std::uint64_t document = 0;
+        TerminalSize size{};
+      };
+
+      explicit Pane(ConcurrentMemory& memory, std::uint64_t identity, TabLocation tab, Html html);
 
       ~Pane() = default;
 
@@ -411,7 +438,7 @@ export {
 
       // The state of the kind the pane is. Last, so that a body is made in a pane whose every
       // other member is.
-      std::variant<TerminalBody, NvimBody, ExplorerBody> body;
+      std::variant<TerminalBody, NvimBody, ExplorerBody, HtmlBody> body;
     };
 
     // A pane a request works on as one kind: what every pane has and the state of that kind. A
@@ -434,7 +461,7 @@ export {
     // add one.
     template <typename Visitor>
     [[tbc::generic]] inline void visitPane(Pane& pane, Visitor&& visitor) {
-      static_assert(std::variant_size_v<decltype(pane.body)> == 3, "a new kind of pane is visited here");
+      static_assert(std::variant_size_v<decltype(pane.body)> == 4, "a new kind of pane is visited here");
 
       if (auto* terminal = std::get_if<TerminalBody>(&pane.body)) {
         std::forward<Visitor>(visitor)(*terminal);
@@ -448,12 +475,17 @@ export {
 
       if (auto* explorer = std::get_if<ExplorerBody>(&pane.body)) {
         std::forward<Visitor>(visitor)(*explorer);
+        return;
+      }
+
+      if (auto* html = std::get_if<HtmlBody>(&pane.body)) {
+        std::forward<Visitor>(visitor)(*html);
       }
     }
 
     template <typename Visitor>
     [[tbc::generic]] inline void visitPane(const Pane& pane, Visitor&& visitor) {
-      static_assert(std::variant_size_v<decltype(pane.body)> == 3, "a new kind of pane is visited here");
+      static_assert(std::variant_size_v<decltype(pane.body)> == 4, "a new kind of pane is visited here");
 
       if (const auto* terminal = std::get_if<TerminalBody>(&pane.body)) {
         std::forward<Visitor>(visitor)(*terminal);
@@ -467,6 +499,11 @@ export {
 
       if (const auto* explorer = std::get_if<ExplorerBody>(&pane.body)) {
         std::forward<Visitor>(visitor)(*explorer);
+        return;
+      }
+
+      if (const auto* html = std::get_if<HtmlBody>(&pane.body)) {
+        std::forward<Visitor>(visitor)(*html);
       }
     }
 
@@ -535,6 +572,9 @@ export {
       return paneAs<ExplorerBody>(pane);
     }
 
+    // The document an html pane shows, as a client is told it; none for a pane of another kind.
+    [[nodiscard]] ds::Option<HtmlPane> htmlPane(const Pane& pane) noexcept;
+
     // The bytes the windows of an explorer pane are decoded into.
     using ExplorerScratch = ds::Array<Byte, FileLimits::explorer_windows * sizeof(ExplorerWindow)>;
 
@@ -560,6 +600,9 @@ export {
 
     // An explorer keeps the size its window draws it at, and tells no program.
     void resize(PaneRef<ExplorerBody> pane, TerminalSize size) noexcept;
+
+    // An html pane too: the window lays its page out at its size.
+    void resize(PaneRef<HtmlBody> pane, TerminalSize size) noexcept;
 
     // Asks a pane's program to end, as closing the pane does, whatever its kind.
     void requestClose(Pane& pane) noexcept;

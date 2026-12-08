@@ -391,6 +391,11 @@ namespace telar::runtime::resources {
     if (const auto kept = explorerKept(pane, scratch)) {
       client.connection.send(*kept);
     }
+
+    // An html pane says which document it shows.
+    if (const auto html = htmlPane(pane)) {
+      client.connection.send(*html);
+    }
   }
 
   void Workspaces::sendOpened(ClientSession& client, std::uint64_t request, const Pane& pane, bool created, GenerationField generation) {

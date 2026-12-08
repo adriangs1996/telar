@@ -330,6 +330,7 @@
       "telar.wire.files",
       "telar.wire.graphics",
       "telar.wire.history",
+      "telar.wire.html",
       "telar.wire.layout",
       "telar.wire.monitor",
       "telar.wire.nvim",

@@ -77,8 +77,11 @@ export {
       // NvimFilesWritten, the files an editor wrote, which the explorer reads again; cqp00021 adds
       // ReviewCommentState::resolved, a thread the person closed, ReviewAction's resolve and
       // reopen, NvimThreadAgent, the agent a thread was sent to, and NvimGoTo, a pane the editor
-      // goes to. Peers without them reject the messages.
-      inline constexpr SchemaId schema_id{'c', 'q', 'p', '0', '0', '0', '2', '1'};
+      // goes to; cqp00022 adds the HTML documents of panes: PutHtml, WriteHtmlState, RemoveHtml,
+      // ReadHtml, ListHtml, WatchHtml and CreateHtmlPane, with HtmlStored, HtmlChanged,
+      // HtmlDocument, HtmlList and HtmlPane, the html pane kind, and the window's html_measure and html_open.
+      // Peers without them reject the messages.
+      inline constexpr SchemaId schema_id{'c', 'q', 'p', '0', '0', '0', '2', '2'};
 
       // The schemas a client of this build can speak with a runtime, oldest first. Each added
       // messages to the one before it and left the layouts of the others alone, so a client that
@@ -106,9 +109,10 @@ export {
         cqp00019,
         cqp00020,
         cqp00021,
+        cqp00022,
       };
 
-      inline constexpr Dialect current_dialect = Dialect::cqp00021;
+      inline constexpr Dialect current_dialect = Dialect::cqp00022;
 
       // The first dialect whose runtime completes from one directory, CompleteWords' path,
       // directory and executable providers; an older one is asked with FindPaths.
@@ -134,7 +138,7 @@ export {
       // an older one is given the tree instead.
       inline constexpr Dialect review_lens = Dialect::cqp00018;
 
-      inline constexpr ds::Array<SchemaId, 21> dialect_schemas{
+      inline constexpr ds::Array<SchemaId, 22> dialect_schemas{
           SchemaId{'8', '7', '6', 'b', '4', '8', '0', 'd'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '0', '2'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '0', '3'},
@@ -155,6 +159,7 @@ export {
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '8'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '9'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '2', '0'},
+          SchemaId{'c', 'q', 'p', '0', '0', '0', '2', '1'},
           schema_id,
       };
 
@@ -245,6 +250,13 @@ export {
           Addition{.tag = ClientTag::nvim_slot_measured, .dialect = Dialect::cqp00018},
           Addition{.tag = ClientTag::nvim_card_action, .dialect = Dialect::cqp00018},
           Addition{.tag = ClientTag::review_comment, .dialect = Dialect::cqp00018},
+          Addition{.tag = ClientTag::put_html, .dialect = Dialect::cqp00022},
+          Addition{.tag = ClientTag::write_html_state, .dialect = Dialect::cqp00022},
+          Addition{.tag = ClientTag::remove_html, .dialect = Dialect::cqp00022},
+          Addition{.tag = ClientTag::read_html, .dialect = Dialect::cqp00022},
+          Addition{.tag = ClientTag::list_html, .dialect = Dialect::cqp00022},
+          Addition{.tag = ClientTag::watch_html, .dialect = Dialect::cqp00022},
+          Addition{.tag = ClientTag::create_html_pane, .dialect = Dialect::cqp00022},
       };
 
       // The first dialect whose runtime understands `tag`.

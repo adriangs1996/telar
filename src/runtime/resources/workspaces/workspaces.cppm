@@ -25,6 +25,7 @@ import telar.runtime.traffic.tap.exchange;
 import telar.wire.vocabulary;
 import telar.wire.editor;
 import telar.wire.files;
+import telar.wire.html;
 import telar.wire.layout;
 import telar.wire.monitor;
 import telar.wire.nvim;
@@ -330,44 +331,45 @@ export {
       // one at most: a second is refused.
       template <typename Panes>
       [[tbc::generic]] inline void createExplorer(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id, const CreateExplorerPane& request) {
-        const auto location = request.location;
-        const auto* workspace = model.workspaces.find(location.workspace.id);
-        const auto* tab = workspace == nullptr ? nullptr : workspace->tab(location.tab_id);
-        if (location.workspace.kind != WorkspaceLocation::Kind::workspace || tab == nullptr || (!firstPane(model.panes, *tab) && !tabHeld(clients, location))) {
-          throw RequestError{FailureCode::pane_not_found, "tab not found"};
-        }
+        const auto* workspace = model.workspaces.find(request.location.workspace.id);
+        const auto* tab = workspace == nullptr ? nullptr : workspace->tab(request.location.tab_id);
 
-        for (const auto identity : tab->panes) {
+        for (const auto identity : tab == nullptr ? std::span<const std::uint64_t>{} : tab->panes.view()) {
           if (const auto* pane = model.panes.find(identity); pane != nullptr && pane->kind() == PaneKind::explorer && !pane->close_requested) {
             throw RequestError{FailureCode::invalid_request, "This tab already has an explorer"};
           }
         }
 
-        if (tab->panes.size() == maximum_panes_per_tab) {
-          throw RequestError{FailureCode::resource_limit, "Tab pane limit reached"};
-        }
+        openStill(
+            model,
+            panes,
+            clients,
+            client_id,
+            {.request_id = request.request_id, .location = request.location, .size = request.size},
+            [&](std::string_view directory) {
+              return panes.launchExplorer(model, {.location = request.location, .size = request.size}, directory).core.id;
+            },
+            [&](std::uint64_t pane) {
+              requireExplorer(model.panes, pane).body.keep(request.layout);
+            }
+        );
+      }
 
-        if (!acquireGeometry(model.panes, model.metrics, requireClient(clients, client_id), require(model.workspaces, location.workspace))) {
-          throw RequestError{FailureCode::resource_limit, "workspace geometry is leased by another client"};
-        }
-
-        // The workspace's directory has storage of its own, which the new pane copies.
-        resources::workspaces::LaunchDirectory directory;
-        const auto started_in = resources::workspaces::ownDirectory(directory, require(model.workspaces, location.workspace).path);
-        const auto pane = panes.launchExplorer(model, {.location = location, .size = request.size}, started_in).core.id;
-
-        try {
-          requireExplorer(model.panes, pane).body.keep(request.layout);
-          panes.attach(model, requireClient(clients, client_id), pane, request.size);
-          requireTab(model.workspaces, location).panes.push(pane);
-        } catch (...) {
-          panes.remove(model, clients, pane);
-          throw;
-        }
-
-        ++model.workspace_revision;
-        notify(location.workspace.id, client_id);
-        sendOpened(requireClient(clients, client_id), request.request_id, telar::runtime::requirePane(model.panes, pane), true, GenerationField::omitted);
+      // An html pane beside a tab's panes, which shows the request's document. Whether the
+      // document is in the history is for the window to find out: the loop does not read it.
+      template <typename Panes>
+      [[tbc::generic]] inline void createHtml(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id, const CreateHtmlPane& request) {
+        openStill(
+            model,
+            panes,
+            clients,
+            client_id,
+            {.request_id = request.request_id, .location = request.location, .size = request.size},
+            [&](std::string_view directory) {
+              return panes.launchHtml(model, {.location = request.location, .size = request.size}, directory, request.id).core.id;
+            },
+            [](std::uint64_t /*pane*/) {}
+        );
       }
 
       // Opens the workspace of a worktree, or the one it has, with a tab that runs the request's
@@ -508,6 +510,51 @@ export {
       void deliverNotices(state::memory::Clients& clients) noexcept;
 
     private:
+      // What a pane that runs no program is opened with.
+      struct StillPane {
+        std::uint64_t request_id = 0;
+        TabLocation location{};
+        TerminalSize size{};
+      };
+
+      // Opens a pane that runs no program beside a tab's panes: `launch` makes it in the
+      // workspace's directory, `prepare` gives it what is its own before a client sees it.
+      template <typename Panes, typename Launch, typename Prepare>
+      [[tbc::generic]] inline void openStill(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id, StillPane opened, Launch&& launch, Prepare&& prepare) {
+        const auto location = opened.location;
+        const auto* workspace = model.workspaces.find(location.workspace.id);
+        const auto* tab = workspace == nullptr ? nullptr : workspace->tab(location.tab_id);
+        if (location.workspace.kind != WorkspaceLocation::Kind::workspace || tab == nullptr || (!firstPane(model.panes, *tab) && !tabHeld(clients, location))) {
+          throw RequestError{FailureCode::pane_not_found, "tab not found"};
+        }
+
+        if (tab->panes.size() == maximum_panes_per_tab) {
+          throw RequestError{FailureCode::resource_limit, "Tab pane limit reached"};
+        }
+
+        if (!acquireGeometry(model.panes, model.metrics, requireClient(clients, client_id), require(model.workspaces, location.workspace))) {
+          throw RequestError{FailureCode::resource_limit, "workspace geometry is leased by another client"};
+        }
+
+        // The workspace's directory has storage of its own, which the new pane copies.
+        resources::workspaces::LaunchDirectory directory;
+        const auto started_in = resources::workspaces::ownDirectory(directory, require(model.workspaces, location.workspace).path);
+        const std::uint64_t pane = std::forward<Launch>(launch)(started_in);
+
+        try {
+          std::forward<Prepare>(prepare)(pane);
+          panes.attach(model, requireClient(clients, client_id), pane, opened.size);
+          requireTab(model.workspaces, location).panes.push(pane);
+        } catch (...) {
+          panes.remove(model, clients, pane);
+          throw;
+        }
+
+        ++model.workspace_revision;
+        notify(location.workspace.id, client_id);
+        sendOpened(requireClient(clients, client_id), opened.request_id, telar::runtime::requirePane(model.panes, pane), true, GenerationField::omitted);
+      }
+
       struct Notice {
         std::uint64_t workspace = 0;
         std::uint64_t origin = 0;

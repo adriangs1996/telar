@@ -335,7 +335,7 @@ namespace telar::runtime::state::disk {
 
       // A pane of a kind this runtime does not run is passed over; the rest of the session is
       // restored without it.
-      const bool known = kind == std::to_underlying(PaneKind::terminal) || kind == std::to_underlying(PaneKind::nvim) || kind == std::to_underlying(PaneKind::explorer);
+      const bool known = kind == std::to_underlying(PaneKind::terminal) || kind == std::to_underlying(PaneKind::nvim) || kind == std::to_underlying(PaneKind::explorer) || kind == std::to_underlying(PaneKind::html);
 
       // Read whatever the kind: the record after this one starts past them.
       if (version_ >= explorer_version) {

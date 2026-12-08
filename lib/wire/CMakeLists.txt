@@ -7,6 +7,7 @@ telar_add_library(telar-wire
     editor/editor.cpp
     execution/execution.cpp
     graphics/graphics.cpp
+    html/html.cpp
     layout/layout.cpp
     nvim/nvim.cpp
     pane_io/pane_io.cpp

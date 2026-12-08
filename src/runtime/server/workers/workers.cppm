@@ -20,6 +20,7 @@ import telar.wire.editor;
 import telar.wire.nvim;
 import telar.wire.files;
 import telar.wire.history;
+import telar.wire.html;
 import telar.runtime.terminal.control;
 #if (TELAR_DIAGNOSTICS)
 #endif
@@ -126,7 +127,7 @@ export {
     // A history request that only reads, which the history's reader answers while its writer
     // writes.
     template <typename Message>
-    concept HistoryRead = std::same_as<Message, QueryHistory> || std::same_as<Message, ReadHistoryOutput> || std::same_as<Message, HistoryStatsQuery> || std::same_as<Message, QueryHistoryCommandStats> || std::same_as<Message, QueryHistoryWorkspaces>;
+    concept HistoryRead = std::same_as<Message, QueryHistory> || std::same_as<Message, ReadHistoryOutput> || std::same_as<Message, HistoryStatsQuery> || std::same_as<Message, QueryHistoryCommandStats> || std::same_as<Message, QueryHistoryWorkspaces> || std::same_as<Message, ReadHtml> || std::same_as<Message, ListHtml>;
 
     // The workers behind history, paths, editors, suggestions, files and worktrees, which the runtime's
     // services and their own workers share: each queue it holds is synchronized, and what it hands a

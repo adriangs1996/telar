@@ -10,6 +10,7 @@ import telar.platform.process;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.slot_store;
 import telar.wire.files;
+import telar.wire.html;
 import telar.wire.vocabulary;
 
 namespace telar::runtime {
@@ -80,9 +81,14 @@ namespace {
       explorer = &body;
     }
 
+    void operator()(HtmlBody& body) {
+      html = &body;
+    }
+
     TerminalBody* terminal = nullptr;
     NvimBody* editor = nullptr;
     ExplorerBody* explorer = nullptr;
+    HtmlBody* html = nullptr;
   };
 
   FailureCode explorerRefusal(PaneStore& panes, std::uint64_t identity) {
@@ -243,7 +249,37 @@ namespace {
     check(panes.find(explorer_id) == nullptr && panes.size() == 1);
   }
 
+  // An html pane runs no program either: it names its document to a client and to a session
+  // written to disk, and ends when it is asked to.
+  void anHtmlPaneShowsItsDocument() {
+    testing::TestMemory adapter;
+    ConcurrentMemory& memory = adapter;
+    OneTerminal fixture{memory};
+    auto& panes = fixture.model.panes;
+    constexpr std::uint64_t html_id = 9;
+    constexpr std::uint64_t document = 0x0123456789abcdeULL;
+
+    panes.insert(html_id, ds::makeBox<Pane>(memory, memory, html_id, TabLocation{}, Pane::Html{.directory = "/srv", .document = document, .size = OneTerminal::size}));
+    auto* pane = panes.find(html_id);
+    Visited visited;
+
+    visitPane(*pane, visited);
+    check(pane->kind() == PaneKind::html && pane->process_id == 0 && pane->foreground.view() == "html" && visited.html != nullptr && visited.explorer == nullptr, "it is reached as its kind");
+    const auto shown = htmlPane(*pane);
+
+    check(shown && shown->pane_id == html_id && shown->id == document && !htmlPane(*panes.find(OneTerminal::pane_id)), "a client is told its document");
+
+    const auto id = html_tag::formatId(document);
+    const auto arguments = pane->launch.bytes();
+
+    check(pane->launch.count() == 2 && arguments.starts_with(std::string_view{"html\0", 5}) && arguments.substr(5, html_tag::id_characters) == std::string_view{id.data(), id.size()}, "a session written to disk names its document");
+    check(!reapProcess(*pane), "it runs until it is closed");
+    requestClose(*pane);
+    check(pane->output_closed && reapProcess(*pane) == ds::Option<int>{0});
+  }
+
   const telar::testing::Case case_kind{"pane_kinds.pane_is_reached_as_its_kind", paneIsReachedAsItsKind};
+  const telar::testing::Case case_html{"pane_kinds.an_html_pane_shows_its_document", anHtmlPaneShowsItsDocument};
   const telar::testing::Case case_explorer{"pane_kinds.an_explorer_is_a_pane_with_no_program", anExplorerIsAPaneWithNoProgram};
   const telar::testing::Case case_missing{"pane_kinds.missing_pane_is_refused", missingPaneIsRefused};
   const telar::testing::Case case_refused{"pane_kinds.request_for_another_kind_is_refused", requestForAnotherKindIsRefused};
