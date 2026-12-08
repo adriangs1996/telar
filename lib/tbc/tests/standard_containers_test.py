@@ -120,6 +120,14 @@ class StandardContainers(unittest.TestCase):
         self.assertIn("'project/migrated/' uses no container telar::ds replaces", result.stderr)
         self.assertNotIn("'project/legacy/'", result.stderr)
 
+    def test_allowlist_reports_an_unused_header(self):
+        header = self.write("project/clean.h", "int value(void);\n")
+        source = self.write("project/source.cpp", '#include "clean.h"\n')
+        allowlist = self.write("allowlist.txt", "project/clean.h\n")
+        result = self.lint(source, options=(f"--standard-containers-allowlist={allowlist}",))
+
+        self.assertIn("'project/clean.h' uses no container telar::ds replaces", result.stderr)
+
     def test_rejects_an_absolute_entry(self):
         source = self.write("project/source.cpp", "int value = 0;\n")
         allowlist = self.write("allowlist.txt", "/project/\n")

@@ -186,6 +186,14 @@ namespace tbc_lint {
         allowlist_.seen(llvm::StringRef(checked_definitions::place(sources, sources.getLocForStartOfFile(sources.getMainFileID()))).rsplit(':').first);
       }
 
+      // The headers the unit reads too, so an allowed header that keeps no container is reported.
+      for (auto file = sources.fileinfo_begin(); file != sources.fileinfo_end(); ++file) {
+        const auto path = file->getFirst().getFileEntry().tryGetRealPathName();
+        if (path.ends_with(".h") || path.ends_with(".hpp")) {
+          allowlist_.seen(path);
+        }
+      }
+
       return;
     }
 

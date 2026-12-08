@@ -1,4 +1,6 @@
-telar_add_library(telar-shell SOURCES syntax/syntax.cpp DEPS telar::tbc)
+# It does not depend on telar's base library, so it cannot use the containers of telar::ds.
+telar_add_library(telar-shell SOURCES syntax/syntax.cpp DEPS telar::tbc
+  CHECKS lint lifetime blank_lines interface_bodies)
 
 if(BUILD_TESTING)
   telar_add_tests(telar-shell-tests LABEL lib.shell LINK telar::shell)
