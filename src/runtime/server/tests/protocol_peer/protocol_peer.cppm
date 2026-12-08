@@ -62,10 +62,6 @@ export {
       return client_.descriptor();
     }
 
-    std::span<const telar::Byte> receivePayload() {
-      return client_.receiveFrame(incoming_);
-    }
-
     template <typename Message>
     void send(const Message& message) {
       client_.send(message, outgoing_);

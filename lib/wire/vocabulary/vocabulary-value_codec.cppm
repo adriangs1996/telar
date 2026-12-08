@@ -433,50 +433,5 @@ export {
       }
     };
 
-    // Unlike Codec, this entry point never adds a message tag or transport prefix.
-    struct BodyCodec {
-      template <typename Value, typename... Context>
-      [[tbc::generic]] static std::size_t encodedSize(const Value& value, Context... context) {
-        validateBody(value);
-
-        return BodySchema<Value>::encodedSize(value, context...);
-      }
-
-      template <typename Value, typename... Context>
-      [[tbc::generic]] static std::span<Byte> encode(const Value& value, std::span<Byte> buffer, Context... context) {
-        const auto size = encodedSize(value, context...);
-        if (buffer.size() < size) {
-          throw EncodingError{"Output buffer too small"};
-        }
-
-        auto output = buffer.first(size);
-
-        BodySchema<Value>::encodeBody(value, output, context...);
-        if (!output.empty()) {
-          throw EncodingError{"Body serializer size mismatch"};
-        }
-
-        return buffer.first(size);
-      }
-
-      template <typename Value, typename... Context>
-      [[tbc::generic]] static Decoded<Value> decode(DecodeFrame input, DecodeStorage& storage, Context... context) {
-        if (input.size() > max_payload_size) {
-          throw EncodingError{"Encoded body exceeds the frame limit"};
-        }
-
-        Value value{};
-
-        BodySchema<Value>::decodeBody(input, value, storage, context...);
-        if (!input.empty()) {
-          throw EncodingError{"Trailing bytes in body"};
-        }
-
-        validateBody(value);
-
-        return value;
-      }
-    };
-
   } // namespace telar
 }

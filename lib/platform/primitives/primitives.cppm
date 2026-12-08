@@ -62,12 +62,10 @@ export namespace telar::runtime {
   int unlinkAtPath(int directory, std::string_view path, int flags = 0) noexcept;
   int mkdirPath(std::string_view path, mode_t mode) noexcept;
   int mkdirAtPath(int directory, std::string_view path, mode_t mode) noexcept;
-  int renamePath(std::string_view source, std::string_view destination) noexcept;
   int renameAtPath(int source_directory, std::string_view source, int destination_directory, std::string_view destination) noexcept;
   int accessPath(std::string_view path, int mode) noexcept;
   int accessAtPath(int directory, std::string_view path, int mode, int flags = 0) noexcept;
   int chmodPath(std::string_view path, mode_t mode) noexcept;
-  int chdirPath(std::string_view path) noexcept;
   int rmdirPath(std::string_view path) noexcept;
   bool realpathOf(std::string_view path, std::span<char, PATH_MAX> out) noexcept;
   ssize_t readlinkPath(std::string_view path, std::span<char> out) noexcept;

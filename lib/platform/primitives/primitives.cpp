@@ -358,17 +358,6 @@ namespace telar::runtime {
     });
   }
 
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): source path, then destination path
-  int renamePath(std::string_view source, std::string_view destination) noexcept {
-    return withTerminatedPath(source, [&](const char* terminated_source) noexcept {
-      return withTerminatedPath(destination, [&](const char* terminated_destination) noexcept {
-        [[tbc::unsafe("withTerminatedPath NUL-terminated both paths")]] {
-          return ::rename(terminated_source, terminated_destination);
-        }
-      });
-    });
-  }
-
   int renameAtPath(int source_directory, std::string_view source, int destination_directory, std::string_view destination) noexcept {
     return withTerminatedPath(source, [&](const char* terminated_source) noexcept {
       return withTerminatedPath(destination, [&](const char* terminated_destination) noexcept {
@@ -399,14 +388,6 @@ namespace telar::runtime {
     return withTerminatedPath(path, [&](const char* terminated) noexcept {
       [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
         return ::chmod(terminated, mode);
-      }
-    });
-  }
-
-  int chdirPath(std::string_view path) noexcept {
-    return withTerminatedPath(path, [](const char* terminated) noexcept {
-      [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
-        return ::chdir(terminated);
       }
     });
   }

@@ -32,10 +32,6 @@ export namespace telar::runtime::control {
 
     void write(std::span<const std::uint8_t> bytes);
 
-    // The caller verifies that each ESC begins a complete numeric SGR.
-    // Partial graphics framing still observes every byte through the old path.
-    void writeNonGraphics(std::span<const std::uint8_t> bytes);
-
     // Writes the ordinary run of `input` that starts at `offset`, which is not ESC or ENQ, and
     // returns where it ends: ASCII up to the next stop, widened in batches, or bytes up to the
     // next native controller boundary, crossing only complete bounded numeric SGRs.

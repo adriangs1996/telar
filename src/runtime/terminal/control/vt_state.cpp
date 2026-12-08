@@ -371,10 +371,6 @@ namespace telar::runtime::control {
     writeInput<true>(bytes);
   }
 
-  void VtState::writeNonGraphics(std::span<const std::uint8_t> bytes) {
-    writeInput<false>(bytes);
-  }
-
   // Out of line, so that the scans and writes it inlines stay together in one body: the engine
   // reaches it once per run.
   [[gnu::noinline]] std::size_t VtState::writeOrdinaryRun(std::span<const std::uint8_t> input, std::size_t offset) {
