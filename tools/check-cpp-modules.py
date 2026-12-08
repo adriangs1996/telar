@@ -52,10 +52,10 @@ def main():
         if name in graph:
             raise RuntimeError('Rule 1: a second unit declares the module of ' + source)
         if GNU_MACROS & set(name.replace(':', '.').split('.')):
-            raise RuntimeError(f'{source} names {name}, but a GNU mode predefines one of its components as a macro')
+            raise RuntimeError(f'Rule 1: {source} names {name}, but a GNU mode predefines one of its components as a macro')
         graph[name] = imports_of(name, text)
         if '#include' in text and not text.startswith('module;'):
-            raise RuntimeError('Textual dependencies need a global fragment: ' + source)
+            raise RuntimeError('Rule 5: textual dependencies need a global fragment: ' + source)
     generated = generated_modules(owned, lambda path: (ROOT / path).read_text())
     graph.update(generated)
     # Where a generated module would live, for the rules that place a module by its folder.
@@ -142,7 +142,7 @@ def unit_imports(files, graph):
     for name, dependencies in imports.items():
         for dependency in dependencies:
             if dependency not in graph:
-                raise RuntimeError(f'Missing provider: {dependency}, imported by {name}')
+                raise RuntimeError(f'Rule 6: {name} imports {dependency}, which no unit provides')
 
     return imports
 
@@ -154,7 +154,7 @@ def check_cycles(imports):
 
     def visit(name):
         if name in active:
-            raise RuntimeError('Module cycle: ' + ' -> '.join([*active[active.index(name):], name]))
+            raise RuntimeError('Rule 2: module cycle: ' + ' -> '.join([*active[active.index(name):], name]))
         if name in visited:
             return
 
@@ -198,7 +198,7 @@ def check_library_layers(layers, interfaces, imports):
             library_of[name.split(':')[0]] = match[1]
     for name, library in library_of.items():
         if library not in layers:
-            raise RuntimeError(f'Place {library} in library_layers before {name} imports anything')
+            raise RuntimeError(f'Rule 2: place {library} in library_layers before {name} imports anything')
     for name, dependencies in imports.items():
         library = library_of.get(name.split(':')[0])
         if library is None:
@@ -208,7 +208,7 @@ def check_library_layers(layers, interfaces, imports):
         for dependency in dependencies:
             target = library_of.get(dependency.split(':')[0])
             if target and target != library and target not in layers[library] and target not in extra:
-                raise RuntimeError(f'{name} imports {dependency}: {library} may not depend on {target}')
+                raise RuntimeError(f'Rule 2: {name} imports {dependency}: {library} may not depend on {target}')
 
 
 def component(name, layers):
@@ -307,7 +307,7 @@ def domain_declarations(path, text):
                 keyword = token
                 arguments.setdefault(keyword, [])
             elif keyword is None:
-                raise RuntimeError(f'{path}: telar_add_domain({process} {domain}) has an argument before its first keyword')
+                raise RuntimeError(f'Rule 7: {path}: telar_add_domain({process} {domain}) has an argument before its first keyword')
             else:
                 arguments[keyword].append(token)
         declarations.append((process, domain, arguments))
@@ -398,7 +398,7 @@ def generated_modules(files, read):
         for _, domain in tables:
             generated[f'telar.{process}.' + domain.replace('/', '.')] = {f'telar.{process}.dispatch', *entries}
     if errors:
-        raise RuntimeError('Entries without their declaration:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 7: entries without their declaration:\n  ' + '\n  '.join(errors))
 
     return generated
 
@@ -719,7 +719,7 @@ def check_test_placement(layers, library_layers, files, read, ui_rules=()):
                     errors.append(f'{path} reaches only {name} and what it builds on: it belongs in src/{process[1]}/{name}/tests/')
                     break
     if errors:
-        raise RuntimeError('Tests outside the folder of what they check:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 9: tests outside the folder of what they check:\n  ' + '\n  '.join(errors))
 
     return count
 
@@ -771,7 +771,7 @@ def check_module_paths(files):
             unit = f'{name}:{partition}' if partition else name
             errors.append(f'{path} declares {unit}; it belongs in {expected[0]}')
     if errors:
-        raise RuntimeError('Module units outside the folder of their module:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 1: module units outside the folder of their module:\n  ' + '\n  '.join(errors))
 
 
 def owned_units(files):
@@ -797,17 +797,17 @@ def check_header_owners(owners, units):
                 pending += [resolve(header, s) for s in INCLUDE_RE.findall((ROOT / header).read_text())]
         for header in owned:
             if header not in reached:
-                raise RuntimeError(f'{owner} owns {header} but does not include it')
+                raise RuntimeError(f'Rule 5: {owner} owns {header} but does not include it')
             owner_of[header] = owner
     for unit in units:
         fragment = global_fragment((ROOT / unit).read_text())
         for spelling in INCLUDE_RE.findall(fragment):
             header = resolve(unit, spelling)
             if header in owner_of and owner_of[header] != unit:
-                raise RuntimeError(f'{unit} includes {header}; import the module of {owner_of[header]} instead')
+                raise RuntimeError(f'Rule 5: {unit} includes {header}; import the module of {owner_of[header]} instead')
         for header in STANDARD_RE.findall(fragment):
             if header in CPP_STANDARD_HEADERS:
-                raise RuntimeError(f'{unit} includes <{header}>; import std instead')
+                raise RuntimeError(f'Rule 5: {unit} includes <{header}>; import std instead')
     return len(owner_of)
 
 
@@ -1027,7 +1027,7 @@ def check_reexports(sources):
     errors = [f'{name} re-exports {target}; import it where it is named instead'
               for name, text in sorted(sources.items()) for target in sorted(reexports_of(text))]
     if errors:
-        raise RuntimeError('Re-exports against rule 4:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 4: re-exports:\n  ' + '\n  '.join(errors))
 
 
 
@@ -1473,13 +1473,13 @@ def check_module_namespaces(files, roots, read):
             if used != expected and not used.startswith(expected + '::'):
                 errors.append(f'{path} exports into {used or "the global namespace"}; {match[2]} exports into {expected}')
     if errors:
-        raise RuntimeError('Modules exporting outside the namespace of their name:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 8: modules exporting outside the namespace of their name:\n  ' + '\n  '.join(errors))
 
     return count
 
 
 def check_import_rules(files, rules, read):
-    """Rule 9: below a folder of `import_rules`, a file imports, of its process's modules, only its
+    """Rule 13: below a folder of `import_rules`, a file imports, of its process's modules, only its
     own module and the ones whose names start with a listed prefix. In src/gui a feature imports
     only foundation, application imports features and foundation, and ui imports application and
     foundation, so a feature never reaches another one and ui never reaches a feature. A test
@@ -1509,7 +1509,7 @@ def check_import_rules(files, rules, read):
                 continue
             errors.append(f'{path} imports {name}; below {max(folders, key=len)} a file imports only ' + ', '.join(allowed))
     if errors:
-        raise RuntimeError('Imports against the import rules:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 13: imports against import_rules:\n  ' + '\n  '.join(errors))
 
     return count
 
@@ -1538,7 +1538,7 @@ def provided_names(sources, interfaces, implicit):
         else:
             own[entry['module']][0].update(entry['names'])
     if errors:
-        raise RuntimeError('Invalid implicit uses in modules.json:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 6: invalid implicit_uses in modules.json:\n  ' + '\n  '.join(errors))
 
     # A namespace that only one module declares names that module when it qualifies a name, as
     # `cell_layout::wide`, whose declaration the checker may not see; unit_names spells such a
@@ -1650,7 +1650,7 @@ def check_unused_imports(units, provided):
     errors = [f'{name} imports {target} but names nothing it provides; remove the import'
               for name, found in sorted(unused_import_sites(units, provided).items()) for target in sorted(found)]
     if errors:
-        raise RuntimeError('Imports against rule 6:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 6: unused imports:\n  ' + '\n  '.join(errors))
 
 
 if __name__ == '__main__':
