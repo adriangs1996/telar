@@ -13,13 +13,15 @@ SPEC.loader.exec_module(graph)
 UI = 'src/gui/ui/'
 
 
-def include(header):
-    return f'#include "ui/{header}"\n'
+def imports(*folders):
+    """A C++ unit that imports the module of each folder."""
+    return ''.join(f'import telar.gui.ui.{folder.replace("/", ".")};\n' for folder in folders)
 
 
-def registered(name, macro=None):
-    """A header that registers the class `name` for QML, by default under its own name."""
-    return f'class {name} : public QObject {{\n    {macro or f"QML_NAMED_ELEMENT({name})"}\n}};\n'
+def registered(name, qml_name=None):
+    """A module interface that registers the class `name` for QML, under `qml_name` when given."""
+    attribute = f'qt_qml_named("{qml_name}")' if qml_name else 'qt::qml_element'
+    return f'class [[qt::object, {attribute}]] {name} final : public QObject {{}};\n'
 
 
 class UiGraph(unittest.TestCase):
@@ -50,59 +52,52 @@ class UiGraph(unittest.TestCase):
 
     def test_a_node_is_a_directory_at_any_depth(self):
         rev = self.tree({
-            'main.cpp': include('app/chrome/activity/agent_card.hpp'),
-            'app/application_controller.hpp': include('app/chrome/sidebar.hpp'),
-            'app/chrome/sidebar.hpp': include('app/chrome/activity/agent_card.hpp'),
-            'app/chrome/activity/agent_card.hpp': include('app/chrome/activity/agent_row.hpp'),
-            'app/chrome/activity/agent_row.hpp': '',
-            'app/chrome/README.md': include('kit/models/projection.hpp'),
+            'main.cpp': imports('app/chrome/activity'),
+            'app/app.cppm': imports('app/chrome'),
+            'app/chrome/chrome.cppm': imports('app/chrome/activity'),
+            'app/chrome/activity/activity.cppm': imports('app/chrome/activity'),
+            'app/chrome/README.md': imports('kit/models'),
         })
 
         sources = graph.load_sources(rev, self.repository)
 
         self.assertNotIn(UI + 'main.cpp', sources)
         self.assertNotIn(UI + 'app/chrome/README.md', sources)
-        self.assertEqual(graph.include_edges(sources), [
-            (UI + 'app/application_controller.hpp', 'app', 'app/chrome', 'sidebar.hpp'),
-            (UI + 'app/chrome/sidebar.hpp', 'app/chrome', 'app/chrome/activity', 'agent_card.hpp'),
-        ])
+        self.assertEqual(dict(graph.import_graph(sources)), {
+            'app': {'app/chrome'},
+            'app/chrome': {'app/chrome/activity'},
+        })
 
     def test_a_tests_folder_is_no_node(self):
         rev = self.tree({
-            'app/chrome/sidebar.hpp': '',
-            'app/chrome/activity/tests/agent_card_test.cpp': include('app/chrome/sidebar.hpp'),
-            'app/tests/window_test.cpp': include('app/chrome/activity/agent_card.hpp'),
+            'app/chrome/chrome.cppm': '',
+            'app/chrome/activity/tests/agent_card_test.cpp': imports('app/chrome'),
+            'app/tests/window_test.cpp': imports('app/chrome/activity'),
         })
 
         sources = graph.load_sources(rev, self.repository)
 
-        self.assertEqual(list(sources), [UI + 'app/chrome/sidebar.hpp'])
-        self.assertEqual(graph.include_edges(sources), [])
+        self.assertEqual(list(sources), [UI + 'app/chrome/chrome.cppm'])
+        self.assertEqual(dict(graph.import_graph(sources)), {})
 
-    def test_counts_root_users_shared_headers_and_cycles(self):
+    def test_reports_edges_and_cycles(self):
         lines, code = self.run_report({
-            'app/application_controller.hpp': include('chrome/sidebar.hpp') + include('app/projection.hpp'),
-            'app/projection.hpp': '',
-            'app/runtime_connection.hpp': '',
-            'chrome/sidebar.hpp': include('app/application_controller.hpp') + include('app/projection.hpp'),
-            'chrome/sidebar.cpp': include('chrome/sidebar.hpp') + include('app/runtime_connection.hpp'),
-            'panes/pane.hpp': include('app/projection.hpp') + include('chrome/sidebar.hpp'),
+            'app/app.cppm': imports('chrome', 'kit/models'),
+            'chrome/chrome.cppm': imports('app'),
+            'chrome/chrome.cpp': imports('kit/models'),
+            'panes/Pane.qml': 'Item { Sidebar {} }\n',
+            'chrome/Sidebar.qml': 'Item {}\n',
         }, verbose=True)
 
         self.assertEqual(code, 0)
         self.assertEqual(lines, [
-            "root header includers outside app: 1 files in 1 folders: ['chrome']",
-            "shared app headers used from outside: {'projection.hpp': 2}",
-            "C++ as is edges 4 cycles: [(2, ['app', 'chrome'])]",
-            "C++ shared->kit edges 5 cycles: [(2, ['app', 'chrome'])]",
-            'C++ shared out + no root edges edges 4 cycles: []',
-            'QML edges 0 cycles: []',
-            "   app -> ['chrome']",
-            "   chrome -> ['kit']",
-            "   panes -> ['chrome', 'kit']",
-            'root users:',
-            '   src/gui/ui/chrome/sidebar.hpp',
+            "C++ edges 4 cycles: [(2, ['app', 'chrome'])]",
+            'QML edges 1 cycles: []',
+            'C++ edges:',
+            "   app -> ['chrome', 'kit/models']",
+            "   chrome -> ['app', 'kit/models']",
             'QML edges:',
+            "   panes -> ['chrome']",
         ])
 
     def test_qml_edges_follow_instantiated_types(self):
@@ -142,35 +137,32 @@ class UiGraph(unittest.TestCase):
             '   QML kit/models -> design',
         ])
 
-    def test_registered_types_take_the_macro_argument_or_the_class_name(self):
+    def test_registered_types_take_the_attribute_argument_or_the_class_name(self):
         rev = self.tree({
-            'app/application_controller.hpp': registered('ApplicationController'),
-            'controls/chrome_style.hpp': 'class ChromeStyle final : public QObject {\n    QML_ELEMENT\n    QML_SINGLETON\n};\n',
-            # The forward declaration above the class is not the registered class.
-            'panes/attention.hpp': 'class WindowAnimationClock;\n\nclass NativePaneAttention : public QQuickItem {\n'
-                                   '    Q_OBJECT\n    QML_ELEMENT\n};\n',
-            'terminal/terminal_item.hpp': registered('TerminalItem', 'QML_NAMED_ELEMENT(TerminalView)'),
-            'kit/input/action.hpp': 'namespace action {\n    Q_NAMESPACE\n    QML_NAMED_ELEMENT(Action)\n}\n',
-            # Only headers register types.
-            'store/store.cpp': 'class Hidden {\n    QML_ELEMENT\n};\n',
+            'kit/store/store.cppm': registered('Store', 'Store'),
+            'design/controls/controls-chrome_style.cppm':
+                'class [[qt::object, qt::qml_element, qt::qml_singleton]] ChromeStyle final : public QObject {};\n',
+            'terminal/terminal.cppm': registered('TerminalItem', 'TerminalView'),
+            'kit/input/input-window_actions.cppm': 'namespace [[qt::ns, qt_qml_named("Action")]] window_actions {};\n',
+            # Only module interfaces register types.
+            'store/store.cpp': registered('Hidden'),
         })
 
         self.assertEqual(graph.registered_types(graph.load_sources(rev, self.repository)), {
-            'ApplicationController': 'app',
-            'ChromeStyle': 'controls',
-            'NativePaneAttention': 'panes',
+            'Store': 'kit/store',
+            'ChromeStyle': 'design/controls',
             'TerminalView': 'terminal',
             'Action': 'kit/input',
         })
 
     def test_qml_edges_follow_every_use_of_a_registered_type(self):
         rev = self.tree({
-            'app/application_controller.hpp': registered('ApplicationController'),
-            'store/store.hpp': registered('Store'),
-            'terminal/terminal_item.hpp': registered('TerminalItem', 'QML_NAMED_ELEMENT(TerminalView)'),
-            'peek/peek_controller.hpp': registered('PeekController'),
-            'controls/chrome_style.hpp': registered('ChromeStyle', 'QML_ELEMENT'),
-            'scene/clock.hpp': registered('Clock', 'QML_ELEMENT'),
+            'app/app.cppm': registered('ApplicationController'),
+            'store/store.cppm': registered('Store'),
+            'terminal/terminal.cppm': registered('TerminalItem', 'TerminalView'),
+            'peek/peek.cppm': registered('PeekController'),
+            'controls/controls.cppm': registered('ChromeStyle'),
+            'scene/scene.cppm': registered('Clock'),
             # Enum scope, property type, instantiation, attached property, parameter type.
             'palette/PalettePanel.qml': 'Item {\n    onX: execute(ApplicationController.Action.cancel)\n}\n',
             'paths/PathPanel.qml': 'Item {\n    required property PeekController peek\n}\n',
@@ -196,8 +188,8 @@ class UiGraph(unittest.TestCase):
 
     def test_rules_judge_registered_type_edges(self):
         lines, code = self.run_report({
-            'app/application_controller.hpp': registered('ApplicationController'),
-            'kit/input/action.hpp': registered('ActionId', 'QML_NAMED_ELEMENT(Action)'),
+            'app/app.cppm': registered('ApplicationController'),
+            'kit/input/input.cppm': registered('ActionId', 'Action'),
             'app/panes/PaneActions.qml': 'Item {\n    property int a: ApplicationController.Action.copy\n'
                                          '    property int b: Action.copy\n}\n',
         }, verbose=True, rules=True)
@@ -213,25 +205,24 @@ class UiGraph(unittest.TestCase):
     def test_long_cycles_print_their_size_only(self):
         names = [f'f{index}' for index in range(9)]
         lines, _ = self.run_report({
-            f'{name}/a.hpp': include(f'{names[(index + 1) % len(names)]}/a.hpp') for index, name in enumerate(names)
+            f'{name}/a.cppm': imports(names[(index + 1) % len(names)]) for index, name in enumerate(names)
         })
 
-        self.assertEqual(lines[2], "C++ as is edges 9 cycles: [(9, '...')]")
+        self.assertEqual(lines[0], "C++ edges 9 cycles: [(9, '...')]")
 
     def test_rules_allow_kit_design_and_descendants(self):
         lines, code = self.run_report({
             # kit/ uses its own subfolders; design/ uses those and kit/.
-            'kit/models/projection.hpp': include('kit/text/utf16_encoding.hpp'),
-            'kit/text/utf16_encoding.hpp': '',
+            'kit/models/models.cppm': imports('kit/text'),
+            'kit/text/text.cppm': '',
             'design/BarPill.qml': 'Item { ElementHost {} }\n',
             'design/elements/ElementHost.qml': 'Item { ChromeText {} }\n',
             'design/controls/ChromeText.qml': 'Item {}\n',
-            'design/bar_metric.hpp': include('kit/models/projection.hpp'),
+            'design/design.cppm': imports('kit/models'),
             # A directory of app/ is reachable from its parent and from any further ancestor.
-            'app/application_controller.hpp': include('app/chrome/sidebar.hpp') + include('design/bar_metric.hpp')
-                                              + include('app/chrome/activity/card.hpp'),
-            'app/chrome/sidebar.hpp': include('app/chrome/activity/card.hpp') + include('kit/models/projection.hpp'),
-            'app/chrome/activity/card.hpp': include('design/bar_metric.hpp'),
+            'app/app.cppm': imports('app/chrome', 'design', 'app/chrome/activity'),
+            'app/chrome/chrome.cppm': imports('app/chrome/activity', 'kit/models'),
+            'app/chrome/activity/activity.cppm': imports('design'),
             'app/chrome/Sidebar.qml': 'Item { BarPill {} }\n',
             'app/Main.qml': 'Item { AgentCard {} }\n',
             'app/chrome/activity/AgentCard.qml': 'Item {}\n',
@@ -243,19 +234,18 @@ class UiGraph(unittest.TestCase):
     def test_rules_reject_each_forbidden_edge(self):
         lines, code = self.run_report({
             # kit/ uses only kit/.
-            'kit/models/projection.hpp': include('design/bar_metric.hpp') + include('app/chrome/sidebar.hpp'),
+            'kit/models/models.cppm': imports('design', 'app/chrome'),
             # design/ uses only kit/ and design/.
-            'design/bar_metric.hpp': include('app/chrome/sidebar.hpp'),
+            'design/design.cppm': imports('app/chrome'),
             # A widget may not use its parent, its grandparent, a sibling or a cousin.
-            'app/chrome/sidebar.hpp': include('app/application_controller.hpp') + include('app/panes/pane.hpp'),
-            'app/chrome/activity/card.hpp': include('app/application_controller.hpp')
-                                            + include('app/panes/terminal/item.hpp'),
-            'app/application_controller.hpp': '',
-            'app/panes/pane.hpp': '',
-            'app/panes/terminal/item.hpp': '',
+            'app/chrome/chrome.cppm': imports('app', 'app/panes'),
+            'app/chrome/activity/activity.cppm': imports('app', 'app/panes/terminal'),
+            'app/app.cppm': '',
+            'app/panes/panes.cppm': '',
+            'app/panes/terminal/terminal.cppm': '',
             # Every folder lives in app/, design/ or kit/, and nobody may use one that does not.
-            'scene/clock.hpp': include('chrome/bar.hpp'),
-            'chrome/bar.hpp': '',
+            'scene/scene.cppm': imports('chrome'),
+            'chrome/chrome.cppm': '',
             'app/panes/PaneArea.qml': 'Item { Sidebar {} }\n',
             'app/chrome/Sidebar.qml': 'Item {}\n',
         }, rules=True)
@@ -278,8 +268,8 @@ class UiGraph(unittest.TestCase):
 
     def test_rules_reject_cycles(self):
         lines, code = self.run_report({
-            'kit/fonts/glyphs.hpp': include('kit/scene/nodes.hpp'),
-            'kit/scene/nodes.hpp': include('kit/fonts/glyphs.hpp'),
+            'kit/fonts/fonts.cppm': imports('kit/scene'),
+            'kit/scene/scene.cppm': imports('kit/fonts'),
             'design/Pill.qml': 'Item { Ring {} }\n',
             'design/bars/Ring.qml': 'Item { Pill {} }\n',
         }, rules=True)
@@ -290,32 +280,6 @@ class UiGraph(unittest.TestCase):
             "   C++ cycle ['kit/fonts', 'kit/scene']",
             "   QML cycle ['design', 'design/bars']",
         ])
-
-    def test_module_imports_and_qt_attributes_follow_rules(self):
-        rev = self.tree({
-            'kit/store/store.cppm': 'export module telar.gui.ui.kit.store;\n'
-                                    'class [[qt::object, qt_qml_named("Store")]] Store final : public QObject {};\n',
-            'design/controls/controls-chrome_style.cppm':
-                'export module telar.gui.ui.design.controls:chrome_style;\n'
-                'import telar.gui.ui.kit.store;\n'
-                'class [[qt::object, qt::qml_element, qt::qml_singleton]] ChromeStyle final : public QObject {};\n',
-            'kit/input/input-window_actions.cppm':
-                'export module telar.gui.ui.kit.input:window_actions;\n'
-                'namespace [[qt::ns, qt_qml_named("Action")]] window_actions {};\n',
-            'app/Main.qml': 'Item {\n    property int a: Store.Dialog.none\n    property int b: ChromeStyle.x\n    property int c: Action.copy\n}\n',
-        })
-
-        sources = graph.load_sources(rev, self.repository)
-        self.assertEqual(graph.registered_types(sources), {
-            'Store': 'kit/store',
-            'ChromeStyle': 'design/controls',
-            'Action': 'kit/input',
-        })
-        self.assertEqual(graph.include_edges(sources), [
-            (UI + 'design/controls/controls-chrome_style.cppm', 'design/controls', 'kit/store', 'store.cppm'),
-        ])
-        qml = graph.qml_graph(sources)
-        self.assertEqual(sorted(qml['app']), ['design/controls', 'kit/input', 'kit/store'])
 
 
 if __name__ == '__main__':
