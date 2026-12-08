@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import platform as platform_module
 from pathlib import Path
 import re
 import shutil
@@ -49,7 +50,7 @@ class QtDependencyTest(unittest.TestCase):
             manifest = (RECIPE / "manifest.cmake").read_text()
             version = re.search(r"set\(TELAR_QT_VERSION ([0-9.]+)\)", manifest).group(1)
             modules = re.findall(r"set\(TELAR_QT_SHA256_(\w+) ([a-f0-9]{64})\)", manifest)
-            self.assertEqual(len(modules), 5)
+            self.assertEqual(len(modules), 7)
             for module, digest in modules:
                 if module == "qtwayland" and sys.platform == "darwin":
                     continue
@@ -57,6 +58,11 @@ class QtDependencyTest(unittest.TestCase):
                 self.assertIn(f"SHA256={digest}", metadata)
                 self.assertIn(f"/{module}-everywhere-src-{version}.tar.xz", metadata)
                 self.assertIn("https://download.qt.io/", metadata)
+            webengine = (build / "qtwebengine-prefix/src/qtwebengine-stamp/qtwebengine-urlinfo.txt").read_text()
+            platform = "macos" if sys.platform == "darwin" else ("linux_aarch64" if platform_module.machine() in ("aarch64", "arm64") else "linux_x86_64")
+            digest = re.search(rf"set\(TELAR_QT_WEBENGINE_SHA256_{platform} ([a-f0-9]{{64}})\)", manifest).group(1)
+            self.assertIn(f"SHA256={digest}", webengine)
+            self.assertIn("https://download.qt.io/online/qtsdkrepository/", webengine)
             command = (build / "qtbase-prefix/tmp/qtbase-cfgcmd.txt").read_text()
             self.assertIn("-DCMAKE_BUILD_TYPE:STRING=Release", command)
             self.assertIn("-DBUILD_SHARED_LIBS:BOOL=ON", command)

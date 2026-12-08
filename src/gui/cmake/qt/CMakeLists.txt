@@ -111,7 +111,35 @@ set(declarative_arguments
 telar_qt_module(qtshadertools DEPENDS qtbase)
 telar_qt_module(qtdeclarative DEPENDS qtshadertools ARGUMENTS ${declarative_arguments})
 telar_qt_module(qtsvg DEPENDS qtbase)
-set(qt_modules qtbase qtshadertools qtdeclarative qtsvg)
+telar_qt_module(qtwebchannel DEPENDS qtdeclarative)
+telar_qt_module(qtpositioning DEPENDS qtdeclarative)
+
+if(APPLE)
+  set(webengine_platform macos)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+  set(webengine_platform linux_x86_64)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+  set(webengine_platform linux_aarch64)
+else()
+  message(FATAL_ERROR "Qt publishes no Qt WebEngine ${TELAR_QT_VERSION} archive for ${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+
+# The archive holds the prefix's own layout (lib/, libexec/, qml/, resources/...): it is copied
+# in once the modules its libraries link are installed.
+ExternalProject_Add(qtwebengine
+  URL "${TELAR_QT_WEBENGINE_REPOSITORY}/${TELAR_QT_WEBENGINE_PATH_${webengine_platform}}/${TELAR_QT_WEBENGINE_BUILD}${TELAR_QT_WEBENGINE_ARCHIVE_${webengine_platform}}"
+  URL_HASH "SHA256=${TELAR_QT_WEBENGINE_SHA256_${webengine_platform}}"
+  TLS_VERIFY TRUE
+  DOWNLOAD_DIR "${TELAR_DOWNLOAD_DIR}"
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  UPDATE_COMMAND ""
+  CONFIGURE_COMMAND ""
+  BUILD_COMMAND ""
+  INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy_directory <SOURCE_DIR> "${CMAKE_INSTALL_PREFIX}"
+  DEPENDS qtdeclarative qtwebchannel qtpositioning
+  USES_TERMINAL_DOWNLOAD TRUE)
+
+set(qt_modules qtbase qtshadertools qtdeclarative qtsvg qtwebchannel qtpositioning qtwebengine)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   telar_qt_module(qtwayland DEPENDS qtdeclarative
     ARGUMENTS -DFEATURE_wayland_client:BOOL=ON -DFEATURE_wayland_server:BOOL=ON)

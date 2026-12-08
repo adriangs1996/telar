@@ -70,8 +70,16 @@ static-analysis profile requires LLVM 23 or newer.
 Native configuration bootstraps Qt 6.12.0 from official source archives through
 a separate CMake `ExternalProject` build. Versions, SHA256 hashes and the upstream
 CVE-2026-105924 fix are pinned in `cmake/qt/manifest.cmake`. The build includes
-qtbase, qtshadertools, qtdeclarative and qtsvg, plus qtwayland on Linux. Qt is shared
-and built in Release; Telar's Debug, Release and sanitizer builds reuse it.
+qtbase, qtshadertools, qtdeclarative, qtsvg, qtwebchannel and qtpositioning, plus
+qtwayland on Linux. Qt is shared and built in Release; Telar's Debug, Release and
+sanitizer builds reuse it.
+
+Qt WebEngine, which draws the HTML blocks of a pane, is Chromium: instead of a
+source build of several hours, the recipe copies Qt's own prebuilt archive of the
+same release into the prefix, pinned by SHA256 per platform (macOS universal, Linux
+x86_64 and aarch64) in the same manifest. That archive was built against Qt's
+official qtbase, not this one; a new Qt release updates the archive with the
+sources.
 
 The first `cmake` configuration builds and installs Qt before resolving its
 packages. Later configurations reuse the cached build. Compiler identity,
