@@ -29,7 +29,7 @@ SUFFIXES = ('.cpp', '.cppm', '.hpp', '.h', '.mm', '.m', '.c', '.py', '.cmake', '
             '.yml', '.yaml', '.sh', '.lua', '.in', '.toml')
 NAMES = ('justfile', '.clangd', '.tbc.json')
 # tools/tests holds the checker's own fixtures: made-up trees, not references to this one.
-SKIPPED = ('vendor/', 'site/', 'tools/diagram-renderer/', 'tools/tests/', 'docs/audits/', 'TODO.md',
+SKIPPED = ('vendor/', 'site/', 'tools/diagram-renderer/', 'tools/tests/', 'docs/audits/',
            'tools/move-cpp-domain.py')
 # A line that selects tests by label.
 LABEL_LINE_RE = re.compile(r'ctest|tools/cpp test|just [\w-]*test|-LE? |LABELS?\b|add_test\(|set_tests_properties\(')
