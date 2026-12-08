@@ -1,30 +1,14 @@
 #!/bin/sh
-# Installs the Zig release this repository builds with into DIR, checking the
+# Installs Zig VERSION, the one tools/toolchain/manifest.json pins, into DIR, checking the
 # tarball against the SHA-256 published in https://ziglang.org/download/index.json.
 #
-#   packaging/release/install-zig.sh "$RUNNER_TEMP/zig" && export PATH="$RUNNER_TEMP/zig:$PATH"
+#   packaging/release/install-zig.sh "$RUNNER_TEMP/zig" 0.17.0 && export PATH="$RUNNER_TEMP/zig:$PATH"
 set -eu
 
-zig_version=${2:-0.16.0}
-dir=$1
+dir=${1:?usage: install-zig.sh DIR VERSION}
+zig_version=${2:?usage: install-zig.sh DIR VERSION}
 
 case "$zig_version/$(uname -s)-$(uname -m)" in
-    0.16.0/Darwin-arm64)
-        platform=aarch64-macos
-        sum=b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489
-        ;;
-    0.16.0/Darwin-x86_64)
-        platform=x86_64-macos
-        sum=0387557ed1877bc6a2e1802c8391953baddba76081876301c522f52977b52ba7
-        ;;
-    0.16.0/Linux-x86_64)
-        platform=x86_64-linux
-        sum=70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
-        ;;
-    0.16.0/Linux-aarch64)
-        platform=aarch64-linux
-        sum=ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17
-        ;;
     0.17.0/Darwin-arm64)
         platform=aarch64-macos
         sum=b607e9b9234790a008116ae5bdb71c6243b84b9fb42a53a9e70fde41c06c536a
@@ -65,7 +49,7 @@ mkdir -p "$dir"
 tar -xJf "$archive" -C "$dir" --strip-components=1
 "$dir/zig" version
 
-# Zig 0.16.0 stages a fetched .zip, such as SQLite's amalgamation, in the
+# Zig stages a fetched .zip, such as SQLite's amalgamation, in the
 # global cache's tmp directory without creating it, so on a fresh machine
 # the first build fails with "failed to create temporary zip file".
 cache=${ZIG_GLOBAL_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zig}

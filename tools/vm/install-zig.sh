@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version=${1:-0.16.0}
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["versions"]["zig"])' "$root/tools/toolchain/manifest.json")
 
 package="zig-$(uname -m)-linux-$version"
 prefix="$HOME/.local/opt/$package"
 mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
 if [[ ! -x "$prefix/zig" ]] || [[ $("$prefix/zig" version) != "$version" ]]; then
-    installer="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/packaging/release/install-zig.sh"
-    "$installer" "$prefix" "$version"
+    "$root/packaging/release/install-zig.sh" "$prefix" "$version"
 fi
 
 ln -sfn "$prefix/zig" "$HOME/.local/bin/zig"

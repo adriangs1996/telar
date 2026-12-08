@@ -32,7 +32,7 @@ if [[ $command == build ]]; then
     printf '\n%s\n' "$desktop_environment" >>"$desktop_autostart"
   fi
 
-  bash tools/vm/install-zig.sh 0.17.0
+  bash tools/vm/install-zig.sh
   export PATH="$HOME/.local/bin:$PATH"
 
   python3 src/runtime/tools/build_ghostty.py \
