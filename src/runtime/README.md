@@ -1,10 +1,9 @@
 # C++ runtime
 
-An independent C++23 runtime for macOS and Linux. It handles client requests.
-Native control-query acceptance is tracked in
-[control-queries.md](control-queries.md), using the frozen Ghostty application
-as its reference. This executable is opt-in. An installation option
-provides the `telar` command the GUI's runtime discovery runs.
+The telar runtime for macOS and Linux: it owns the panes and all the state, and
+serves the requests of its clients. How it is cut into resources and entries is in
+[runtime-architecture.md](../../docs/build/runtime-architecture.md). The record of
+native control-query acceptance is [control-queries.md](control-queries.md).
 
 ## Reproducible C++ modules build
 
@@ -29,10 +28,7 @@ The optional interface capture helper uses libpcap on both platforms. The
 activation, Lua API, HTTP exchange delivery and focused checks.
 The macOS [transparent TCP adapter](../../docs/transparent-redirect.md)
 uses a private utun for connection discovery and exact PF flow rules to pass
-sockets from a root helper to the unprivileged proxy worker. On 2026-10-27,
-the user reported passing native IPv4/IPv6 loopback and IPv4 LAN forwarding,
-destination exclusion, concurrent helpers, crash recovery and cleanup. Native
-loopback capture through Desktop Lua also passed; VPN remains unverified.
+sockets from a root helper to the unprivileged proxy worker.
 Linux rejects the PF helper commands explicitly. A native Linux firewall
 adapter is not implemented; explicit HTTP/HTTPS proxying and packet capture
 do not depend on PF.
@@ -40,8 +36,7 @@ do not depend on PF.
 are implemented, including HTTP/1 and HTTP/2 message editing and automatic
 framing/compression repair. [Runtime administration](../../docs/traffic-control.md)
 adds Lua status, capture/redirect start/stop and public CA management, guarded by
-`network_control`. The user reported the native Lua-driven lifecycle check
-passing on 2026-10-29. [Persistent workers](../../docs/traffic-workers.md) support
+`network_control`. [Persistent workers](../../docs/traffic-workers.md) support
 digest-bound traffic permissions, ordered hooks and isolated crash recovery.
 Live grant revocation and package-bound administration/recording are supported.
 [Runtime recordings](../../docs/traffic-recordings.md) retain bounded packet,
@@ -157,10 +152,10 @@ builds. Each link runs the project's macOS
 dependency check and rejects non-system dynamic libraries. A cached dynamic
 dependency causes a configuration error instead of silently being retained.
 The minimum deployment target defaults to macOS 26.0.
-Linux installations use `cmake --install out --prefix /path/to/staging`. The Homebrew linkage audit
+Linux installations use `cmake --install out/<preset> --prefix /path/to/staging`. The Homebrew linkage audit
 only runs on macOS.
 
-`cmake --install out-distribution --prefix /path/to/staging` installs
+`cmake --install out/dist --prefix /path/to/staging` installs
 `bin/telar` and `bin/telar-runtime`, which must stay in the same directory. The
 GUI looks for `telar` beside its executable, in `Contents/Resources/bin`, then
 through the login shell's PATH. Choose a private staging directory when testing a
@@ -175,26 +170,6 @@ identity, IPv4/IPv6 socket ownership and system certificates. It runs on pull
 requests and pushes to main that touch its paths, and on demand;
 shared CI runners are not used for performance acceptance. Sanitizer builds
 need the compiler's runtime library and cannot enable the distribution check.
-
-Native Linux acceptance was run in the Omarchy ARM64 VM with Clang 23.1.4
-and Zig 0.17.0. The complete Release build and all 34 CTest groups passed.
-Debug with ASan/UBSan passed all seven selected groups: runtime, TLS, hooks,
-native platform, event-loop, server CLI and diagnostics. Ten independent
-runtime-probe flows passed, including
-Unicode/graphemes, full-screen and bulk output, scrolling, modes, links,
-mixed updates, reconnection and concurrent input. The generated Linux TUN
-interface was created, used to inject a packet and removed successfully.
-The server CLI check also completed 50 consecutive isolated startup,
-bridge, checkpoint and shutdown runs, followed by 100 Release and 100
-ASan/UBSan lifecycle runs. One earlier full-suite run had an unsuccessful
-checkpoint probe whose stderr was not retained. The harness now reports that
-stderr; the original failure has not reproduced in those repeated runs.
-
-macOS Release regression checks passed runtime, TLS, event-loop, server CLI,
-diagnostics, traffic control, socket ownership, PF adapter and interface
-fixture tests. The Debug event-loop and diagnostics groups also passed on
-macOS. These checks establish functional behavior; they do not
-establish Linux GUI frame pacing or native-hardware performance.
 
 The socket directory must belong to the current user and prohibit writes by
 other users. The socket has mode `0600`; accepted peers must have the same UID.
@@ -275,44 +250,11 @@ configuration and compilation errors fail the command. No fixes are applied.
 
 ## Components and dependency injection
 
-| Component | Responsibility |
-| --- | --- |
-| `server/` | Endpoint resolution, startup and stop; `server/composition/` builds every state and lends each entry what it declares; `server/config/` loads the runtime configuration in a bounded Lua VM. |
-| `dispatch/` | The declarations of an entry, the entry table the configure writes, the event loop and the poller's tokens. It names no resource. |
-| `resources/` | One resource per folder, each entry in its own: what a request, a descriptor, a signal, an interval, a finished job or an event runs. `docs/build/runtime-architecture.md` lists them. |
-| `state/memory/` | Generational stores, panes, workspaces, clients, attachments and retained client layouts, and the events that describe their changes. |
-| `state/disk/saved_session/` | The saved session: its format, debounce, worker and quarantine. |
-| `transport/` | Client protocol framing, decoding and partial writes. |
-| `workers/` | The workers that run requests off the event loop, their queues and reply limits. |
-| `host/` | Descriptors, PTYs, pipe processes, process identities, host counters and kqueue or epoll. |
-| `terminal/` | Ghostty state, cell projection, acknowledged damage frames, text and search. |
-| `terminal/graphics/` | Image projection, PNG decoding, transfers, shared-memory leases and credit. |
-| `terminal/command_capture/` | Command zones, blocks and the text of what ran. |
-| `terminal/shell_integration/` | The shell scripts a pane loads, Git context and completion words. |
-| `agent_observation/` | What telar sees of an agent on a pane's screen: provider identity, lifecycle transitions, screen evidence, progress and prompt budgets; `agent_observation/pane_observer/` replays a pane's output into its observer. |
-| `shell_events/` | What a pane's shell did, as history records it: a finished command, a session and its title, a launch that failed. |
-| `resources/history/` | SQLite ownership, migrations, command persistence, imports and queries. |
-| `resources/review/` | The review of a change set: git's diff read into hunks with stable ids, the viewed hunks and comments in `review.db`, and the worker that answers the editor and the clients. |
-| `git/` | Git status and typed background requests for root Git branch and dirty state. |
-| `resources/worktrees/` | Linked-worktree discovery and Git status/base-distance observation. |
-| `resources/editor/remote_editor/` | Existing Neovim, Vim and Emacs endpoint discovery and process validation. |
-| `resources/search/paths/` | Bounded path indexes, filesystem/Git discovery and highlights; `fuzzy_match/` ranks them. |
-| `resources/completion/suggestions/` | A reusable Pi RPC process, bounded messages, deadlines and idle shutdown. |
-| `resources/monitor/host_metrics/` | Host counter projection and change revisions. |
-| `traffic/` | Capture and its control surface; the network domains live below it. |
-| `traffic/proxy/` | Host policy, authentication, port recovery, bounded resolution, CONNECT, relay, connection actor and child configuration. |
-| `traffic/tls/` | Injected OpenSSL allocation, authority persistence, system roots, ALPN and verified two-sided TLS sessions. |
-| `traffic/exchange_capture/` | Erased buffers, shared quotas, directional metadata, joining, publication and bounded content decoding. |
-| `traffic/tap/` | The captured exchange and the protocol of the tap workers. |
-| `plugins/` | Tap and action workers, their budget, restarts and permissions. |
-| `diagnostics/` | Limit ledgers, Debug function tracing, counters and operation timings shared by every component. |
-
-A folder that holds several domains (`resources/`, `state/`, `terminal/`, `agents/`, `workspaces/`,
-`traffic/`, `server/`) hides them: outside it only the modules its entry of `public_modules` lists in
-`docs/build/modules.json` are imported, and `tools/check-cpp-modules.py` checks it (rule 10).
+The folders of the runtime, its resources and the rules that bind them are in
+[runtime-architecture.md](../../docs/build/runtime-architecture.md).
 
 Components receive their allocator by reference. `Allocator`,
-`ConcurrentAllocator`, `EventLoop`, `ProcessInspection`, `RequestService`,
+`ConcurrentAllocator`, `EventLoop`, `RequestService`,
 `BackgroundExecutor` and `ObservationService` constrain template dependencies.
 The composition root chooses concrete implementations; there is no virtual
 service dispatch or runtime dependency container. It composes the allocator and
@@ -459,8 +401,8 @@ Run performance comparisons without concurrent builds or sanitizer binaries.
 
 ## Compatibility limits
 
-All 62 request tags are handled. Acceptance remains open for the contracts
-below.
+Every request tag has exactly one entry; the entry table checks it at compile time.
+Acceptance remains open for the contracts below.
 
 - Client delivery bounds pending responses at 128, reserves notification
   confirmations before publication and delivers by priority. Optional
@@ -481,7 +423,6 @@ Temporary-file Kitty input remains disabled.
 Plugin completeness has low priority. Packaging, hosted CI and release work
 are deferred at the user's request.
 
-
 The runtime also accepts `server endpoint`, `server stop`,
 `--background` and `--fresh`. Endpoint discovery starts the same C++ executable
 when needed. `--fresh` preserves the checkpoint as `.previous` after acquiring
@@ -490,13 +431,11 @@ with C++. The C++ exception mode preserves
 callback cleanup on Lua failures. Its allocator is injected and its default
 budgets are 16 MiB, one million instructions and two seconds.
 
-
 Process identification includes bounded group-member selection and cached
 acquisition. Hook descent checks run on a separate worker. Conflicting named
 reports wait for process reidentification while their connection is paused;
 other clients continue. Payload ownership, ordering, original observation times,
 rejection caching and stale-generation handling have focused tests.
-
 
 Path indexing publishes partial results while its build worker runs. Four clients
 can own independent indexes with 512K entries and 32 MiB of path bytes each.
