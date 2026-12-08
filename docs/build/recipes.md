@@ -81,7 +81,7 @@ descriptor) are worked examples.
    - `OnPassed<Request>`: the entry of the loop that takes the request borrows
      `Passes<Request>` and calls it.
    - Off the loop, a disk state's operations return `dispatch::DiskResult<T>` and the entry is a
-     template on its concept (rule 6).
+     template on its concept (rule 6 of `runtime-architecture.md`).
 6. **Where helpers go.** A module only this entry imports lives in its folder; one several
    entries of the resource import, in the resource's folder; one several resources import, above
    `resources/`. *checker* (rule 11), which names the folder.

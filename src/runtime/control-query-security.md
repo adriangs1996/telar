@@ -1,6 +1,6 @@
 # Native control protocol: ownership and security review
 
-Acceptance remains open. This report separates tested invariants from code inspection and unresolved resource limits. It does not certify the whole terminal or the external VT archive.
+Historical record: the measurement files it cites under `measurements/` were kept out of the repository and are not available. This report separates tested invariants from code inspection and unresolved resource limits. It does not certify the whole terminal or the external VT archive.
 
 ## Ownership boundaries
 

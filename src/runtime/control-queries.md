@@ -1,7 +1,9 @@
 # Native control query contract
 
-Status: implementation and validation in progress. Coverage, security and
-performance gates remain open. This document is an acceptance ledger.
+Status: historical record of the acceptance of native control queries. The
+measurement files and frozen baselines it cites (`measurements/`, `dependencies/`)
+were kept out of the repository and are not available; the tables of the request
+schema below are current.
 
 The task starts at Telar `2ac4d6016dd23592e61d7f03a4c24d83aab7ba9f`.
 The application oracle is Ghostty
@@ -372,11 +374,11 @@ relative to25; multiple actual-application and integration gates remain open.
 
 ### Subsequent lifecycle coverage
 
-[Lifecycle ledger](measurements/control-queries/lifecycle-coverage-gaps.json)
+Lifecycle ledger
 now links real socket EOF/reconnect, actual pane ID restoration, capability
 revocation, one-use/session grant reset matrices, full double-queue pressure,
 injected PTY write failures and the real30-second Qt consent timer. The
-[offscreen gesture probe](measurements/control-queries/clipboard-gesture-final-sanitizers.json)
+offscreen gesture probe
 executes the production paste binding shared with Controller, actual Qt
 handshake/attachment, native runtime and byte-exact PTY replies. Targets-only
 listing reads no text; its password authorizes one Qt representation read, and
@@ -388,7 +390,7 @@ and remaining performance gaps still prevent whole-task acceptance.
 
 ### PNG initialization measurements
 
-[Candidate70 review](measurements/control-queries/png-initialization-review.md)
+Candidate70 review
 records poisoned-allocation differential coverage, freshly instrumented Wuffs,
 three architecture listings, allocation traces and seven-pair component/PTY
 measurements. Small PNG now meets the declared equivalence margin against the
@@ -399,7 +401,7 @@ bound, and no overall task completion is claimed.
 
 ### Semantic VT allocation failure
 
-[Failure-containment evidence](measurements/control-queries/semantic-oom-review.md)
+Failure-containment evidence
 now covers injected title-allocation failure in a direct native feed and
 resumption behind a full response queue through real resources::Panes and private
 PTYs. The runtime owner cancels the failed generation before flushing its new
@@ -408,19 +410,19 @@ The final sticky error check is not a per-operation rollback mechanism.
 
 ### Allocator and copy-boundary measurements
 
-[Application allocator census](measurements/control-queries/application-accounting-review.md)
+Application allocator census
 now covers the exact frozen application revision/version in all35flows, cold
 and after retained-fixture warmup. All70outputs match its unmodified reference
 and accepted native70, with zero outstanding counted ownership after destruction.
 These interface-request counts are logical sizes, not physical capacity or RSS.
 
-[Copy-boundary evidence](measurements/control-queries/copy-boundaries-review.md)
+Copy-boundary evidence
 adds selected parser/reply/queue/image boundaries. All70native Release and70
 ASan/UBSan runs agree exactly, and all70application outputs match. Explicit
 copies, logical inline-message transfers and unknown allocator remap work remain
 separate; these are not complete all-process copy totals or timing claims.
 
-[Rejected experiments75–77](measurements/control-queries/scanner-and-entry-review.md)
+Rejected experiments75–77
 retain complete sources, three architecture listings, real state/reply oracles
 and seven-pair35-flow measurements. Styled batching and joint control scanning
 improve their targets but consistently lose on other query flows. All are
@@ -442,8 +444,8 @@ ratios for159 and160 are not themselves a direct paired comparison.
 The broad158/156 block was externally contaminated and is invalid as a whole;
 its following App block was refused before sampling. No broad160 or PTY
 acceptance is claimed. Tests/sanitizers and exact scopes are recorded in
-[the160 safety report](measurements/control-queries/osc-setter-160-safety-review.md)
-and [paired results](measurements/control-queries/osc-setter-160-review.md).
+the160 safety report
+and paired results.
 Two newly reproduced pre-existing limits remain: OSC10 empty fields advance
 native selector unlike App, and nonquery VT Kitty setter OOM is swallowed.
 Explicit abort cleanup passes, but error propagation remains unproven/incorrect.
@@ -464,7 +466,7 @@ for the other.
 
 | Field | Meaning |
 | --- | --- |
-| `query`, `match` | Up to 1024 bytes. `fuzzy`, `substring`, `prefix` use the matcher of `lib/base/history` (fzf V2 and its extended syntax, smart case, Unicode simple folding); `regex` is the runtime's linear-time engine (`src/runtime/shell_events/regex`), at most 4096 instructions, refused with `invalid_request` when malformed. `fts` is the old name of `substring`. |
+| `query`, `match` | Up to 1024 bytes. `fuzzy`, `substring`, `prefix` use the matcher of `lib/base/history` (fzf V2 and its extended syntax, smart case, Unicode simple folding); `regex` is the runtime's linear-time engine (`lib/base/text/pattern`), at most 4096 instructions, refused with `invalid_request` when malformed. `fts` is the old name of `substring`. |
 | `sort` | `automatic` (rank for a non-empty fuzzy query, else time), `rank`, `time`. Rank is the match score times bounded priors: recency, run count, same directory, workspace, pane, a recent failure, what followed the asking pane's previous command, how often it was chosen. |
 | `distinct` | Each command text once, as its newest run that passes the filters. |
 | `scope`, `scope_value`, `preload` | Global, cwd, workspace (by the directory's real path) or pane; with pane and `preload`, also every run started before the pane started (session preload). |
