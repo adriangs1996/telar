@@ -22,8 +22,6 @@ export namespace telar::runtime::resources::review::sessions {
     static constexpr std::size_t pathspec_bytes = std::size_t{64} * 1024;
     // A line longer than this is not compared word by word.
     static constexpr std::size_t word_line_bytes = 512;
-    // The unchanged lines that keep two runs of changes in one hunk.
-    static constexpr std::uint32_t inter_hunk_context = 3;
     // The lines that are not blank a block needs to be taken for a move.
     static constexpr std::uint32_t moved_lines = 3;
   };

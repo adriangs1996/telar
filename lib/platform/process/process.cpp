@@ -184,7 +184,7 @@ namespace telar::runtime {
       setEnvironment({.name = "TERM_PROGRAM", .value = control::program_name});
       setEnvironment({.name = "TERM_PROGRAM_VERSION", .value = control::program_version});
       setEnvironment({.name = "TELAR_TERM_PROGRAM", .value = "telar"});
-      setEnvironment({.name = "TERM", .value = "xterm-256color"});
+      setEnvironment({.name = "TERM", .value = control::terminfo_name});
       setEnvironment({.name = "COLORTERM", .value = "truecolor"});
     }
 

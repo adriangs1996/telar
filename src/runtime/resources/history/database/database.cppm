@@ -684,7 +684,6 @@ export {
       void upgradeOnce();
       // flush, which throws what it meets: what the other operations call.
       void commitBatch();
-      static constexpr std::uint64_t command_hash_seed = 0x74656c6172;
       static constexpr std::size_t maximum_stats_results = 10;
       static constexpr std::size_t batch_events = 64;
       static constexpr auto batch_age = std::chrono::milliseconds{5};

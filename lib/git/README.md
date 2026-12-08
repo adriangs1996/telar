@@ -95,8 +95,7 @@ read, trees compared, entries checked, files hashed.
 - Not supported: reftable, split and sparse indexes, pack index v1,
   alternates, replace refs, grafts. Objects a partial clone never fetched
   make the affected part `unknown`.
-- Detached HEAD gives the full object id; `default_abbreviation` is 7, not
-  git's unique abbreviation.
+- A detached HEAD names its first 8 hex digits, not git's unique abbreviation.
 
 ## Limits
 

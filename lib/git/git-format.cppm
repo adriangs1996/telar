@@ -76,7 +76,6 @@ export namespace telar::git {
   inline constexpr std::size_t sha1_hash_size = 20;
   inline constexpr std::size_t sha256_hash_size = 32;
   inline constexpr std::size_t maximum_hash_size = sha256_hash_size;
-  inline constexpr std::size_t default_abbreviation = 7;
 
   inline constexpr std::size_t hashSize(ObjectFormat format) noexcept {
     return format == ObjectFormat::sha1 ? sha1_hash_size : sha256_hash_size;
