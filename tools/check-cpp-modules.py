@@ -11,7 +11,6 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-RESOURCE_MODULE = re.compile(r'src/runtime/resources/([a-z0-9_]+)/([a-z0-9_]+)/\2\.cppm')
 SCOPES = ('lib/', 'src/runtime/', 'src/cli/',
           'src/gui/', 'src/gateway/')
 # The first segment after `telar.` that names a process tree in src/; any other module is a library.
@@ -38,30 +37,21 @@ def main():
     inventory = json.loads((ROOT / 'docs/build/modules.json').read_text())
     files = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard'],
                                     cwd=ROOT, text=True).splitlines()
-    # A module of a resource is named by its path (rule 12), so adding an entry or a domain to a
-    # resource touches only its folder: the inventory leaves it out and the name comes from here.
-    for name in files:
-        if (resource := RESOURCE_MODULE.fullmatch(name)) and (ROOT / name).is_file():
-            inventory['interfaces'].setdefault(name, f'telar.runtime.resources.{resource[1]}.{resource[2]}')
     owned = {name for name in files if name.startswith(SCOPES) and (ROOT / name).is_file()}
     units = {name: (ROOT / name).read_bytes() for name in owned if name.endswith(IMPORTING_SUFFIXES)}
-    interfaces = {name for name in owned if name.endswith('.cppm')}
-    if interfaces != set(inventory['interfaces']):
-        raise RuntimeError('Update the interface inventory: ' + str(interfaces ^ set(inventory['interfaces'])))
-
-    sources = {source: (ROOT / source).read_text() for source in inventory['interfaces']}
-    provided = provided_names(sources, inventory['interfaces'], inventory['implicit_uses'])
+    sources = {name: (ROOT / name).read_text() for name in sorted(owned) if name.endswith('.cppm')}
+    interfaces = interface_inventory(sources)
+    provided = provided_names(sources, interfaces, inventory['implicit_uses'])
 
     headers = {name for name in owned if name.endswith(('.h', '.hpp'))}
     boundaries = inventory['textual_boundaries']
     if headers != set(boundaries):
         raise RuntimeError('Document each live textual boundary: ' + str(headers ^ set(boundaries)))
     graph = {}
-    for source in sorted(interfaces):
-        text = (ROOT / source).read_text()
-        name = interface_name(text)
-        if not name or name != inventory['interfaces'][source] or name in graph:
-            raise RuntimeError('Invalid or duplicate module ownership: ' + source)
+    for source, text in sources.items():
+        name = interfaces[source]
+        if name in graph:
+            raise RuntimeError('Rule 1: a second unit declares the module of ' + source)
         if GNU_MACROS & set(name.replace(':', '.').split('.')):
             raise RuntimeError(f'{source} names {name}, but a GNU mode predefines one of its components as a macro')
         graph[name] = imports_of(name, text)
@@ -70,7 +60,7 @@ def main():
     generated = generated_modules(owned, lambda path: (ROOT / path).read_text())
     graph.update(generated)
     # Where a generated module would live, for the rules that place a module by its folder.
-    placed_interfaces = {**inventory['interfaces'],
+    placed_interfaces = {**interfaces,
                          **{f'{module_folder(name)}/{name.rsplit(".", 1)[-1]}.cppm': name for name in generated}}
     check_module_paths(owned)
     check_import_rules(owned, inventory.get('import_rules', {}),
@@ -78,8 +68,8 @@ def main():
     namespaced = check_module_namespaces(owned, inventory.get('namespaced_folders', []),
                                          lambda path: (ROOT / path).read_text(errors='replace'))
     imports = unit_imports(owned, graph)
-    check_library_layers(inventory['library_layers'], inventory['interfaces'], imports)
-    upward = check_process_layers(inventory['process_layers'], inventory['upward_imports'], imports)
+    check_library_layers(inventory['library_layers'], interfaces, imports)
+    check_process_layers(inventory['process_layers'], imports)
     domains = check_domain_targets(inventory['process_layers'], owned, lambda path: (ROOT / path).read_text())
     tests = check_test_placement(inventory['process_layers'], inventory['library_layers'], owned,
                                  lambda path: (ROOT / path).read_text(errors='replace'),
@@ -91,11 +81,11 @@ def main():
     owned = check_header_owners(inventory['header_owners'], owned_units(owned))
     check_reexports(sources)
     check_unused_imports(units, provided)
-    named = check_resource_names(units.keys() | interfaces, inventory.get('typed_folders', []), lambda path: (ROOT / path).read_text(errors='replace'),
-                                 inventory.get('ancestor_rule', {}).get('mode', 'error'))
+    named = check_resource_names(units.keys() | interfaces.keys(), inventory.get('typed_folders', []),
+                                 lambda path: (ROOT / path).read_text(errors='replace'))
     placed = check_common_ancestor(placed_interfaces, {name: text.decode(errors='replace') for name, text in units.items()},
                                    inventory.get('ancestor_rule', {}), generated)
-    print(f'{len(graph)} module interfaces, acyclic imports, {upward} upward imports left, '
+    print(f'{len(graph)} module interfaces, acyclic imports, none upward, '
           f'{domains} domain targets depending on what they import, '
           f'{tests} tests placed with what they check, '
           f'{len(headers)} justified textual boundaries, no textual include, '
@@ -108,6 +98,17 @@ def main():
 
 IMPORT_RE = re.compile(r'^(?:export )?import ([\w.:]+);', re.M)
 INTERFACE_RE = re.compile(r'^(?:export module ([\w.:]+)|module ([\w.]+:[\w.]+));', re.M)
+
+
+def interface_inventory(sources):
+    """Rule 1: the module each .cppm of `sources` (path to text) declares, which its path names."""
+    interfaces = {}
+    for path, text in sources.items():
+        interfaces[path] = interface_name(text)
+        if not interfaces[path]:
+            raise RuntimeError(f'Rule 1: {path} declares no module interface')
+
+    return interfaces
 
 
 def interface_name(text):
@@ -226,17 +227,16 @@ def component(name, layers):
     return f'{parts[1]}/{parts[2]}'
 
 
-def check_process_layers(layers, allowed, imports):
+def check_process_layers(layers, imports):
     """Rule 2: a module imports only downward. Libraries sit below every process, and
     `process_layers` in modules.json orders the components of each process, lowest first. A
-    process reaches only libraries and its own components. `upward_imports` lists the upward
-    imports that exist today; the change that removes one removes its entry."""
+    process reaches only libraries and its own components."""
     position = {f'{process}/{folder}': index
                 for process, folders in layers.items() for index, folder in enumerate(folders)}
     unplaced = {component(name, layers) for name in imports} - position.keys()
     unplaced = sorted(name for name in unplaced if not name.startswith('lib/'))
     if unplaced:
-        raise RuntimeError('Place each component in process_layers: ' + ', '.join(unplaced))
+        raise RuntimeError('Rule 2: place each component in process_layers: ' + ', '.join(unplaced))
 
     def downward(source, target):
         upper, lower = component(source, layers), component(target, layers)
@@ -247,16 +247,11 @@ def check_process_layers(layers, allowed, imports):
 
         return position[lower] <= position[upper]
 
-    upward = {f'{name} -> {dependency}'
-              for name, dependencies in imports.items() for dependency in dependencies
-              if not downward(name, dependency)}
-    errors = [f'{edge} imports upward' for edge in sorted(upward - set(allowed))]
-    errors += [f'{edge} no longer imports upward; remove it from upward_imports'
-               for edge in sorted(set(allowed) - upward)]
-    if errors:
-        raise RuntimeError('Imports against the layer order:\n  ' + '\n  '.join(errors))
-
-    return len(upward)
+    upward = sorted(f'{name} -> {dependency} imports upward'
+                    for name, dependencies in imports.items() for dependency in dependencies
+                    if not downward(name, dependency))
+    if upward:
+        raise RuntimeError('Rule 2: imports against the layer order:\n  ' + '\n  '.join(upward))
 
 
 DOMAIN_CALL_RE = re.compile(r'\btelar_add_domain\(([^()]*)\)')
@@ -391,14 +386,13 @@ def pascal(name):
     return ''.join(word[:1].upper() + word[1:] for word in name.split('_'))
 
 
-def check_resource_names(files, roots, read, mode='error'):
+def check_resource_names(files, roots, read):
     """Rule 12: below a folder of `typed_folders` (src/runtime/resources, src/runtime/state) a
     folder is named for what it holds, never for its role (core, common, shared, utils, kernel,
     engine(s), service, manager, model, api), no type ends in Service, Manager or Helper, and the
-    folder is the module, the namespace and the main type: resources/panes/processes is
-    telar.runtime.resources.panes.processes, which exports into telar::runtime::resources::panes
-    and declares Processes there; a module of functions alone declares no type. Under `ancestor_rule.mode` warn, while code moves in, a broken
-    name is a warning."""
+    folder is the module, the namespace and the main type: resources/history/database is
+    telar.runtime.resources.history.database, which exports into telar::runtime::resources::history
+    and declares Database there; a module of functions alone declares no type."""
     errors, count = [], 0
     for path in sorted(name for name in files if name.startswith(tuple(root + '/' for root in roots))):
         root = next(root for root in roots if path.startswith(root + '/'))
@@ -426,10 +420,8 @@ def check_resource_names(files, roots, read, mode='error'):
         declares_types = re.search(r'^\s*(?:export\s+)?(?:template\s*<[^>]*>\s*)?(?:class|struct|concept)\b', text, re.M)
         if declares_types and not re.search(rf'\b(?:class|struct|concept|using)[ \t]+(?:\[\[[^\]]*\]\][ \t]*)*{main}\b', text):
             errors.append(f'{path}: {declared[2]} declares no {expected}::{main}, the type its folder names')
-    if errors and mode == 'error':
-        raise RuntimeError('Names against rule 12 (docs/code-style.md, Naming):\n  ' + '\n  '.join(errors))
-    for error in errors:
-        print(f'warning (rule 12): {error}')
+    if errors:
+        raise RuntimeError('Rule 12: names against docs/code-style.md, Naming:\n  ' + '\n  '.join(errors))
 
     return count
 
@@ -444,11 +436,8 @@ def check_common_ancestor(interfaces, sources, rule, generated):
     it imports: the entry table reaches every entry's declaration, which lives in its entry,
     resources/<r>/<e>, whoever else imports it, though only through its resource's rule. Nor
     does the composition, `ancestor_rule.composition`: it builds every domain from its top module,
-    which stays with its domain: what the composition alone imports is placed by nothing.
-    `ancestor_rule.mode` is warn while the runtime is moving into resources, error after."""
-    folders = tuple(rule.get('folders', ()))
-    if not folders:
-        return 'no ancestor rule'
+    which stays with its domain: what the composition alone imports is placed by nothing."""
+    folders = tuple(rule['folders'])
     composition = tuple(folder + '/' for folder in rule.get('composition', ()))
     by_module = {name.split(':')[0]: PurePosixPath(path).parent for path, name in interfaces.items() if ':' not in name}
     importers = collections.defaultdict(set)
@@ -493,19 +482,18 @@ def check_common_ancestor(interfaces, sources, rule, generated):
                 if mine != theirs and str(folder) != f'{root}{theirs}':
                     problems.append(f'{place} imports {name}, which is not the public interface of resources/{theirs} '
                                     f'(resources/{theirs}/{theirs}.cppm)')
-    if problems and rule.get('mode') == 'error':
-        raise RuntimeError('Modules against rule 11:\n  ' + '\n  '.join(problems))
-    for problem in problems:
-        print(f'warning (rule 11): {problem}')
+    if problems:
+        raise RuntimeError('Rule 11: modules against the common ancestor:\n  ' + '\n  '.join(problems))
 
-    return f'{len(problems)} modules against the common ancestor'
+    return 'every module in the folder of its importers'
 
 
 def check_public_modules(public, interfaces, sources):
     """Rule 10: a domain is a deep module, and `public_modules` in modules.json lists, per sealed
-    folder, the modules a unit outside that folder may import. A folder may hold several domains
-    (`src/runtime/traffic`): they import each other freely and share one public list. The list is
-    exact. An import of a module that is not public reaches into the structure the folder hides;
+    folder, the modules a unit outside that folder may import besides the folder's own module
+    (`src/runtime/traffic/traffic.cppm`), public without being listed. A folder may hold several
+    domains (`src/runtime/traffic`): they import each other freely and share one public list. The
+    list is exact. An import of a module that is not public reaches into the structure the folder hides;
     a public module nothing outside imports leaves the list, so the list only shrinks on purpose.
     Tests and tools are outside the rule: they check or measure what the folder hides. `sources`
     maps each importing unit to its text. Returns the public modules of each top folder
@@ -535,17 +523,20 @@ def check_public_modules(public, interfaces, sources):
 
     for folder in sorted(public):
         declared = set(public[folder])
-        for name in sorted(used[folder].keys() - declared):
+        own = interfaces.get(f'{folder}/{PurePosixPath(folder).name}.cppm')
+        if own in declared:
+            errors.append(f'{own} is the own module of {folder}, public without a listing; remove it from public_modules')
+        for name in sorted(used[folder].keys() - declared - {own}):
             errors.append(f'{used[folder][name]} imports {name}, which {folder} does not make public')
-        for name in sorted(declared - used[folder].keys()):
+        for name in sorted(declared - used[folder].keys() - {own}):
             errors.append(f'{name} is public in {folder}, but nothing outside imports it; remove it from public_modules')
     if errors:
-        raise RuntimeError('Imports against rule 10:\n  ' + '\n  '.join(errors))
+        raise RuntimeError('Rule 10: imports against public_modules:\n  ' + '\n  '.join(errors))
 
     exposed = collections.Counter()
-    for folder, names in public.items():
+    for folder in public:
         parts = folder.split('/')
-        exposed['/'.join(parts[:2]) if parts[0] == 'src' else parts[0]] += len(names)
+        exposed['/'.join(parts[:2]) if parts[0] == 'src' else parts[0]] += len(used[folder])
     return dict(sorted(exposed.items()))
 
 

@@ -138,8 +138,9 @@ def seal(folder):
                                     cwd=ROOT, text=True).splitlines()
     sources = {name: (ROOT / name).read_text(errors='replace') for name in files
                if name.startswith(checker.SCOPES) and name.endswith(checker.IMPORTING_SUFFIXES) and (ROOT / name).is_file()}
+    interfaces = checker.interface_inventory({name: text for name, text in sources.items() if name.endswith('.cppm')})
     try:
-        checker.check_public_modules(public, inventory['interfaces'], sources)
+        checker.check_public_modules(public, interfaces, sources)
     except RuntimeError as error:
         for line in str(error).splitlines()[1:]:
             match = re.fullmatch(rf'  \S+ imports (\S+), which {re.escape(folder)} does not make public', line)

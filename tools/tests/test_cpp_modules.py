@@ -591,6 +591,14 @@ class PublicModules(unittest.TestCase):
         self.assertEqual(checker.check_public_modules({'src/runtime/traffic': ['telar.runtime.proxy.relay']}, interfaces, sources),
                          {'src/runtime': 1})
 
+    def test_the_folders_own_module_is_public_unlisted(self):
+        sources = {'src/runtime/server/server.cpp': 'import telar.runtime.proxy;\n'}
+        interfaces = {'src/runtime/proxy/proxy.cppm': 'telar.runtime.proxy'}
+
+        self.assertEqual(checker.check_public_modules({'src/runtime/proxy': []}, interfaces, sources), {'src/runtime': 1})
+        with self.assertRaisesRegex(RuntimeError, 'telar.runtime.proxy is the own module of src/runtime/proxy, public without a listing'):
+            checker.check_public_modules({'src/runtime/proxy': ['telar.runtime.proxy']}, interfaces, sources)
+
     def test_a_public_module_nothing_outside_imports_leaves_the_list(self):
         with self.assertRaisesRegex(RuntimeError, 'telar.runtime.tls.session is public in src/runtime/tls, but nothing outside imports it'):
             exposed({'src/runtime/proxy': [], 'src/runtime/tls': ['telar.runtime.tls.session'], 'lib/base': []}, {})
@@ -661,7 +669,7 @@ class CommonAncestor(unittest.TestCase):
                   'src/runtime/resources/panes/panes.cppm': 'telar.runtime.resources.panes',
                   'src/runtime/resources/panes/open/open.cppm': 'telar.runtime.resources.panes.open',
                   'src/runtime/resources/agents/list/list.cppm': 'telar.runtime.resources.agents.list'}
-    RULE = {'mode': 'error', 'folders': ['src/runtime']}
+    RULE = {'folders': ['src/runtime']}
 
     def check(self, sources, generated={}):
         return checker.check_common_ancestor(self.INTERFACES, sources, self.RULE, generated)
@@ -681,7 +689,7 @@ class CommonAncestor(unittest.TestCase):
                   }
 
         self.assertEqual(self.check(sources, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.agents.list', 'telar.runtime.resources.panes.open'}}),
-                         '0 modules against the common ancestor')
+                         'every module in the folder of its importers')
 
     def test_the_composition_does_not_place_what_it_imports(self):
         sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.resources.panes;\n',
@@ -689,7 +697,7 @@ class CommonAncestor(unittest.TestCase):
                    'src/runtime/server/server/server.cpp': 'import telar.runtime.host.probe;\nimport telar.runtime.resources.panes.open;\nimport telar.runtime.resources.agents.list;\n'}
         rule = dict(self.RULE, composition=['src/runtime/server'])
 
-        self.assertEqual(checker.check_common_ancestor(self.INTERFACES, sources, rule, {}), '0 modules against the common ancestor')
+        self.assertEqual(checker.check_common_ancestor(self.INTERFACES, sources, rule, {}), 'every module in the folder of its importers')
         with self.assertRaisesRegex(RuntimeError, 'telar.runtime.host.probe lives in src/runtime/host/probe, above src/runtime/server/server'):
             self.check(sources)
 
@@ -700,7 +708,7 @@ class CommonAncestor(unittest.TestCase):
                    'src/runtime/server/server/server.cpp': 'import telar.runtime.dispatch.entry_table;\n'}
 
         self.assertEqual(checker.check_common_ancestor(interfaces, sources, self.RULE, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.panes.open', 'telar.runtime.resources.agents.list'}}),
-                         '0 modules against the common ancestor')
+                         'every module in the folder of its importers')
 
     def test_an_entry_stays_in_its_entry_whoever_imports_it(self):
         sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n',
@@ -709,7 +717,7 @@ class CommonAncestor(unittest.TestCase):
         interfaces = dict(self.INTERFACES, **{'src/runtime/resources/panes/other/other.cppm': 'telar.runtime.resources.panes.other'})
 
         self.assertEqual(checker.check_common_ancestor(interfaces, sources, self.RULE, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.panes.open', 'telar.runtime.resources.panes.other', 'telar.runtime.resources.agents.list'}}),
-                         '0 modules against the common ancestor')
+                         'every module in the folder of its importers')
 
     def test_a_resource_imports_another_only_through_its_interface(self):
         sources = {'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\n',
@@ -721,8 +729,6 @@ class CommonAncestor(unittest.TestCase):
     def test_a_module_nobody_imports_is_dead_unless_the_table_lists_it(self):
         with self.assertRaisesRegex(RuntimeError, 'telar.runtime.host.probe has no importer'):
             self.check({})
-        self.RULE = {'mode': 'warn', 'folders': ['src/runtime']}
-        self.assertEqual(self.check({}), '4 modules against the common ancestor')
 
 
 if __name__ == '__main__':

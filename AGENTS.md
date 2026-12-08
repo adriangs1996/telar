@@ -20,8 +20,8 @@ else, so get it right before you add anything that crosses it.
 
 A folder is a deep module: it is named for what it hides, and what is below it is its own
 business. A folder that holds several domains (`src/runtime/traffic`, `src/cli/session`) is
-sealed. Outside it you import only the modules its entry of `public_modules` lists in
-`docs/build/modules.json`. When you need something it hides, ask whether the folder should do
+sealed. Outside it you import only its own module (`traffic/traffic.cppm`) and the modules its
+entry of `public_modules` lists in `docs/build/modules.json`. When you need something it hides, ask whether the folder should do
 that work for you before you make one more module public: the list is meant to shrink.
 
 - Module graph, layers, public modules, test placement: `python3 tools/check-cpp-modules.py`
