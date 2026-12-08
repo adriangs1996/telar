@@ -12,6 +12,7 @@ import telar.gui.features.workbench;
 import telar.gui.foundation.core;
 import telar.gui.foundation.keys;
 import telar.gui.foundation.model;
+import telar.wire.html;
 import telar.wire.layout;
 import telar.wire.nvim;
 import telar.wire.pane_io;
@@ -46,6 +47,8 @@ namespace telar::gui::application::workbench {
       std::string_view directory;
       // The windows of an explorer, when the pane is one.
       const ExplorerLayout* explorer = nullptr;
+      // The document an html pane shows, when the pane is one.
+      std::uint64_t html = 0;
     };
 
     // Splits pane `pane_id` along `axis`, the new pane being `added`.
@@ -84,6 +87,8 @@ namespace telar::gui::application::workbench {
         session.link.send(PaneResize{.pane_id = pane_id, .size = sizes->existing});
         if (added.explorer != nullptr) {
           session.link.send(CreateExplorerPane{.request_id = request_id, .location = tab->location, .size = sizes->added, .layout = *added.explorer});
+        } else if (added.html != 0) {
+          session.link.send(CreateHtmlPane{.request_id = request_id, .location = tab->location, .size = sizes->added, .id = added.html});
         } else if (added.editor) {
           // The editor starts where the pane it splits works.
           session.link.send(CreateNvimPane{.request_id = request_id, .location = tab->location, .size = sizes->added, .cwd = pane->cwd, .files = added.files, .line = added.line, .column = added.column});
@@ -435,6 +440,17 @@ namespace telar::gui::application::workbench {
     const auto focused = tab->focused_pane;
 
     return requestSplit(session, focused, ClientLayoutAxis::horizontal, {.explorer = &layout});
+  }
+
+  bool splitHtml(Session& session, std::uint64_t document) {
+    const auto* tab = activeTab(session.tabs, session.active_tab);
+    if (tab == nullptr || !session.speaks(ClientTag::create_html_pane)) {
+      return false;
+    }
+
+    const auto focused = tab->focused_pane;
+
+    return requestSplit(session, focused, ClientLayoutAxis::horizontal, {.html = document});
   }
 
   bool splitEditor(Session& session, ClientLayoutAxis axis, std::span<const std::string_view> files, EditorStart start) {

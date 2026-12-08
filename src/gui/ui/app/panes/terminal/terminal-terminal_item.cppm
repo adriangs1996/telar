@@ -82,6 +82,9 @@ export namespace telar::gui::qt {
     [[nodiscard]] QRectF promptCaret() const noexcept;
     void setPromptCaret(const QRectF& caret);
     [[nodiscard]] QVariantList separators() const;
+    // The blocks of rows agents' HTML documents reserve, tagged `⟦t:<id> k/N⟧`, that the view draws:
+    // where each block's N rows would start, in pixels, and the part of it that shows.
+    [[nodiscard]] QVariantList htmlSlots() const;
 
     [[tbc::hot_path]] [[nodiscard]] inline QAbstractItemModel* separatorRows() noexcept {
       return &separator_rows_;
@@ -499,6 +502,8 @@ export namespace telar::gui::qt {
     std::uint64_t top_row_ = 0;
     qreal shift_ = 0;
     std::uint64_t fold_revision_ = 0;
+    QVariantList html_slots_;
+    [[nodiscard]] QVariantList scanHtmlSlots();
     ds::Vec<ViewRow, Memory> view_rows_{adapter_};
     // Whether the motion is the user's, which moves the runtime's view after it; else the
     // runtime's view moved first and the motion catches up.
@@ -642,6 +647,7 @@ export namespace telar::gui::qt {
         telar::qt::property("separators", &TerminalItem::separators).withNotify(&TerminalItem::blocksChanged),
         telar::qt::property("separatorRows", &TerminalItem::separatorRows).constant(),
         telar::qt::property("documents", &TerminalItem::documents).withNotify(&TerminalItem::documentsChanged),
+        telar::qt::property("htmlSlots", &TerminalItem::htmlSlots).withNotify(&TerminalItem::blocksChanged),
         telar::qt::property("documentRows", &TerminalItem::documentRows).withNotify(&TerminalItem::blocksChanged),
         telar::qt::property("rail", &TerminalItem::rail).withNotify(&TerminalItem::blocksChanged),
         telar::qt::property("remoteRows", &TerminalItem::remoteRows).withNotify(&TerminalItem::blocksChanged),

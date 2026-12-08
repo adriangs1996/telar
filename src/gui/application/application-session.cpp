@@ -23,6 +23,7 @@ import telar.wire.content;
 import telar.wire.editor;
 import telar.wire.graphics;
 import telar.wire.history;
+import telar.wire.html;
 import telar.wire.layout;
 import telar.wire.nvim;
 import telar.wire.pane_io;
@@ -94,6 +95,7 @@ namespace telar::gui::application {
         history(allocator),
         peek(allocator),
         monitor(allocator),
+        html(allocator),
         explorer(allocator),
         nvim(allocator),
         decode_(allocator),
@@ -190,6 +192,7 @@ namespace telar::gui::application {
     window::pace(*this);
     prompt::configureShell(*this);
     prompt::connected(*this);
+    html::connected(*this);
     configuration::configureTerminal(*this);
   }
 
@@ -310,6 +313,9 @@ namespace telar::gui::application {
         ServerTag::history_workspaces,
         // The answer to the CLI's review comment, which a window never sends.
         ServerTag::review_commented,
+        // A page's write is told to every view as a change; the list is the CLI's.
+        ServerTag::html_stored,
+        ServerTag::html_list,
     };
 
     // Whether each message of ServerTag is routed by `routes`, a handler per tag, or listed in
@@ -417,6 +423,9 @@ namespace telar::gui::application {
         std::type_identity<FileTouches>{},
         std::type_identity<PlacesKept>{},
         std::type_identity<ExplorerKept>{},
+        std::type_identity<HtmlDocument>{},
+        std::type_identity<HtmlChanged>{},
+        std::type_identity<HtmlPane>{},
         std::type_identity<PaneKindNotice>{},
         std::type_identity<NvimGrid>{},
         std::type_identity<NvimFrame>{},
@@ -713,6 +722,18 @@ namespace telar::gui::application {
     return features::explorer::receive(explorer, message) ? Change::explorer : Change::none;
   }
 
+  Change Session::apply(const HtmlDocument& message) {
+    return html::receive(*this, message);
+  }
+
+  Change Session::apply(const HtmlChanged& message) {
+    return html::receive(*this, message);
+  }
+
+  Change Session::apply(const HtmlPane& message) {
+    return html::receive(*this, message);
+  }
+
   Change Session::apply(const NvimGrid& message) {
     return nvim::receive(*this, message);
   }
@@ -887,6 +908,10 @@ namespace telar::gui::application {
       return Change::explorer;
     }
 
+    if (const auto change = html::fail(*this, message)) {
+      return *change;
+    }
+
     for (auto& pane : panes.viewMut()) {
       if (pane.getMut().rows.settle(message.request_id)) {
         return Change::none;
@@ -1024,6 +1049,9 @@ namespace telar::gui::application {
   template ds::Option<std::uint64_t> Session::Link::ask<QueryMonitor>(QueryMonitor request);
   template ds::Option<std::uint64_t> Session::Link::ask<RunPaneCommand>(RunPaneCommand request);
   template ds::Option<std::uint64_t> Session::Link::ask<WatchHistory>(WatchHistory request);
+  template ds::Option<std::uint64_t> Session::Link::ask<WatchHtml>(WatchHtml request);
+  template ds::Option<std::uint64_t> Session::Link::ask<ReadHtml>(ReadHtml request);
+  template ds::Option<std::uint64_t> Session::Link::ask<WriteHtmlState>(WriteHtmlState request);
   template ds::Option<std::uint64_t> Session::Link::ask<ChooseHistoryEntry>(ChooseHistoryEntry request);
   template ds::Option<std::uint64_t> Session::Link::ask<FindPaths>(FindPaths request);
   template ds::Option<std::uint64_t> Session::Link::ask<StageAttachment>(StageAttachment request);
@@ -1045,6 +1073,7 @@ namespace telar::gui::application {
   template void Session::Link::send<KeepPlaces>(const KeepPlaces& message);
   template void Session::Link::send<KeepExplorer>(const KeepExplorer& message);
   template void Session::Link::send<CreateExplorerPane>(const CreateExplorerPane& message);
+  template void Session::Link::send<CreateHtmlPane>(const CreateHtmlPane& message);
   template ds::Option<std::uint64_t> Session::Link::ask<RequestProcessPriority>(RequestProcessPriority request);
   template ds::Option<std::uint64_t> Session::Link::ask<RequestProcessSignal>(RequestProcessSignal request);
   template void Session::Link::send<CopySelection>(const CopySelection& message);

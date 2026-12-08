@@ -30,6 +30,15 @@ namespace telar::gui::application {
         throw EncodingError{"Invalid routed command status"};
       }
 
+      // A page is measured once it loaded: the measure is answered then, by html::measured.
+      if (message.action == ClientAction::html_measure) {
+        if (!html::command(*this, message)) {
+          throw std::runtime_error{"A document is measured already, or the command names none"};
+        }
+
+        return Change::html;
+      }
+
       change = executeCommand(message, reply, handler);
     } catch (const std::exception& error) {
       reply.status = ClientCommandStatus::failed;
@@ -125,6 +134,17 @@ namespace telar::gui::application {
 
       return Change::model;
     }
+    case ClientAction::html_open:
+      if (!html::command(*this, message)) {
+        throw EncodingError{"PaneCreationUnavailable"};
+      }
+
+      reply.status = ClientCommandStatus::admitted;
+
+      return Change::model;
+    // Answered once the page measured, before the switch.
+    case ClientAction::html_measure:
+      throw EncodingError{"Invalid html command"};
     case ClientAction::client_open_goto:
     case ClientAction::client_open_history:
     case ClientAction::client_copy_mode:
@@ -238,6 +258,8 @@ namespace telar::gui::application {
     case ClientAction::plugin_run:
     case ClientAction::editor_open:
     case ClientAction::review_open:
+    case ClientAction::html_measure:
+    case ClientAction::html_open:
       throw EncodingError{"Invalid navigation command"};
     }
   }
@@ -343,6 +365,8 @@ namespace telar::gui::application {
     case ClientAction::plugin_run:
     case ClientAction::editor_open:
     case ClientAction::review_open:
+    case ClientAction::html_measure:
+    case ClientAction::html_open:
       throw EncodingError{"Invalid pane command"};
     }
   }

@@ -379,6 +379,7 @@
     "src/gui/features/configuration": [],
     "src/gui/features/explorer": [],
     "src/gui/features/history": [],
+    "src/gui/features/html": [],
     "src/gui/features/machines": [],
     "src/gui/features/monitor": [],
     "src/gui/features/notifications": [],
@@ -412,7 +413,8 @@
     "src/gui/platform": [],
     "src/gui/qt": [
       "telar.gui.qt.platform",
-      "telar.gui.qt.private_gui"
+      "telar.gui.qt.private_gui",
+      "telar.gui.qt.webengine"
     ],
     "src/gui/ui": [
       "telar.gui.ui.app",

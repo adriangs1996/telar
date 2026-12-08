@@ -98,6 +98,7 @@ Window {
             terminals: telar.terminals
             editors: telar.editors
             documents: telar.documents
+            html: telar.html
             copy: telar.copy
             attachments: telar.attachments
             history: telar.history

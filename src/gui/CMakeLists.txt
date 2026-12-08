@@ -67,6 +67,7 @@ if(TELAR_GUI_NATIVE)
 
   include(cmake/qt.cmake)
   find_package(Qt6 ${TELAR_QT_VERSION} EXACT REQUIRED COMPONENTS Gui Qml Quick QuickControls2 Network Concurrent ShaderTools Svg
+    WebEngineCore WebEngineQuick WebChannel WebChannelQuick
     PATHS "${TELAR_GUI_QT_PREFIX}/lib/cmake/Qt6" NO_DEFAULT_PATH)
   find_package(Qt6GuiPrivate ${TELAR_QT_VERSION} EXACT REQUIRED CONFIG
     PATHS "${TELAR_GUI_QT_PREFIX}/lib/cmake/Qt6GuiPrivate" NO_DEFAULT_PATH)
@@ -194,7 +195,7 @@ if(TELAR_GUI_NATIVE)
     gui-foundation-core gui-foundation-system gui-foundation-text
     gui-foundation-terminal gui-foundation-fonts gui-foundation-actions gui-foundation-keys gui-foundation-model
     gui-foundation-agents gui-foundation-drawing gui-foundation-forms gui-foundation-icons
-    gui-platform gui-application gui-qt gui-qt-private gui-qt-platform
+    gui-platform gui-application gui-qt gui-qt-private gui-qt-platform gui-qt-webengine
     telar::base telar::wire telar::platform telar::tbc)
 
   file(GLOB_RECURSE gui_quick_interfaces CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ui/*.cppm")

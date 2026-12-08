@@ -10,6 +10,7 @@ Item {
     required property TerminalController terminals
     required property NvimController editors
     required property DocumentsController documents
+    required property HtmlController html
     required property CopyController copy
     // The controllers of the overlays a pane hosts: the attachment shelf, and the history, path
     // and prompt searches of its prompt line.
@@ -100,7 +101,12 @@ Item {
             readonly property Item contentView: editorView.item ?? terminal
             // A pane the explorer stands as draws nothing of its own in its room, and takes no
             // keys: the explorer has them while the pane has the focus.
-            readonly property bool foreign: pane.record.editor || (pane.record.explorer ?? false)
+            readonly property bool foreign: pane.record.editor || (pane.record.explorer ?? false) || pane.htmlDocument !== ""
+            // The agent's HTML document the pane shows, when it is an html pane.
+            readonly property string htmlDocument: {
+                root.html.revision;
+                return root.html.shown(pane.record.key);
+            }
 
             function takeKeys(reason) {
                 if (!(pane.record.explorer ?? false))
@@ -435,6 +441,17 @@ Item {
                         ratio: root.ratio
                     }
 
+                    // Agents' HTML documents over the rows their tags reserve, moving with them.
+                    HtmlBlocks {
+                        anchors.fill: parent
+                        transform: Translate { y: -viewport.rise }
+                        controller: root.html
+                        paneId: pane.record.key
+                        view: terminal
+                        colors: root.colors
+                        grid: root.typography.grid
+                    }
+
                     CommandSeparators {
                         id: separators
                         view: terminal
@@ -565,6 +582,30 @@ Item {
                             visible: pane.framed && !pane.record.focused
                             color: Qt.rgba(root.colors.background.r, root.colors.background.g, root.colors.background.b, 1)
                             opacity: pane.record.dimAlpha
+                        }
+                    }
+                }
+
+                // An agent's HTML document the runtime opened in a pane of its own.
+                Loader {
+                    width: pane.record.content.width
+                    height: pane.record.content.height
+                    active: pane.htmlDocument !== ""
+                    sourceComponent: Item {
+                        DocumentTheme {
+                            id: htmlTheme
+                            colors: root.colors
+                            grid: root.typography.grid
+                        }
+
+                        HtmlPage {
+                            anchors.fill: parent
+                            controller: root.html
+                            documentId: pane.htmlDocument
+                            colors: root.colors
+                            bodyFamily: htmlTheme.bodyFamily
+                            monoFamily: htmlTheme.monoFamily
+                            bodySize: htmlTheme.bodySize
                         }
                     }
                 }
