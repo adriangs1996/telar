@@ -9,9 +9,10 @@ scrolling, hit targets or drawing.
 ## Ownership
 
 The runtime owns agent truth and publishes stable `(pane_id, generation)` task
-identity. `ClientModel` keeps one disposable `agents.Snapshot` replica. The
-window's `SidebarState` keeps only visible interaction state: scroll
-positions and the attention order of the current snapshot. The runtime retains the selected tab, pane focus, split trees,
+identity. The client's session (`application::Session`) keeps one disposable
+replica of it, `AgentReplica` (`foundation/model`). The window keeps only visible
+interaction state: scroll positions and the attention order of the current
+snapshot (`features::activity`). The runtime retains the selected tab, pane focus, split trees,
 sidebar geometry and workspace-list collapse for reconnecting clients; hover
 and sidebar scroll still die with the client. None of this alters a runtime
 task or agent.
@@ -52,23 +53,21 @@ reads `coordinator`. A tracked command takes the group of its state (running
 is working, a failure needs input, a success is done) and follows the agents
 of that group. Equal cards fall back to the machine's slot.
 
-`agent_snapshot.applyAgentSnapshot` is the protocol adapter. It maps borrowed
-wire entries to `AgentInput` values. The model's `agent_snapshot.reconcile`
-owns the transaction, while `agents.Snapshot.replace` performs atomic bounded
-storage. After the commit, `applyAgentSnapshot` synchronizes pane attachments,
-publishes actionable alerts and synchronizes the sidebar animation, in that
-order. Replacement:
+`application::activity::receive` takes the runtime's `AgentSnapshot`.
+`AgentReplica::apply` replaces the replica in one step and:
 
-- rejects revisions older than or equal to the current revision;
-- rejects duplicate `(id, generation)` task keys;
-- copies all strings into fixed-capacity storage;
-- accepts at most 64 tasks;
-- allocates nothing.
+- ignores revisions older than or equal to the current revision;
+- rejects more than 64 agents and duplicate `(pane_id, generation)` keys;
+- validates each entry against its wire schema;
+- records the status changes of the agents it already had.
+
+After the replacement, `receive` follows the peeked pane, acknowledges the focused
+agent and publishes the actionable alerts (`notifications::AgentAlerts`).
 
 Task keys carry a generation so a delayed action cannot target a new task that
-reused an old numeric ID. A task may carry a `pane_id`; selecting it then uses
-`agent_navigation.planMove`, which returns either local tab and pane
-focus or a runtime pane handoff. Input code never reads replica storage.
+reused an old numeric ID. A task may carry a `pane_id`; selecting it focuses that tab and pane, or hands
+the pane off to the runtime (`Session::handoffPane`). Input code never reads replica
+storage.
 
 ## Session titles
 
@@ -377,7 +376,7 @@ from the first cell column. The band is clamped so the workbench keeps at
 least 20 columns after the gap and the right window padding; a window that
 cannot hold the narrowest band beside that workbench collapses it to the
 workspace rail, and one that cannot hold even the rail hides the band. The width is
-a disposable host preference (`SidebarPreference`) seeded from the Lua
+a disposable preference (`sidebar_width` of the client's view state) seeded from the Lua
 value: `resize_sidebar` moves it by 16 logical px, dragging the edge sets
 the exact width under the pointer, both clamp to the same bounds, and a
 reload that changes `gui.sidebar.width` replaces it while one that does not
@@ -421,13 +420,13 @@ controls have no surface; hover draws `surface0` and the selected project
 the top-right corner inside a ring of the rail's background. When the rail is too short for every project, the window
 centred on the selection keeps its marks and `+N` counters above and below
 select the nearest hidden project and keep the attention of the ones they
-hide. Hovering a mark shows `RailTooltip` beside the rail, above the panes:
+hide. Hovering a mark shows a `ChromeToolTip` beside the rail, above the panes:
 the project's name and what it runs, `N waiting`, else `N agents`, else
 `N tabs`. The tooltip paints only; the mark owns the target.
 
 Navigation spans the window and shares its row with the window's own
 controls. On macOS, with `gui.window.titlebar = false`, the traffic lights
-stay visible over a transparent titlebar: `TelarWindow` centres them on the
+stay visible over a transparent titlebar: the native window (`platform/macos/window.mm`) centres them on the
 navigation row the frame reports (`telar_gui_frame.navigation`) at a 14 pt
 lead and 20 pt pitch, and reports the points they cover through
 `telar_gui_viewport.controls`, zero in fullscreen, with the native titlebar
@@ -482,27 +481,11 @@ it. This retains no pane data and does not change navigation authority.
 
 ## Detector wiring
 
-`runtime_messages.handleServerMessage` hands an agent snapshot to
-`agent_snapshot.applyAgentSnapshot`, which:
-
-1. maps runtime agent records to bounded `AgentInput` values;
-2. commits the replica and `Version.agents` in `ClientModel` through
-   `agent_snapshot.reconcile`, which rejects stale revisions;
-3. synchronizes attachment resources;
-4. emits bounded actionable alerts;
-5. synchronizes the sidebar animation.
-
-The snapshot path never requests a draw for the replica itself. The window
-observes the model version after the event, and its next frame projects the
-latest snapshot; `SidebarState.observe` sorts it again only when the snapshot
-identity changes. Several runtime revisions inside one frame interval
-therefore fold into one projection.
-
 Only status changes for identities present in the previous revision can emit
 an alert. Transitions to `blocked`, `done` and `failed` are actionable, and
 the use case caps them to the notification center's fixed capacity. Agent
 sounds remain separate runtime decisions; the client accepts a sound only
-when its exact pane generation exists in `ClientModel`.
+when its exact pane generation exists in the replica.
 
 Detection remains on the observation path. Snapshot rendering and input
 routing perform no filesystem, process, JSON, network, or plugin work.
