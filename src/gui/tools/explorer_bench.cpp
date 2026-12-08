@@ -4,7 +4,7 @@
 // preview show. The directory, its sizes and what git says of it are answered here as a runtime
 // would. Each workload is timed over many repetitions; the output is one JSON object each.
 //
-//   explorer-bench [--entries N] [--iterations N]
+//   gui-explorer-bench [--entries N] [--iterations N]
 
 #include <cstdio>
 

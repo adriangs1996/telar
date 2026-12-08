@@ -227,8 +227,13 @@ Native animation cadence can be checked with `gui-animation-probe` and
 `tools/check_animation_cadence.py`. See [ANIMATION_CADENCE.md](ANIMATION_CADENCE.md)
 for the measurement endpoint, paired results, reproduction and limitations.
 
-The default build and `just gui-test` skip the probes; `cmake --build out --target gui-probes`
+The default build and `just gui-test` skip the probes; `cmake --build out/dev --target gui-probes`
 builds the ones this platform defines.
+
+`gui-explorer-bench` times what the explorer costs the window between a key and what it
+draws, without a window: one JSON object per workload. On Linux,
+`tools/check_notification_desktop.py --output-dir DIR` drives `gui-host-effects-smoke`
+against an isolated D-Bus notification service, without posting to the desktop.
 
 `gui-playground FILE.qml` shows a QML file from disk in a window and shows it again
 whenever a QML file beside it changes. The file's root is an Item that imports
