@@ -440,9 +440,7 @@ def check_resource_names(files, roots, read):
         count += 1
         parts = declared[2].split('.')
         expected, main = '::'.join(parts[:-1]), pascal(parts[-1])
-        for used in sorted(exported_namespaces(tokens(read(path)))):
-            if used != expected and not used.startswith(expected + '::'):
-                errors.append(f'{path} exports into {used or "the global namespace"}; {declared[2]} exports into {expected}')
+        errors += namespace_errors(path, read(path), declared[2], expected)
         # A module of functions alone has no main type to name.
         declares_types = re.search(r'^\s*(?:export\s+)?(?:template\s*<[^>]*>\s*)?(?:class|struct|concept)\b', text, re.M)
         if declares_types and not re.search(rf'\b(?:class|struct|concept|using)[ \t]+(?:\[\[[^\]]*\]\][ \t]*)*{main}\b', text):
@@ -1445,6 +1443,13 @@ def exported_namespaces(found):
     return used
 
 
+def namespace_errors(path, text, module, expected):
+    """Rules 8 and 12: the namespaces outside `expected` that the interface `path` of `module` exports into."""
+    return [f'{path} exports into {used or "the global namespace"}; {module} exports into {expected}'
+            for used in sorted(exported_namespaces(tokens(text)))
+            if used != expected and not used.startswith(expected + '::')]
+
+
 def module_namespace(name, roots):
     """The namespace a module exports into when its folder is below one of `roots`: its folder
     below the process, `telar.gui.features.history` exporting into telar::gui::features::history."""
@@ -1469,9 +1474,7 @@ def check_module_namespaces(files, roots, read):
         if expected is None:
             continue
         count += 1
-        for used in sorted(exported_namespaces(tokens(text))):
-            if used != expected and not used.startswith(expected + '::'):
-                errors.append(f'{path} exports into {used or "the global namespace"}; {match[2]} exports into {expected}')
+        errors += namespace_errors(path, text, match[2], expected)
     if errors:
         raise RuntimeError('Rule 8: modules exporting outside the namespace of their name:\n  ' + '\n  '.join(errors))
 

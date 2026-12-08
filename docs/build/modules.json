@@ -119,8 +119,7 @@
       "telar.gui.foundation"
     ],
     "src/gui/platform": [
-      "telar.gui.foundation",
-      "telar.gui.platform"
+      "telar.gui.foundation"
     ],
     "src/gui/application": [
       "telar.gui.foundation",
