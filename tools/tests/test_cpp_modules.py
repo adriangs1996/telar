@@ -460,7 +460,7 @@ def test_unit(*imports):
 
 
 GUI_LAYERS = {'gui': ['foundation/core', 'features/history', 'application', 'tests']}
-UI_RULES = ('telar.gui.foundation', 'telar.gui.application')
+UI_RULES = ('telar.gui.foundation', 'telar.gui.application', 'telar.gui.ui')
 
 
 def placed_gui(extra):
@@ -476,8 +476,9 @@ def placed_gui(extra):
         return checker.check_test_placement(GUI_LAYERS, LIBRARY_LAYERS, set(files), files.__getitem__, UI_RULES)
 
 
-def ui_unit(includes, *imports):
-    return ''.join(f'#include "{name}"\n' for name in includes) + test_unit(*imports)
+def ui_unit(headers, *imports):
+    """A test unit that imports the ui/ module of the folder of each of `headers`."""
+    return test_unit(*('telar.gui.' + name.rsplit('/', 1)[0].replace('/', '.') for name in headers), *imports)
 
 
 class UiPlacement(unittest.TestCase):
@@ -493,7 +494,7 @@ class UiPlacement(unittest.TestCase):
     def test_a_ui_test_in_another_folder_names_the_right_one(self):
         with self.assertRaisesRegex(RuntimeError, r'it belongs in src/gui/ui/app/chrome/tabs/tests/'):
             placed_gui({'src/gui/ui/app/chrome/tests/tabs_test.cpp': ui_unit(['ui/app/chrome/tabs/strip.hpp'])})
-        with self.assertRaisesRegex(RuntimeError, r'includes no header of ui/'):
+        with self.assertRaisesRegex(RuntimeError, r'imports no module of ui/'):
             placed_gui({'src/gui/ui/app/tests/empty_test.cpp': ui_unit([])})
 
     def test_a_gui_integration_test_imports_what_ui_does_not(self):
@@ -511,7 +512,7 @@ class UiPlacement(unittest.TestCase):
 
     def test_a_domain_test_includes_no_ui_header(self):
         self.assertEqual(placed_gui({'src/gui/features/history/tests/cards_test.cpp': test_unit('telar.gui.features.history.cards')}), 1)
-        with self.assertRaisesRegex(RuntimeError, r'includes headers of ui/, which no domain builds on'):
+        with self.assertRaisesRegex(RuntimeError, r'imports modules of ui/, which no domain builds on'):
             placed_gui({'src/gui/application/tests/window_test.cpp': ui_unit(['ui/app/window.hpp'], 'telar.gui.application')})
 
 

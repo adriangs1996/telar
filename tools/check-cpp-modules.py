@@ -576,17 +576,14 @@ HARNESS = 'telar.testing'
 # src/gui/ui is no domain: its folders are one QML module, and a UI test is placed by the
 # headers of ui/ it includes. Its trees, the one a test checks first.
 UI_TREES = ('app', 'design', 'kit')
-UI_INCLUDE_RE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"(ui/[^"]+)/[^/"]+"', re.M)
 UI_IMPORT_RE = re.compile(r'^[ \t]*(?:export[ \t]+)?import[ \t]+telar\.gui\.(ui\.[\w.]+)[ \t]*;', re.M)
 
 
 def ui_folder(text):
-    """The ui/ folder a GUI test checks: of the folders whose headers it includes or whose
-    modules it imports, those of the tree it reaches first in UI_TREES (an app folder uses
-    design and kit, a design one kit), and the deepest folder that holds them all. None without
-    a ui/ include or import."""
-    folders = [folder.split('/') for folder in UI_INCLUDE_RE.findall(text)]
-    folders += [name.split('.') for name in UI_IMPORT_RE.findall(text)]
+    """The ui/ folder a GUI test checks: of the folders whose modules it imports, those of the
+    tree it reaches first in UI_TREES (an app folder uses design and kit, a design one kit), and
+    the deepest folder that holds them all. None without a ui/ import."""
+    folders = [name.split('.') for name in UI_IMPORT_RE.findall(text)]
     for tree in UI_TREES:
         checked = [folder for folder in folders if len(folder) > 1 and folder[1] == tree]
         if checked:
@@ -665,17 +662,17 @@ def check_test_placement(layers, library_layers, files, read, ui_rules=()):
                 if owner is not None and owner.split('/')[0] == 'ui':
                     count += 1
                     if checked is None:
-                        errors.append(f'{path} includes no header of ui/: a UI test lives with the ui/ folder it includes')
+                        errors.append(f'{path} imports no module of ui/: a UI test lives with the ui/ folder it imports')
                     elif owner != checked:
-                        errors.append(f'{path} includes the headers of {checked}: it belongs in src/gui/{checked}/tests/')
+                        errors.append(f'{path} imports the modules of {checked}: it belongs in src/gui/{checked}/tests/')
                     continue
                 if checked is not None:
                     if owner is None and ui_imports:
-                        errors.append(f'{path} includes the headers of {checked} and imports only what ui/ builds on: '
+                        errors.append(f'{path} imports the modules of {checked} and only what ui/ builds on: '
                                       f'it belongs in src/gui/{checked}/tests/')
                         continue
                     if owner is not None:
-                        errors.append(f'{path} includes headers of ui/, which no domain builds on: '
+                        errors.append(f'{path} imports modules of ui/, which no domain builds on: '
                                       f'it belongs in src/gui/{checked}/tests/ or, with what ui/ does not import, in src/gui/tests/')
                         continue
                     count += 1
