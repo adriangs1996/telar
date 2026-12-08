@@ -13,7 +13,7 @@ interfaces and preprocessor contracts retain documented textual boundaries.
 
 ## Source layout
 
-`src/gui` is cut by use case into four layers, lowest first. [gui-architecture.md](../../docs/build/gui-architecture.md)
+`src/gui` is cut by use case into four layers, lowest first, beside the native boundary and Qt. [gui-architecture.md](../../docs/build/gui-architecture.md)
 states what each may import, and `tools/check-cpp-modules.py` checks it.
 
 | Folder | What lives there |
@@ -21,14 +21,15 @@ states what each may import, and `tools/check-cpp-modules.py` checks it.
 | `foundation/<x>` | Vocabulary without use cases: core types and memory, text, system services, the terminal screen, fonts, keys, actions, the runtime's model, agents, drawing and forms |
 | `features/<x>`, `features/terminal/<x>` | One module per group of related use cases (history, prompt, workbench, notifications, terminal links…): value types and use cases over an opaque state |
 | `application` | The session with one runtime: it routes the runtime's messages to the features, runs what they ask for and composes them |
-| `ui` | The Qt Quick layer: the window, chrome, panes and overlays in `app`, reusable controls and elements in `design`, scene nodes, fonts, input and the store in `foundation` |
-| `platform` | The native boundary: C, Objective-C and Objective-C++ sources, their headers and the Linux Qt adapters |
+| `ui` | The Qt Quick layer: the window, chrome, panes and overlays in `app`, reusable controls and elements in `design`, and scene nodes, fonts, input and the store in `kit` |
+| `platform` | The native boundary: C, Objective-C and Objective-C++ sources and their headers |
+| `qt` | Qt as modules (`telar.gui.qt`), the Linux Qt adapters of `platform` and the support of the Qt tests |
 | `tests`, `tools` | Integration tests, fixtures, probes and generators |
 
 Application policies use explicit allocators and compile-time dependency selection.
 Features and foundation can be used without constructing a window. Native APIs stay in
 platform adapters; reusable font and layout code does not depend on QML. Outside
-tests and tools, only `ui`, the native adapters in `platform` and `main.cpp` include Qt.
+tests and tools, only `ui`, `qt`, the native adapters in `platform` and `main.cpp` use Qt.
 
 Everything in `ui` is one QML module, `Telar.Gui`, so a QML file imports it to use a type
 from another folder.
