@@ -248,7 +248,7 @@ autoriza los efectos de un plugin. `application::configuration::query` elige la 
 la del cliente (`ClientQuery`, de `application`) con las de la feature.
 
 **Casos de uso en un camino caliente.** Un caso de uso que reenvía a la clase oculta y corre por
-tecla, por evento del puntero o por frame se define `inline` y `TBC_HOT_PATH` en la interfaz
+tecla, por evento del puntero o por frame se define `inline` y `[[tbc::hot_path]]` en la interfaz
 primaria (`copy_mode::key`, `commit`, `clearPointer`, `follow`; `graphics::paused`), y cuesta la
 llamada a la clase oculta que costaba el método de `Session`. Uno genérico sobre el llamable del
 llamador (`graphics::pause`, `resume`) es una plantilla de la interfaz que reenvía a la de la clase.
@@ -321,5 +321,5 @@ cambio.
 
 Lo que se ejecuta por frame o por tecla (preparar y presentar frames, codificar teclas, leer filas)
 no gana llamadas indirectas, asignaciones ni copias: las consultas devuelven referencias o vistas
-constantes y son `inline` (`TBC_HOT_PATH` si están en una interfaz). Un caso de uso en un camino
+constantes y son `inline` (`[[tbc::hot_path]]` si están en una interfaz). Un caso de uso en un camino
 caliente cuesta lo mismo que el método al que sustituye.

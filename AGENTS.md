@@ -14,8 +14,9 @@ general components:
 
 ## Architecture
 
-Two processes. The split decides almost everything else, so get it right before
-you add anything that crosses it.
+Two processes: the runtime, which owns the ptys and all the state, and a client (the GUI
+window or the CLI) connected to it through `lib/wire`. The split decides almost everything
+else, so get it right before you add anything that crosses it.
 
 A folder is a deep module: it is named for what it hides, and what is below it is its own
 business. A folder that holds several domains (`src/runtime/traffic`, `src/cli/session`) is
@@ -29,7 +30,7 @@ that work for you before you make one more module public: the list is meant to s
 - Moving or renaming a domain: `tools/move-cpp-domain.py --help`. A module is named by its
   path, so the tool renames it in every importer, with its target and its test label.
 - A function body in a `.cppm`: read "Interface bodies" in `lib/tbc/README.md` first. A body
-  stays in an interface only as `TBC_HOT_PATH` or `TBC_GENERIC`.
+  stays in an interface only as `constexpr`, `[[tbc::hot_path]]` or `[[tbc::generic]]`.
 - Adding a request to the protocol or a use case to the window, with every place it touches
   and what fails when you miss one: `docs/build/recipes.md`.
 - One case of the window test in two seconds, where the whole program takes eighty:
@@ -80,10 +81,10 @@ Watch out for memory problems. Take inspiration from Rust for keeping track of m
 
 - Tests: a test lives with what it checks, in `<process>/<domain>/tests/` or
   `lib/<library>/tests/`, a GUI test of `src/gui/ui` in the `ui/` folder whose
-  headers it includes, and only one that crosses domains goes in
+  modules it imports, and only one that crosses domains goes in
   `<process>/tests/`; `tools/check-cpp-modules.py` names the right folder. A C++
   case registers with `telar.testing` (`lib/testing/testing.cppm`; a QtTest slot
-  through `src/gui/tests/qt_case.hpp`) and runs as its own CTest test,
+  through `telar.gui.tests.qt_case`, `src/gui/tests/qt_case/`) and runs as its own CTest test,
   `<label>.<suite>.<case>`: select by label (`ctest -L '^runtime\.terminal$'`), or
   one case with `-R`. Probes and benchmarks are tools, in `<process>/tools/`.
 

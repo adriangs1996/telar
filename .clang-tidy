@@ -12,7 +12,7 @@
 #   declares each name twice, once through the BMI, and the implicit sized operator delete has no location.
 #   readability-redundant-inline-specifier: a member defined in its class is implicitly inline only outside
 #   a named module; in a module interface the inline is what lets importers inline the body, and
-#   TBC_HOT_PATH requires it.
+#   [[tbc::hot_path]] requires it.
 # Checks that contradict tbc's lifetimes, whose const is deep as Rust's `&T`:
 #   cppcoreguidelines-avoid-const-or-ref-data-members: a field labeled tbc::mut_self or tbc::ref_a is how
 #   an object holds a borrow tbc checks.
