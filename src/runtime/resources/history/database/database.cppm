@@ -814,7 +814,6 @@ export {
       FixedText<PATH_MAX> prune_scope_key_;
       HistoryIndexFeed feed_;
       HistoryNotices notices_;
-      HtmlDocuments written_documents_;
 
       // The reader's.
       HistoryRows rows_;

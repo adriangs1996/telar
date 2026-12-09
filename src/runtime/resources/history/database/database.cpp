@@ -408,7 +408,6 @@ namespace telar::runtime::resources::history {
         log_(memory),
         feed_(memory),
         notices_(memory),
-        written_documents_(memory),
         rows_(memory),
         index_(memory, std::max(1U, std::thread::hardware_concurrency())),
         applying_(memory),
@@ -1853,7 +1852,7 @@ WHERE status = 2
 
       const auto lock = readLock();
 
-      written_documents_.put(database_, request, wallMilliseconds(), reply);
+      HtmlDocuments::put(database_, request, wallMilliseconds(), reply);
     });
   }
 
@@ -1864,7 +1863,7 @@ WHERE status = 2
 
       const auto lock = readLock();
 
-      written_documents_.write(database_, request, wallMilliseconds(), reply);
+      HtmlDocuments::write(database_, request, wallMilliseconds(), reply);
     });
   }
 
@@ -1875,7 +1874,7 @@ WHERE status = 2
 
       const auto lock = readLock();
 
-      written_documents_.remove(database_, request, reply);
+      HtmlDocuments::remove(database_, request, reply);
     });
   }
 
