@@ -947,7 +947,7 @@ set_option maxHeartbeats 6400000 in
 theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some exchangeFn)
     (found_xx : P.find __exchangeFn.name = some __exchangeFn) (found_y : P.find exchangeFn_2.name = some exchangeFn_2)
     (found_yy : P.find __exchangeFn_2.name = some __exchangeFn_2) (r : Value) (pb off : Nat) (v : TbcDs.Vec Int)
-    (l : List Int) : Triple P VecFn_3 (MovePre r pb off v l) (MovePost r pb off v l) := by
+    (l : List Int) : Triple P VecFn_2 (MovePre r pb off v l) (MovePost r pb off v l) := by
   intro orc m vs k ⟨fresh, hvs, h, rb, roff, nrb, hr, rroot, rfits, dj, rnh⟩
   subst hvs hr
   have plt := h.lt fresh
@@ -957,12 +957,12 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
   obtain ⟨it, ri, hi⟩ := h.items
   obtain ⟨sle, clt⟩ := h.size_lt
   have ait : MemTy.ptr.admits it = true := by rcases hi with ⟨rfl, -⟩ | ⟨hb, rfl, -, -⟩ <;> rfl
-  have acc : VecFn_3.accepts [.ptr rb roff 0, .ptr pb off 0] = true := by simp [Func.accepts, VecFn_3, MemTy.admits]
+  have acc : VecFn_2.accepts [.ptr rb roff 0, .ptr pb off 0] = true := by simp [Func.accepts, VecFn_2, MemTy.admits]
   let L0 := List.range' m.next 11
-  let mE := (m.allocLocals VecFn_3.locals [.ptr rb roff 0, .ptr pb off 0]).1
+  let mE := (m.allocLocals VecFn_2.locals [.ptr rb roff 0, .ptr pb off 0]).1
   have nextE : mE.next = m.next + 11 := by rw [enter_next]; rfl
-  have v0 : Val mE (F VecFn_3 L0 0 0) 0 m.next .ptr (.ptr rb roff 0) := enter_param rfl rfl
-  have v1 : Val mE (F VecFn_3 L0 0 0) 1 (m.next + 1) .ptr (.ptr pb off 0) := enter_param rfl rfl
+  have v0 : Val mE (F VecFn_2 L0 0 0) 0 m.next .ptr (.ptr rb roff 0) := enter_param rfl rfl
+  have v1 : Val mE (F VecFn_2 L0 0 0) 1 (m.next + 1) .ptr (.ptr pb off 0) := enter_param rfl rfl
   have I0 : Inv [(.ptr rb roff 0, 32)] (fun _ => False) m mE L0 := Inv.enter fresh
   have outT : ∀ (j : Nat) (ty : MemTy), j + ty.width ≤ 32 → Outside (.ptr rb roff 0) 32 pb (off + j) ty := by
     intro j ty hj _ _ _ e; cases e; omega
@@ -978,39 +978,39 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
   have IA := I0.load hlA
   obtain ⟨m1, hw1, hs1, rd1, -, n1, o1⟩ := field_store (k := 0) (ty := .ptr) (v := q) (v0.of_load hlA)
     (IA.keeps.root rb nrb rlt id rroot) (by simp [MemTy.width]; omega) aq
-  have st0 : P.step orc (St mE k (F VecFn_3 L0 0 0)) = St m1 k (F VecFn_3 L0 0 1) :=
-    step_stmt (by simp [VecFn_3]) (by simp) (exec_assign (rvalue_use opA) hw1)
+  have st0 : P.step orc (St mE k (F VecFn_2 L0 0 0)) = St m1 k (F VecFn_2 L0 0 1) :=
+    step_stmt (by simp [VecFn_2]) (by simp) (exec_assign (rvalue_use opA) hw1)
   have I1 : Inv [(.ptr rb roff 0, 32)] (fun _ => False) m m1 L0 :=
     IA.store hs1 (List.mem_singleton_self _) (insT 0 .ptr (by simp [MemTy.width])) ⟨_, _, _, rfl⟩
   have n1' : m1.next = m.next + 11 := by rw [n1, nxA, nextE]
-  have v0_1 : Val m1 (F VecFn_3 L0 0 1) 0 m.next .ptr (.ptr rb roff 0) := vmv (v0.of_load hlA) rfl (o1 _ (by omega))
-  have v1_1 : Val m1 (F VecFn_3 L0 0 1) 1 (m.next + 1) .ptr (.ptr pb off 0) := vmv (v1.of_load hlA) rfl (o1 _ (by omega))
+  have v0_1 : Val m1 (F VecFn_2 L0 0 1) 0 m.next .ptr (.ptr rb roff 0) := vmv (v0.of_load hlA) rfl (o1 _ (by omega))
+  have v1_1 : Val m1 (F VecFn_2 L0 0 1) 1 (m.next + 1) .ptr (.ptr pb off 0) := vmv (v1.of_load hlA) rfl (o1 _ (by omega))
   -- `items_ = std::exchange(other.items_, nullptr)`.
   let L1 := L0.set 2 m1.next
   have rp1 : m1.Root pb npb := I1.keeps.root pb npb plt id root
-  obtain ⟨m2, R2, v2, I2, n2, e2⟩ := live_assign (P := P) (o := orc) (k := k) (fn := VecFn_3) (L := L0) (b := 0) (i := 1) (x := 2) (b0 := m.next + 2) (ty := .ptr)
+  obtain ⟨m2, R2, v2, I2, n2, e2⟩ := live_assign (P := P) (o := orc) (k := k) (fn := VecFn_2) (L := L0) (b := 0) (i := 1) (x := 2) (b0 := m.next + 2) (ty := .ptr)
     (rv := .offset (.copy (.var 1)) (.const 8) 1) (v := .ptr pb (off + 8) 0) I1
-    (by simp [VecFn_3]) (by simp [L0, List.range']) (by simp [VecFn_3]) (by simp [VecFn_3])
+    (by simp [VecFn_2]) (by simp [L0, List.range']) (by simp [VecFn_2]) (by simp [VecFn_2])
     (fun m1' e => rvalue_offset' (vmv v1_1 (by simp) (e _ (by omega) (by omega))).operand (int_const 8)
       (offset_in 8 (by rw [e pb (by omega) (by omega)]; exact rp1.1)
         (by rw [e pb (by omega) (by omega), rp1.2.1]; omega))) rfl
   let L2 := L1.set 3 m2.next
-  obtain ⟨m3, R3, v3, I3, n3, e3⟩ := live_assign (P := P) (o := orc) (k := k) (fn := VecFn_3) (L := L1) (b := 0) (i := 3) (x := 3) (b0 := m.next + 3) (ty := .ptr)
+  obtain ⟨m3, R3, v3, I3, n3, e3⟩ := live_assign (P := P) (o := orc) (k := k) (fn := VecFn_2) (L := L1) (b := 0) (i := 3) (x := 3) (b0 := m.next + 3) (ty := .ptr)
     (rv := .use .null) (v := .null) I2
-    (by simp [VecFn_3]) (by simp [L1, L0, List.range']) (by simp [VecFn_3]) (by simp [VecFn_3])
+    (by simp [VecFn_2]) (by simp [L1, L0, List.range']) (by simp [VecFn_2]) (by simp [VecFn_2])
     (fun m1' _ => rvalue_use operand_null) rfl
   let L3 := L2.set 4 m3.next
-  obtain ⟨m4, st4, S4, I4, n4, e4, -⟩ := live_val (P := P) (o := orc) (k := k) (fn := VecFn_3) (L := L2) (b := 0) (i := 5) (x := 4) (b0 := m.next + 4) (ty := .ptr) I3
-    (by simp [VecFn_3]) (by simp [L2, L1, L0, List.range']) (by simp [VecFn_3])
-  have v2_4 : Val m4 (F VecFn_3 L3 0 6) 2 m1.next .ptr (.ptr pb (off + 8) 0) :=
+  obtain ⟨m4, st4, S4, I4, n4, e4, -⟩ := live_val (P := P) (o := orc) (k := k) (fn := VecFn_2) (L := L2) (b := 0) (i := 5) (x := 4) (b0 := m.next + 4) (ty := .ptr) I3
+    (by simp [VecFn_2]) (by simp [L2, L1, L0, List.range']) (by simp [VecFn_2])
+  have v2_4 : Val m4 (F VecFn_2 L3 0 6) 2 m1.next .ptr (.ptr pb (off + 8) 0) :=
     vmv (vmv (L' := L2) (i' := 5) (b' := 0) v2 (by simp [L2, L1]) (e3 _ (by omega) (by omega))) (by simp [L3, L2, L1])
       (e4 _ (by omega) (by omega))
-  have eval4 : m4.operands (F VecFn_3 L3 0 6) [.copy (.var 2), .addr 3] = .ok (m4, [.ptr pb (off + 8) 0, .ptr m2.next 0 0]) := by
-    simp only [Mem.operands, v2_4.operand, operand_addr (show (F VecFn_3 L3 0 6).locals[3]? = some m2.next by simp [L3, L2, L1, L0]),
+  have eval4 : m4.operands (F VecFn_2 L3 0 6) [.copy (.var 2), .addr 3] = .ok (m4, [.ptr pb (off + 8) 0, .ptr m2.next 0 0]) := by
+    simp only [Mem.operands, v2_4.operand, operand_addr (show (F VecFn_2 L3 0 6).locals[3]? = some m2.next by simp [L3, L2, L1, L0]),
       Res.ok_bind, Res.pure_eq]
-  obtain ⟨n5, r5, m5, hp5, ha5⟩ := call_rule (o := orc) (s := St m4 k (F VecFn_3 L3 0 6)) (dest := some (.var 4))
+  obtain ⟨n5, r5, m5, hp5, ha5⟩ := call_rule (o := orc) (s := St m4 k (F VecFn_2 L3 0 6)) (dest := some (.var 4))
     (TbcHeap.Lowered.BoxInt.exchange_correct P found_xx (.ptr pb (off + 8) 0) it (.ptr m2.next 0 0)) rfl rfl
-    (by simp [VecFn_3, exchangeFn]) eval4 found_x
+    (by simp [VecFn_2, exchangeFn]) eval4 found_x
     ⟨I4.fresh, rfl, ⟨pb, off + 8, npb, rfl, I4.keeps.root pb npb plt id root, by omega⟩,
       by rw [I4.keeps.read pb _ 0 .ptr plt id (outs_cons (outT 8 .ptr (by simp [MemTy.width])) outs_nil)]; exact ri,
       ait, rfl⟩
@@ -1026,9 +1026,9 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
     (I4.weaken (fun r hr => ⟨r.2, by simp at hr; subst hr; simp, Nat.le_refl _⟩) (fun _ x => x)).call
       (KeepsOut.of_keeps W5.keeps ⟨8, by simp, Nat.le_refl _⟩) W5.dead W5.fresh W5.next
   obtain ⟨m6, hw6, v4_6, o6, n6, f6, a6⟩ := (S4.of_keeps W5.keeps (by omega)).store (v := it) ait
-  have stR5 : P.step orc { mem := m5, made := k5, stack := [F VecFn_3 L3 0 6], status := .ret (some it) } =
-      St m6 k5 (F VecFn_3 L3 0 7) :=
-    step_resume_some (g := exchangeFn.name) (args := [.copy (.var 2), .addr 3]) (by simp [VecFn_3, exchangeFn]) hw6
+  have stR5 : P.step orc { mem := m5, made := k5, stack := [F VecFn_2 L3 0 6], status := .ret (some it) } =
+      St m6 k5 (F VecFn_2 L3 0 7) :=
+    step_resume_some (g := exchangeFn.name) (args := [.copy (.var 2), .addr 3]) (by simp [VecFn_2, exchangeFn]) hw6
   have I6 : Inv [(.ptr rb roff 0, 32), (.ptr pb (off + 8) 0, 8)] (fun _ => False) m m6 L3 :=
     I5.local_ (fun b lt => o6 b (by omega)) (f6 I5.fresh) a6 (Nat.le_of_eq n6.symm)
   -- The two pointers, kept.
@@ -1042,15 +1042,15 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
     (c1_4.of_keeps W5.keeps (by omega) (fun _ _ _ e => by cases e; omega)).of_eq (o6 _ (by omega))
   -- `items_ = var4`.
   obtain ⟨m7, hw7, hs7, rd7, -, n7, o7⟩ := field_store (k := 8) (ty := .ptr) (v := it)
-    (c0_6.val (fr := F VecFn_3 L3 0 7) (x := 0) (by simp [L3, L2, L1, L0]) rfl)
+    (c0_6.val (fr := F VecFn_2 L3 0 7) (x := 0) (by simp [L3, L2, L1, L0]) rfl)
     (I6.keeps.root rb nrb rlt id rroot) (by simp [MemTy.width]; omega) ait
-  have st7 : P.step orc (St m6 k5 (F VecFn_3 L3 0 7)) = St m7 k5 (F VecFn_3 L3 0 8) :=
-    step_stmt (by simp [VecFn_3]) (by simp) (exec_assign (rvalue_use (v4_6.next : Val m6 (F VecFn_3 L3 0 7) 4 m3.next .ptr it).operand) hw7)
+  have st7 : P.step orc (St m6 k5 (F VecFn_2 L3 0 7)) = St m7 k5 (F VecFn_2 L3 0 8) :=
+    step_stmt (by simp [VecFn_2]) (by simp) (exec_assign (rvalue_use (v4_6.next : Val m6 (F VecFn_2 L3 0 7) 4 m3.next .ptr it).operand) hw7)
   have I7 : Inv [(.ptr rb roff 0, 32), (.ptr pb (off + 8) 0, 8)] (fun _ => False) m m7 L3 :=
     I6.store hs7 (by simp) (insT 8 .ptr (by simp [MemTy.width])) ⟨_, _, _, rfl⟩
   -- `dead 3`.
-  obtain ⟨st8, I8⟩ := step_dead (P := P) (o := orc) (k := k5) (fn := VecFn_3) (L := L3) (b := 0) (i := 8) (x := 3)
-    (b0 := m2.next) I7 (by simp [VecFn_3]) (by simp [L3, L2, L1, L0])
+  obtain ⟨st8, I8⟩ := step_dead (P := P) (o := orc) (k := k5) (fn := VecFn_2) (L := L3) (b := 0) (i := 8) (x := 3)
+    (b0 := m2.next) I7 (by simp [VecFn_2]) (by simp [L3, L2, L1, L0])
   have nn7 : m.next + 14 ≤ m7.next := by have := W5.next; omega
   let m8 := m7.endBlock m2.next
   have nn8 : m8.next = m7.next := rfl
@@ -1062,34 +1062,34 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
   -- `size_ = std::exchange(other.size_, 0)`.
   have rp8 : m8.Root pb npb := I8.keeps.root pb npb plt id root
   let L4 := L3.set 5 m8.next
-  obtain ⟨m9, R9, v5, I9, n9, e9⟩ := live_assign (P := P) (o := orc) (k := k5) (fn := VecFn_3) (L := L3) (b := 0) (i := 9)
+  obtain ⟨m9, R9, v5, I9, n9, e9⟩ := live_assign (P := P) (o := orc) (k := k5) (fn := VecFn_2) (L := L3) (b := 0) (i := 9)
     (x := 5) (b0 := m.next + 5) (ty := .ptr) (rv := .offset (.copy (.var 1)) (.const 16) 1) (v := .ptr pb (off + 16) 0) I8
-    (by simp [VecFn_3]) (by simp [L3, L2, L1, L0]) (by simp [VecFn_3]) (by simp [VecFn_3])
+    (by simp [VecFn_2]) (by simp [L3, L2, L1, L0]) (by simp [VecFn_2]) (by simp [VecFn_2])
     (fun m1' e => rvalue_offset' ((c1_8.of_eq (e _ (by omega) (by omega))).val (by simp [L3, L2, L1, L0]) rfl).operand
       (int_const 16) (offset_in 16 (by rw [e pb (by omega) (by omega)]; exact rp8.1)
         (by rw [e pb (by omega) (by omega), rp8.2.1]; omega))) rfl
   let L5 := L4.set 6 m9.next
-  obtain ⟨m10, R10, v6, I10, n10, e10⟩ := live_assign (P := P) (o := orc) (k := k5) (fn := VecFn_3) (L := L4) (b := 0)
+  obtain ⟨m10, R10, v6, I10, n10, e10⟩ := live_assign (P := P) (o := orc) (k := k5) (fn := VecFn_2) (L := L4) (b := 0)
     (i := 11) (x := 6) (b0 := m.next + 6) (ty := i32) (rv := .use (.const 0)) (v := .int 0) I9
-    (by simp [VecFn_3]) (by simp [L4, L3, L2, L1, L0]) (by simp [VecFn_3]) (by simp [VecFn_3])
+    (by simp [VecFn_2]) (by simp [L4, L3, L2, L1, L0]) (by simp [VecFn_2]) (by simp [VecFn_2])
     (fun m1' _ => rvalue_const) (by decide)
   let L6 := L5.set 7 m10.next
-  obtain ⟨m11, st11, S7, I11, n11, e11, -⟩ := live_val (P := P) (o := orc) (k := k5) (fn := VecFn_3) (L := L5) (b := 0)
+  obtain ⟨m11, st11, S7, I11, n11, e11, -⟩ := live_val (P := P) (o := orc) (k := k5) (fn := VecFn_2) (L := L5) (b := 0)
     (i := 13) (x := 7) (b0 := m.next + 7) (ty := u64) I10
-    (by simp [VecFn_3]) (by simp [L5, L4, L3, L2, L1, L0]) (by simp [VecFn_3])
+    (by simp [VecFn_2]) (by simp [L5, L4, L3, L2, L1, L0]) (by simp [VecFn_2])
   have nn11 : m11.next = m8.next + 3 := by omega
-  have v5_11 : Val m11 (F VecFn_3 L6 0 14) 5 m8.next .ptr (.ptr pb (off + 16) 0) :=
+  have v5_11 : Val m11 (F VecFn_2 L6 0 14) 5 m8.next .ptr (.ptr pb (off + 16) 0) :=
     vmv (vmv (L' := L5) (i' := 13) (b' := 0) v5 (by simp [L5, L4, m8]) (e10 _ (by omega) (by omega))) (by simp [L6, L5, L4, m8])
       (e11 _ (by omega) (by omega))
   have c6_11 : Cell m11 m9.next i32 (.int 0) := (cellOf v6).of_eq (e11 _ (by omega) (by omega))
-  have eval11 : m11.operands (F VecFn_3 L6 0 14) [.copy (.var 5), .addr 6] =
+  have eval11 : m11.operands (F VecFn_2 L6 0 14) [.copy (.var 5), .addr 6] =
       .ok (m11, [.ptr pb (off + 16) 0, .ptr m9.next 0 0]) := by
     simp only [Mem.operands, v5_11.operand,
-      operand_addr (show (F VecFn_3 L6 0 14).locals[6]? = some m9.next by simp [L6, L5, L4, L3, L2, L1, L0]),
+      operand_addr (show (F VecFn_2 L6 0 14).locals[6]? = some m9.next by simp [L6, L5, L4, L3, L2, L1, L0]),
       Res.ok_bind, Res.pure_eq]
-  obtain ⟨n12, r12, m12, hp12, ha12⟩ := call_rule (o := orc) (s := St m11 k5 (F VecFn_3 L6 0 14)) (dest := some (.var 7))
+  obtain ⟨n12, r12, m12, hp12, ha12⟩ := call_rule (o := orc) (s := St m11 k5 (F VecFn_2 L6 0 14)) (dest := some (.var 7))
     (exchange64_correct P found_yy (.ptr pb (off + 16) 0) (.ptr m9.next 0 0) v.size) rfl rfl
-    (by simp [VecFn_3, exchangeFn_2]) eval11 found_y
+    (by simp [VecFn_2, exchangeFn_2]) eval11 found_y
     ⟨I11.fresh, rfl, ⟨pb, off + 16, npb, rfl, I11.keeps.root pb npb plt id root, by omega⟩,
       by rw [I11.keeps.read pb _ 0 u64 plt id (outs_cons (outT 16 u64 (by simp [MemTy.width]))
         (outs_cons (outO 8 16 u64 (by simp [MemTy.width])) outs_nil))]; exact h.size,
@@ -1105,9 +1105,9 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
       (fun _ x => x)).call (KeepsOut.of_keeps W12.keeps ⟨8, by simp, Nat.le_refl _⟩) W12.dead W12.fresh W12.next
   obtain ⟨m13, hw13, v7_13, o13, n13, f13, a13⟩ := (S7.of_keeps W12.keeps (by omega)).store (v := .int v.size)
     (holds64 (by omega))
-  have stR12 : P.step orc { mem := m12, made := k12, stack := [F VecFn_3 L6 0 14], status := .ret (some (.int v.size)) } =
-      St m13 k12 (F VecFn_3 L6 0 15) :=
-    step_resume_some (g := exchangeFn_2.name) (args := [.copy (.var 5), .addr 6]) (by simp [VecFn_3, exchangeFn_2]) hw13
+  have stR12 : P.step orc { mem := m12, made := k12, stack := [F VecFn_2 L6 0 14], status := .ret (some (.int v.size)) } =
+      St m13 k12 (F VecFn_2 L6 0 15) :=
+    step_resume_some (g := exchangeFn_2.name) (args := [.copy (.var 5), .addr 6]) (by simp [VecFn_2, exchangeFn_2]) hw13
   have I13 : Inv [(.ptr rb roff 0, 32), (.ptr pb (off + 8) 0, 8), (.ptr pb (off + 16) 0, 8)] (fun _ => False) m m13 L6 :=
     I12.local_ (fun b lt => o13 b (by omega)) (f13 I12.fresh) a13 (Nat.le_of_eq n13.symm)
   have c0_11 : Cell m11 m.next .ptr (.ptr rb roff 0) :=
@@ -1120,15 +1120,15 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
     (c1_11.of_keeps W12.keeps (by omega) (fun _ _ _ e => by cases e; omega)).of_eq (o13 _ (by omega))
   -- `size_ = var7`.
   obtain ⟨m14, hw14, hs14, rd14, -, n14, o14⟩ := field_store (k := 16) (ty := u64) (v := .int v.size)
-    (c0_13.val (fr := F VecFn_3 L6 0 15) (x := 0) (by simp [L6, L5, L4, L3, L2, L1, L0]) rfl)
+    (c0_13.val (fr := F VecFn_2 L6 0 15) (x := 0) (by simp [L6, L5, L4, L3, L2, L1, L0]) rfl)
     (I13.keeps.root rb nrb rlt id rroot) (by simp [MemTy.width]; omega) (holds64 (by omega))
-  have st14 : P.step orc (St m13 k12 (F VecFn_3 L6 0 15)) = St m14 k12 (F VecFn_3 L6 0 16) :=
-    step_stmt (by simp [VecFn_3]) (by simp)
-      (exec_assign (rvalue_use (v7_13.next : Val m13 (F VecFn_3 L6 0 15) 7 m10.next u64 (.int v.size)).operand) hw14)
+  have st14 : P.step orc (St m13 k12 (F VecFn_2 L6 0 15)) = St m14 k12 (F VecFn_2 L6 0 16) :=
+    step_stmt (by simp [VecFn_2]) (by simp)
+      (exec_assign (rvalue_use (v7_13.next : Val m13 (F VecFn_2 L6 0 15) 7 m10.next u64 (.int v.size)).operand) hw14)
   have I14 : Inv [(.ptr rb roff 0, 32), (.ptr pb (off + 8) 0, 8), (.ptr pb (off + 16) 0, 8)] (fun _ => False) m m14 L6 :=
     I13.store hs14 (by simp) (insT 16 u64 (by simp [MemTy.width])) ⟨_, _, _, rfl⟩
-  obtain ⟨st15, I15⟩ := step_dead (P := P) (o := orc) (k := k12) (fn := VecFn_3) (L := L6) (b := 0) (i := 16) (x := 6)
-    (b0 := m9.next) I14 (by simp [VecFn_3]) (by simp [L6, L5, L4, L3, L2, L1, L0])
+  obtain ⟨st15, I15⟩ := step_dead (P := P) (o := orc) (k := k12) (fn := VecFn_2) (L := L6) (b := 0) (i := 16) (x := 6)
+    (b0 := m9.next) I14 (by simp [VecFn_2]) (by simp [L6, L5, L4, L3, L2, L1, L0])
   have nn14 : m.next + 17 ≤ m14.next := by have := W12.next; omega
   let m15 := m14.endBlock m9.next
   have nn15 : m15.next = m14.next := rfl
@@ -1140,39 +1140,39 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
   -- `capacity_ = std::exchange(other.capacity_, 0)`.
   have rp15 : m15.Root pb npb := I15.keeps.root pb npb plt id root
   let L7 := L6.set 8 m15.next
-  obtain ⟨m16, R16, v8, I16, n16, e16⟩ := live_assign (P := P) (o := orc) (k := k12) (fn := VecFn_3) (L := L6) (b := 0)
+  obtain ⟨m16, R16, v8, I16, n16, e16⟩ := live_assign (P := P) (o := orc) (k := k12) (fn := VecFn_2) (L := L6) (b := 0)
     (i := 17) (x := 8) (b0 := m.next + 8) (ty := .ptr) (rv := .offset (.copy (.var 1)) (.const 24) 1)
     (v := .ptr pb (off + 24) 0) I15
-    (by simp [VecFn_3]) (by simp [L6, L5, L4, L3, L2, L1, L0]) (by simp [VecFn_3]) (by simp [VecFn_3])
+    (by simp [VecFn_2]) (by simp [L6, L5, L4, L3, L2, L1, L0]) (by simp [VecFn_2]) (by simp [VecFn_2])
     (fun m1' e => rvalue_offset' ((c1_15.of_eq (e _ (by omega) (by omega))).val (by simp [L6, L5, L4, L3, L2, L1, L0]) rfl).operand
       (int_const 24) (offset_in 24 (by rw [e pb (by omega) (by omega)]; exact rp15.1)
         (by rw [e pb (by omega) (by omega), rp15.2.1]; omega))) rfl
   let L8 := L7.set 9 m16.next
-  obtain ⟨m17, R17, v9, I17, n17, e17⟩ := live_assign (P := P) (o := orc) (k := k12) (fn := VecFn_3) (L := L7) (b := 0)
+  obtain ⟨m17, R17, v9, I17, n17, e17⟩ := live_assign (P := P) (o := orc) (k := k12) (fn := VecFn_2) (L := L7) (b := 0)
     (i := 19) (x := 9) (b0 := m.next + 9) (ty := i32) (rv := .use (.const 0)) (v := .int 0) I16
-    (by simp [VecFn_3]) (by simp [L7, L6, L5, L4, L3, L2, L1, L0]) (by simp [VecFn_3]) (by simp [VecFn_3])
+    (by simp [VecFn_2]) (by simp [L7, L6, L5, L4, L3, L2, L1, L0]) (by simp [VecFn_2]) (by simp [VecFn_2])
     (fun m1' _ => rvalue_const) (by decide)
   let L9 := L8.set 10 m17.next
-  obtain ⟨m18, st18, S10, I18, n18, e18, -⟩ := live_val (P := P) (o := orc) (k := k12) (fn := VecFn_3) (L := L8) (b := 0)
+  obtain ⟨m18, st18, S10, I18, n18, e18, -⟩ := live_val (P := P) (o := orc) (k := k12) (fn := VecFn_2) (L := L8) (b := 0)
     (i := 21) (x := 10) (b0 := m.next + 10) (ty := u64) I17
-    (by simp [VecFn_3]) (by simp [L8, L7, L6, L5, L4, L3, L2, L1, L0]) (by simp [VecFn_3])
-  have v8_18 : Val m18 (F VecFn_3 L9 0 22) 8 m15.next .ptr (.ptr pb (off + 24) 0) :=
+    (by simp [VecFn_2]) (by simp [L8, L7, L6, L5, L4, L3, L2, L1, L0]) (by simp [VecFn_2])
+  have v8_18 : Val m18 (F VecFn_2 L9 0 22) 8 m15.next .ptr (.ptr pb (off + 24) 0) :=
     vmv (vmv (L' := L8) (i' := 21) (b' := 0) v8 (by simp [L8, L7, m15]) (e17 _ (by omega) (by omega)))
       (by simp [L9, L8, L7, m15]) (e18 _ (by omega) (by omega))
   have c9_18 : Cell m18 m16.next i32 (.int 0) := (cellOf v9).of_eq (e18 _ (by omega) (by omega))
-  have eval18 : m18.operands (F VecFn_3 L9 0 22) [.copy (.var 8), .addr 9] =
+  have eval18 : m18.operands (F VecFn_2 L9 0 22) [.copy (.var 8), .addr 9] =
       .ok (m18, [.ptr pb (off + 24) 0, .ptr m16.next 0 0]) := by
     simp only [Mem.operands, v8_18.operand,
-      operand_addr (show (F VecFn_3 L9 0 22).locals[9]? = some m16.next by simp [L9, L8, L7, L6, L5, L4, L3, L2, L1, L0]),
+      operand_addr (show (F VecFn_2 L9 0 22).locals[9]? = some m16.next by simp [L9, L8, L7, L6, L5, L4, L3, L2, L1, L0]),
       Res.ok_bind, Res.pure_eq]
   have rd18 : m18.read (.ptr pb (off + 24) 0) u64 = some (.int v.raw.cap) := by
     rw [I18.keeps.read pb _ 0 u64 plt id (outs_cons (outT 24 u64 (by simp [MemTy.width]))
       (outs_cons (outO 8 24 u64 (by simp [MemTy.width])) (outs_cons (outO 16 24 u64 (by simp [MemTy.width])) outs_nil)))]
     exact h.cap
-  obtain ⟨n19, r19, m19, hp19, ha19⟩ := call_rule (o := orc) (s := St m18 k12 (F VecFn_3 L9 0 22))
+  obtain ⟨n19, r19, m19, hp19, ha19⟩ := call_rule (o := orc) (s := St m18 k12 (F VecFn_2 L9 0 22))
     (dest := some (.var 10))
     (exchange64_correct P found_yy (.ptr pb (off + 24) 0) (.ptr m16.next 0 0) v.raw.cap) rfl rfl
-    (by simp [VecFn_3, exchangeFn_2]) eval18 found_y
+    (by simp [VecFn_2, exchangeFn_2]) eval18 found_y
     ⟨I18.fresh, rfl, ⟨pb, off + 24, npb, rfl, I18.keeps.root pb npb plt id root, by omega⟩,
       rd18, by omega, c9_18.1.root.canRead 0, c9_18.2.2⟩
   cases r19 with
@@ -1187,9 +1187,9 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
       (fun _ x => x)).call (KeepsOut.of_keeps W19.keeps ⟨8, by simp, Nat.le_refl _⟩) W19.dead W19.fresh W19.next
   obtain ⟨m20, hw20, v10_20, o20, n20, f20, a20⟩ := (S10.of_keeps W19.keeps (by omega)).store (v := .int v.raw.cap)
     (holds64 (by omega))
-  have stR19 : P.step orc { mem := m19, made := k19, stack := [F VecFn_3 L9 0 22], status := .ret (some (.int v.raw.cap)) } =
-      St m20 k19 (F VecFn_3 L9 0 23) :=
-    step_resume_some (g := exchangeFn_2.name) (args := [.copy (.var 8), .addr 9]) (by simp [VecFn_3, exchangeFn_2]) hw20
+  have stR19 : P.step orc { mem := m19, made := k19, stack := [F VecFn_2 L9 0 22], status := .ret (some (.int v.raw.cap)) } =
+      St m20 k19 (F VecFn_2 L9 0 23) :=
+    step_resume_some (g := exchangeFn_2.name) (args := [.copy (.var 8), .addr 9]) (by simp [VecFn_2, exchangeFn_2]) hw20
   have I20 : Inv [(.ptr rb roff 0, 32), (.ptr pb (off + 8) 0, 8), (.ptr pb (off + 16) 0, 8), (.ptr pb (off + 24) 0, 8)]
       (fun _ => False) m m20 L9 :=
     I19.local_ (fun b lt => o20 b (by omega)) (f20 I19.fresh) a20 (Nat.le_of_eq n20.symm)
@@ -1199,33 +1199,33 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
     (c0_18.of_keeps W19.keeps (by omega) (fun _ _ _ e => by cases e; omega)).of_eq (o20 _ (by omega))
   -- `capacity_ = var10`.
   obtain ⟨m21, hw21, hs21, rd21, -, n21, o21⟩ := field_store (k := 24) (ty := u64) (v := .int v.raw.cap)
-    (c0_20.val (fr := F VecFn_3 L9 0 23) (x := 0) (by simp [L9, L8, L7, L6, L5, L4, L3, L2, L1, L0]) rfl)
+    (c0_20.val (fr := F VecFn_2 L9 0 23) (x := 0) (by simp [L9, L8, L7, L6, L5, L4, L3, L2, L1, L0]) rfl)
     (I20.keeps.root rb nrb rlt id rroot) (by simp [MemTy.width]; omega) (holds64 (by omega))
-  have st21 : P.step orc (St m20 k19 (F VecFn_3 L9 0 23)) = St m21 k19 (F VecFn_3 L9 0 24) :=
-    step_stmt (by simp [VecFn_3]) (by simp)
-      (exec_assign (rvalue_use (v10_20.next : Val m20 (F VecFn_3 L9 0 23) 10 m17.next u64 (.int v.raw.cap)).operand) hw21)
+  have st21 : P.step orc (St m20 k19 (F VecFn_2 L9 0 23)) = St m21 k19 (F VecFn_2 L9 0 24) :=
+    step_stmt (by simp [VecFn_2]) (by simp)
+      (exec_assign (rvalue_use (v10_20.next : Val m20 (F VecFn_2 L9 0 23) 10 m17.next u64 (.int v.raw.cap)).operand) hw21)
   have I21 : Inv [(.ptr rb roff 0, 32), (.ptr pb (off + 8) 0, 8), (.ptr pb (off + 16) 0, 8), (.ptr pb (off + 24) 0, 8)]
       (fun _ => False) m m21 L9 :=
     I20.store hs21 (by simp) (insT 24 u64 (by simp [MemTy.width])) ⟨_, _, _, rfl⟩
-  obtain ⟨st22, I22⟩ := step_dead (P := P) (o := orc) (k := k19) (fn := VecFn_3) (L := L9) (b := 0) (i := 24) (x := 9)
-    (b0 := m16.next) I21 (by simp [VecFn_3]) (by simp [L9, L8, L7, L6, L5, L4, L3, L2, L1, L0])
+  obtain ⟨st22, I22⟩ := step_dead (P := P) (o := orc) (k := k19) (fn := VecFn_2) (L := L9) (b := 0) (i := 24) (x := 9)
+    (b0 := m16.next) I21 (by simp [VecFn_2]) (by simp [L9, L8, L7, L6, L5, L4, L3, L2, L1, L0])
   -- The return.
   let m22 := m21.endBlock m16.next
-  have stE : P.step orc (St m22 k19 (F VecFn_3 L9 0 25)) =
-      { mem := m22.release (F VecFn_3 L9 0 25), made := k19, stack := [], status := .ret none } :=
-    step_ret_none' (by simp [VecFn_3])
-  have Ra : Reach P orc (St mE k (F VecFn_3 L0 0 0)) (St m8 k5 (F VecFn_3 L3 0 9)) :=
+  have stE : P.step orc (St m22 k19 (F VecFn_2 L9 0 25)) =
+      { mem := m22.release (F VecFn_2 L9 0 25), made := k19, stack := [], status := .ret none } :=
+    step_ret_none' (by simp [VecFn_2])
+  have Ra : Reach P orc (St mE k (F VecFn_2 L0 0 0)) (St m8 k5 (F VecFn_2 L3 0 9)) :=
     (((((((Reach.one st0).trans R2).trans R3).step st4).trans ⟨n5, hs5⟩).step stR5).step st7).step st8
-  have Rb : Reach P orc (St m8 k5 (F VecFn_3 L3 0 9)) (St m15 k12 (F VecFn_3 L6 0 17)) :=
+  have Rb : Reach P orc (St m8 k5 (F VecFn_2 L3 0 9)) (St m15 k12 (F VecFn_2 L6 0 17)) :=
     (((((R9.trans R10).step st11).trans ⟨n12, hs12⟩).step stR12).step st14).step st15
-  have Rc : Reach P orc (St m15 k12 (F VecFn_3 L6 0 17)) (St m22 k19 (F VecFn_3 L9 0 25)) :=
+  have Rc : Reach P orc (St m15 k12 (F VecFn_2 L6 0 17)) (St m22 k19 (F VecFn_2 L9 0 25)) :=
     (((((R16.trans R17).step st18).trans ⟨n19, hs19⟩).step stR19).step st21).step st22
   have R := (Ra.trans Rb).trans Rc
   rw [enter_call k acc]
   refine Reach.done (r := .ret none) (post := fun r m' => MovePost (.ptr rb roff 0) pb off v l m [.ptr rb roff 0, .ptr pb off 0] r m')
     (R.step stE) ⟨rfl, rfl⟩ ?_
-  show MovePost (.ptr rb roff 0) pb off v l m [.ptr rb roff 0, .ptr pb off 0] (.ret none) (m22.release (F VecFn_3 L9 0 25))
-  obtain ⟨kF, freshF, deadF, nextF⟩ := I22.release (fr := F VecFn_3 L9 0 25) rfl
+  show MovePost (.ptr rb roff 0) pb off v l m [.ptr rb roff 0, .ptr pb off 0] (.ret none) (m22.release (F VecFn_2 L9 0 25))
+  obtain ⟨kF, freshF, deadF, nextF⟩ := I22.release (fr := F VecFn_2 L9 0 25) rfl
   -- What each step left below the call.
   have B1 : ∀ b, b < m.next → m4.blocks b = m1.blocks b := fun b lt => by
     rw [e4 b (by omega) (by omega), e3 b (by omega) (by omega), e2 b (by omega) (by omega)]
@@ -1250,12 +1250,12 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
   have K7 : Keeps m.next m20 m21 (.ptr rb (roff + 24) 0) 8 :=
     Keeps.of_store hs21 (fun _ _ _ _ _ _ e e' => by cases e; cases e'; exact ⟨rfl, Nat.le_refl _, by simp [MemTy.width]⟩)
       ⟨_, _, _, rfl⟩
-  have B7 : ∀ b, b < m.next → (m22.release (F VecFn_3 L9 0 25)).blocks b = m21.blocks b := fun b lt => by
+  have B7 : ∀ b, b < m.next → (m22.release (F VecFn_2 L9 0 25)).blocks b = m21.blocks b := fun b lt => by
     rw [release_low I22.above lt]; exact Mem.endBlock_other _ (by omega)
   have out : ∀ (pb' po b o : Nat) (ty : MemTy), ty.width = 8 → (b ≠ pb' ∨ o + 8 ≤ po ∨ po + 8 ≤ o) →
       Outside (.ptr pb' po 0) 8 b o ty := fun pb' po b o ty hw hd => TbcHeap.Flow.outside_ptr 8 hw hd
   -- `this`'s fields.
-  have t0 : (m22.release (F VecFn_3 L9 0 25)).read (.ptr rb roff 0) .ptr = some q := by
+  have t0 : (m22.release (F VecFn_2 L9 0 25)).read (.ptr rb roff 0) .ptr = some q := by
     rw [read_of_block_eq (B7 rb rlt), K7.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B6 rb rlt),
       K6.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B5 rb rlt),
       K5.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B4 rb rlt),
@@ -1263,35 +1263,35 @@ theorem moveCtor_correct (P : Program) (found_x : P.find exchangeFn.name = some 
       K3.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B2 rb rlt),
       K2.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B1 rb rlt)]
     simpa using rd1
-  have t8 : (m22.release (F VecFn_3 L9 0 25)).read (.ptr rb (roff + 8) 0) .ptr = some it := by
+  have t8 : (m22.release (F VecFn_2 L9 0 25)).read (.ptr rb (roff + 8) 0) .ptr = some it := by
     rw [read_of_block_eq (B7 rb rlt), K7.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B6 rb rlt),
       K6.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B5 rb rlt),
       K5.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B4 rb rlt),
       K4.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B3 rb rlt)]
     exact rd7
-  have t16 : (m22.release (F VecFn_3 L9 0 25)).read (.ptr rb (roff + 16) 0) u64 = some (.int v.size) := by
+  have t16 : (m22.release (F VecFn_2 L9 0 25)).read (.ptr rb (roff + 16) 0) u64 = some (.int v.size) := by
     rw [read_of_block_eq (B7 rb rlt), K7.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B6 rb rlt),
       K6.read rb _ 0 _ rlt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B5 rb rlt)]
     exact rd14
-  have t24 : (m22.release (F VecFn_3 L9 0 25)).read (.ptr rb (roff + 24) 0) u64 = some (.int v.raw.cap) := by
+  have t24 : (m22.release (F VecFn_2 L9 0 25)).read (.ptr rb (roff + 24) 0) u64 = some (.int v.raw.cap) := by
     rw [read_of_block_eq (B7 rb rlt)]; exact rd21
   -- `other`'s fields.
-  have p8 : (m22.release (F VecFn_3 L9 0 25)).read (.ptr pb (off + 8) 0) .ptr = some .null := by
+  have p8 : (m22.release (F VecFn_2 L9 0 25)).read (.ptr pb (off + 8) 0) .ptr = some .null := by
     rw [read_of_block_eq (B7 pb plt), K7.read pb _ 0 _ plt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B6 pb plt),
       K6.read pb _ 0 _ plt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B5 pb plt),
       K5.read pb _ 0 _ plt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B4 pb plt),
       K4.read pb _ 0 _ plt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B3 pb plt),
       K3.read pb _ 0 _ plt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B2 pb plt)]
     exact rn5
-  have p16 : (m22.release (F VecFn_3 L9 0 25)).read (.ptr pb (off + 16) 0) u64 = some (.int 0) := by
+  have p16 : (m22.release (F VecFn_2 L9 0 25)).read (.ptr pb (off + 16) 0) u64 = some (.int 0) := by
     rw [read_of_block_eq (B7 pb plt), K7.read pb _ 0 _ plt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B6 pb plt),
       K6.read pb _ 0 _ plt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B5 pb plt),
       K5.read pb _ 0 _ plt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B4 pb plt)]
     exact rn12
-  have p24 : (m22.release (F VecFn_3 L9 0 25)).read (.ptr pb (off + 24) 0) u64 = some (.int 0) := by
+  have p24 : (m22.release (F VecFn_2 L9 0 25)).read (.ptr pb (off + 24) 0) u64 = some (.int 0) := by
     rw [read_of_block_eq (B7 pb plt), K7.read pb _ 0 _ plt (out _ _ _ _ _ rfl (by omega)), read_of_block_eq (B6 pb plt)]
     exact rn19
-  have p0 : (m22.release (F VecFn_3 L9 0 25)).read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr :=
+  have p0 : (m22.release (F VecFn_2 L9 0 25)).read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr :=
     kF.read pb off 0 .ptr plt id (outs_cons (by simpa using outT 0 .ptr (by simp [MemTy.width]))
       (outs_cons (out _ _ _ _ _ rfl (by omega)) (outs_cons (out _ _ _ _ _ rfl (by omega))
         (outs_cons (out _ _ _ _ _ rfl (by omega)) outs_nil))))
@@ -1333,7 +1333,7 @@ theorem program_finds_edit :
 theorem new_program (r q : Value) : Triple program VecFn (NewPre r q) (NewPost r q) := new_correct program r q
 
 theorem moveCtor_program (r : Value) (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) :
-    Triple program VecFn_3 (MovePre r pb off v l) (MovePost r pb off v l) :=
+    Triple program VecFn_2 (MovePre r pb off v l) (MovePost r pb off v l) :=
   have h := program_finds_edit
   moveCtor_correct program h.2.2.2.2.2.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 r pb off v l
