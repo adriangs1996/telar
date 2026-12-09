@@ -15,7 +15,7 @@ Zig conserva la versión exigida por la receta fijada de Ghostty.
 | `tools/cpp bootstrap` | LLVM, CMake, Ninja y Just aislados en `.toolchain/` |
 | `tools/cpp vt` | Zig verificado, checkout fijado de Ghostty y VT en caché privada |
 | CMake gestionado | Qt, OpenSSL, SQLite, compresión, nghttp2, pcap, FreeType, HarfBuzz, Lua y demás bibliotecas ya fijadas |
-| SDK de escritorio Linux | APIs de la sesión gráfica y del driver: X11/XCB, Wayland, xkbcommon, Fontconfig, EGL/OpenGL, Vulkan y D-Bus |
+| SDK de escritorio Linux | APIs de la sesión gráfica y del driver: X11/XCB, Wayland, xkbcommon, Fontconfig, EGL/OpenGL, Vulkan, D-Bus y las cabeceras de OpenSSL (WebEngine) |
 
 No se necesitan instalaciones de Qt, OpenSSL o fuentes de aplicación desde
 Homebrew/apt. El SDK de escritorio Linux es la excepción nativa: Qt debe hablar

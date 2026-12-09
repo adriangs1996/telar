@@ -18,7 +18,7 @@ sudo dnf install -y --setopt=install_weak_deps=False \
     xcb-util-devel xcb-util-cursor-devel xcb-util-image-devel xcb-util-keysyms-devel \
     xcb-util-renderutil-devel xcb-util-wm-devel libxkbcommon-devel libxkbcommon-x11-devel \
     wayland-devel wayland-protocols-devel mesa-libEGL-devel mesa-libGL-devel \
-    vulkan-headers vulkan-loader-devel dbus-devel
+    vulkan-headers vulkan-loader-devel dbus-devel openssl-devel
 
 # The desktop: the console logs this user in and its shell starts sway, so
 # the desktop is on the QEMU display when there is one and on the virtual

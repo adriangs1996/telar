@@ -19,4 +19,4 @@ apt-get install -y -qq --no-install-recommends \
     libxcb-randr0-dev libxcb-icccm4-dev libxcb-shape0-dev libxcb-shm0-dev \
     libxcb-sync-dev libxcb-util-dev libxcb-xfixes0-dev libxcb-xkb-dev \
     libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols \
-    libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev libdbus-1-dev
+    libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev libdbus-1-dev libssl-dev

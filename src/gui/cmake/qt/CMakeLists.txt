@@ -47,15 +47,17 @@ set(base_arguments
   -DFEATURE_system_png:BOOL=OFF
   -DFEATURE_system_textmarkdownreader:BOOL=OFF
   -DFEATURE_icu:BOOL=OFF
-  # The client reaches its runtime over local sockets only; Qt's TLS would
-  # load whichever OpenSSL the system has.
-  -DFEATURE_openssl:BOOL=OFF
   -DFEATURE_brotli:BOOL=OFF
   -DFEATURE_zstd:BOOL=OFF)
 if(APPLE)
-  list(APPEND base_arguments -DFEATURE_vulkan:BOOL=OFF)
+  # The client reaches its runtime over local sockets only; Qt's TLS would
+  # load whichever OpenSSL the system has. QtNetwork's TLS is Secure Transport here.
+  list(APPEND base_arguments -DFEATURE_vulkan:BOOL=OFF -DFEATURE_openssl:BOOL=OFF)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  list(APPEND base_arguments -DFEATURE_fontconfig:BOOL=ON -DFEATURE_xcb:BOOL=ON -DFEATURE_vulkan:BOOL=ON)
+  # Qt's prebuilt WebEngine for Linux links QtNetwork's TLS classes (QSslKey...), which need a
+  # backend: OpenSSL, opened at run time only when TLS is used, which the pages' profile never allows.
+  list(APPEND base_arguments -DFEATURE_fontconfig:BOOL=ON -DFEATURE_xcb:BOOL=ON -DFEATURE_vulkan:BOOL=ON
+    -DFEATURE_openssl:BOOL=ON -DFEATURE_openssl_runtime:BOOL=ON -DFEATURE_openssl_linked:BOOL=OFF)
 else()
   message(FATAL_ERROR "The managed Qt build supports native macOS and Linux builds")
 endif()
