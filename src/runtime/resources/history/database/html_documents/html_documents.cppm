@@ -41,9 +41,9 @@ CREATE TABLE IF NOT EXISTS html_state (
 
     // Writes: each answers HtmlStored, or throws RequestError for a document it does not keep or a
     // state past its bytes.
-    void put(SqliteConnection& database, const PutHtml& request, std::int64_t now_ms, EncodedReply<ConcurrentMemory>& reply);
-    void write(SqliteConnection& database, const WriteHtmlState& request, std::int64_t now_ms, EncodedReply<ConcurrentMemory>& reply);
-    void remove(SqliteConnection& database, const RemoveHtml& request, EncodedReply<ConcurrentMemory>& reply);
+    static void put(SqliteConnection& database, const PutHtml& request, std::int64_t now_ms, EncodedReply<ConcurrentMemory>& reply);
+    static void write(SqliteConnection& database, const WriteHtmlState& request, std::int64_t now_ms, EncodedReply<ConcurrentMemory>& reply);
+    static void remove(SqliteConnection& database, const RemoveHtml& request, EncodedReply<ConcurrentMemory>& reply);
 
     // Reads.
     void read(SqliteConnection& database, const ReadHtml& request, EncodedReply<ConcurrentMemory>& reply);

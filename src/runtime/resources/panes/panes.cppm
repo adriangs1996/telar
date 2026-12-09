@@ -211,7 +211,7 @@ export {
 
       // A new html pane in a tab, which shows `document`. It starts no program and watches no
       // descriptor.
-      inline tbc::val_a<PaneRef<HtmlBody>> launchHtml(tbc::mut_a<RuntimeModel> model, const panes::Placement& placement, std::string_view directory, std::uint64_t document, std::uint64_t restored_identity = 0) {
+      inline tbc::val_a<PaneRef<HtmlBody>> launchHtml(tbc::mut_a<RuntimeModel> model, const panes::Placement& placement, std::string_view directory, std::uint64_t document, std::uint64_t restored_identity = 0) { // NOLINT(bugprone-easily-swappable-parameters): the document, then the identity a restored pane had, last as in every launch
         const auto identity = allocateIdentity(model, restored_identity);
         auto pane = ds::makeBox<Pane>(memory_, memory_, identity.id, placement.location, Pane::Html{.directory = directory, .document = document, .size = placement.size});
 

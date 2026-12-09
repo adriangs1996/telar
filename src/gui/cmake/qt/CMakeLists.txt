@@ -65,13 +65,16 @@ endif()
 # URL and SHA256 default to the module's archive of this Qt release; an empty BUILD_COMMAND
 # keeps ExternalProject's own.
 function(telar_qt_module module)
-  cmake_parse_arguments(MODULE "" "URL;SHA256" "DEPENDS;ARGUMENTS;PATCH_COMMAND;BUILD_COMMAND" ${ARGN})
+  cmake_parse_arguments(MODULE "" "URL;SHA256;BINARY_DIR" "DEPENDS;ARGUMENTS;PATCH_COMMAND;BUILD_COMMAND" ${ARGN})
   if(NOT MODULE_URL)
     set(MODULE_URL "${TELAR_QT_SOURCE_URL}/${module}-everywhere-src-${TELAR_QT_VERSION}.tar.xz")
     set(MODULE_SHA256 "${TELAR_QT_SHA256_${module}}")
   endif()
   if(MODULE_BUILD_COMMAND)
     set(MODULE_BUILD_COMMAND BUILD_COMMAND ${MODULE_BUILD_COMMAND})
+  endif()
+  if(MODULE_BINARY_DIR)
+    set(MODULE_BINARY_DIR BINARY_DIR "${MODULE_BINARY_DIR}")
   endif()
   ExternalProject_Add(${module}
     URL "${MODULE_URL}"
@@ -85,6 +88,7 @@ function(telar_qt_module module)
     LIST_SEPARATOR "|"
     CMAKE_ARGS ${qt_arguments} ${MODULE_ARGUMENTS}
     ${MODULE_BUILD_COMMAND}
+    ${MODULE_BINARY_DIR}
     DEPENDS ${MODULE_DEPENDS}
     INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
       COMMAND "${CMAKE_COMMAND}" -E copy_directory <SOURCE_DIR>/LICENSES "${CMAKE_INSTALL_PREFIX}/share/licenses/qt/${module}"
@@ -193,7 +197,19 @@ else()
   execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libc++.so
     OUTPUT_VARIABLE libcxx OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
   cmake_path(GET libcxx PARENT_PATH libcxx_directory)
+  # Chromium's ninja names files after the whole build path, up to 180 bytes more, and Linux names
+  # hold 255: the build sits beside the cache's builds, named by eight digits of this one's key.
+  cmake_path(GET TELAR_DOWNLOAD_DIR PARENT_PATH cache_root)
+  cmake_path(GET CMAKE_CURRENT_BINARY_DIR FILENAME key)
+  string(SUBSTRING "${key}" 0 8 key)
+  set(webengine_build "${cache_root}/w${key}")
+  string(LENGTH "${webengine_build}" webengine_build_length)
+  if(webengine_build_length GREATER 72)
+    message(FATAL_ERROR "Qt WebEngine cannot build in ${webengine_build}: Chromium names files after this path, "
+      "which must be at most 72 bytes. Point TELAR_GUI_QT_BUILD_DIR at a shorter directory.")
+  endif()
   telar_qt_module(qtwebengine URL "${TELAR_QT_WEBENGINE_SOURCE_URL}" SHA256 "${TELAR_QT_WEBENGINE_SOURCE_SHA256}"
+    BINARY_DIR "${webengine_build}"
     DEPENDS qtdeclarative qtwebchannel qtpositioning nodejs
     ARGUMENTS ${webengine_arguments}
     BUILD_COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${libcxx_directory}" "NINJAFLAGS=-j${TELAR_MANAGED_JOBS}"

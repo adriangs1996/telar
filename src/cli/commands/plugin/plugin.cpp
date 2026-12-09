@@ -582,6 +582,9 @@ namespace telar::runtime::cli {
     case config_reload:
     case config_show:
     case plugin_list:
+    // `telar html` asks the window for these itself.
+    case html_measure:
+    case html_open:
       break;
     }
   }

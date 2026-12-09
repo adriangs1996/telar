@@ -47,7 +47,8 @@ namespace telar::runtime::resources::history::database {
   }
 
   HtmlDocuments::HtmlDocuments(ConcurrentMemory& memory)
-      : memory_(memory), text_(memory) {}
+      : memory_(memory),
+        text_(memory) {}
 
   HtmlDocuments::Span HtmlDocuments::keep(std::string_view text) {
     const Span span{.offset = text_.size(), .size = text.size()};
@@ -56,7 +57,7 @@ namespace telar::runtime::resources::history::database {
     return span;
   }
 
-  std::string_view HtmlDocuments::view(Span span) const noexcept {
+  std::string_view HtmlDocuments::view(Span span) const noexcept { // NOLINT(bugprone-exception-escape): a span is one keep returned, inside text_
     return text_.view().substr(span.offset, span.size);
   }
 
@@ -67,6 +68,8 @@ namespace telar::runtime::resources::history::database {
     if (request.id == 0) {
       Statement insert{database, "INSERT OR IGNORE INTO html_document(id, title, html, version, revision, pane_id, created_ms, updated_ms) VALUES (?1, ?2, ?3, 1, 1, ?4, ?5, ?5) RETURNING id", Preparation::kept};
 
+      constexpr int now_parameter = 5;
+
       // A clash of 60 random bits is all but impossible: another draw settles it.
       while (stored.stored.id == 0) {
         const auto id = randomId();
@@ -76,7 +79,7 @@ namespace telar::runtime::resources::history::database {
         insert.bind(2, request.title);
         insert.bind(3, request.html);
         insert.bind(4, integer(request.pane_id));
-        insert.bind(5, now_ms);
+        insert.bind(now_parameter, now_ms);
         // A clash returns no row; stepping its finished statement again would run it again.
         if (insert.next()) {
           stored.stored.id = id;
@@ -133,7 +136,7 @@ namespace telar::runtime::resources::history::database {
       Statement total{database, "SELECT COALESCE(SUM(length(CAST(key AS BLOB)) + length(CAST(value AS BLOB))), 0) FROM html_state WHERE document_id = ?1", Preparation::kept};
 
       total.bind(1, integer(request.id));
-      if (total.next() && static_cast<std::uint64_t>(total.integer(0)) > HtmlWireLimits::state_bytes) {
+      if (total.next() && std::cmp_greater(total.integer(0), HtmlWireLimits::state_bytes)) {
         throw RequestError{FailureCode::resource_limit, "The document's state passed its bytes"};
       }
     }
@@ -218,6 +221,8 @@ namespace telar::runtime::resources::history::database {
       Span title;
     };
 
+    constexpr int title_column = 5;
+
     ds::Vec<Kept, ConcurrentMemory> kept{memory_};
     HtmlList result{.request_id = request.request_id};
 
@@ -238,7 +243,7 @@ namespace telar::runtime::resources::history::database {
               .updated_ms = documents.integer(3),
               .bytes = static_cast<std::uint32_t>(std::clamp<std::int64_t>(documents.integer(4), 0, std::numeric_limits<std::uint32_t>::max())),
           },
-          .title = keep(documents.text(5)),
+          .title = keep(documents.text(title_column)),
       });
     }
 

@@ -274,6 +274,7 @@ export {
       // The ids the runtime gives: 60 random bits, 12 characters of 5.
       inline constexpr std::uint64_t id_limit = std::uint64_t{1} << 60U;
       inline constexpr std::string_view alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
+      inline constexpr unsigned bits_per_character = 5U;
 
       // The first byte of every tag, which a scan looks for before anything else.
       inline constexpr char lead = '\xE2';
@@ -292,7 +293,7 @@ export {
         ds::Array<char, id_characters> text{};
 
         for (std::size_t index = 0; index < id_characters; ++index) {
-          text.atMut(id_characters - 1 - index) = alphabet[(id >> (5U * index)) & 31U];
+          text.atMut(id_characters - 1 - index) = alphabet[(id >> (bits_per_character * index)) & (alphabet.size() - 1)];
         }
 
         return text;
@@ -312,7 +313,7 @@ export {
             return ds::none;
           }
 
-          id = (id << 5U) | digit;
+          id = (id << bits_per_character) | digit;
         }
 
         return id == 0 ? ds::Option<std::uint64_t>{} : ds::Option<std::uint64_t>{id};
@@ -330,12 +331,12 @@ export {
       // cover become one line, `[HTML: <title> · t:<id>]`, so a search or a copy reads the block
       // by its title. `title` names a document's title, empty when it is not known.
       template <typename Out, typename Title>
-      [[tbc::generic]] void collapse(std::string_view text, Out& out, Title&& title) {
+      [[tbc::generic]] void collapse(std::string_view text, Out& out, const Title& title) {
         out.clear();
         std::size_t from = 0;
         std::uint64_t last = 0;
 
-        while (auto tag = find(text, from)) {
+        while (const auto tag = find(text, from)) {
           const auto gap = text.substr(from, tag->offset - from);
           // A row after the one before it, with only line breaks between, joins that row's line.
           const bool joins = tag->id == last && tag->row != 1 && gap.find_first_not_of(" \r\n") == std::string_view::npos;

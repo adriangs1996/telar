@@ -30,15 +30,17 @@ namespace telar {
           return ds::none;
         }
 
-        return value;
+        return *value;
       }
 
-      // The tag that starts at `at`, which holds `open`.
-      [[nodiscard]] ds::Option<Tag> parse(std::string_view text, std::size_t at) noexcept {
-        const auto body_start = at + open.size();
+      // `<id> k/N` past the id: a space, the two counts of at most three digits and the slash.
+      constexpr std::size_t most_counts = 1 + 3 + 1 + 3;
+
+      // The tag that starts at `start`, which holds `open`.
+      [[nodiscard]] ds::Option<Tag> parse(std::string_view text, std::size_t start) noexcept { // NOLINT(bugprone-exception-escape): substr is given only offsets find returned inside text
+        const auto body_start = start + open.size();
         const auto end = text.find(close, body_start);
-        // `<id> k/N`: the id, a space and at most seven more bytes.
-        if (end == std::string_view::npos || end - body_start > id_characters + 8) {
+        if (end == std::string_view::npos || end - body_start > id_characters + most_counts) {
           return ds::none;
         }
 
@@ -60,28 +62,29 @@ namespace telar {
           return ds::none;
         }
 
-        return Tag{.id = *id, .row = *row, .rows = *rows, .offset = at, .size = end + close.size() - at};
+        return Tag{.id = *id, .row = *row, .rows = *rows, .offset = start, .size = end + close.size() - start};
       }
 
     }
 
     ds::Option<Tag> find(std::string_view text, std::size_t from) noexcept {
       while (from < text.size()) {
-        const auto at = text.find(open, from);
-        if (at == std::string_view::npos) {
+        const auto start = text.find(open, from);
+        if (start == std::string_view::npos) {
           return ds::none;
         }
 
-        if (auto tag = parse(text, at)) {
+        if (auto tag = parse(text, start)) {
           return tag;
         }
 
-        from = at + open.size();
+        from = start + open.size();
       }
 
       return ds::none;
     }
 
+    // NOLINTNEXTLINE(bugprone-exception-escape,bugprone-easily-swappable-parameters): format_to_n writes into a span max_bytes long; row before rows, as the tag reads
     std::size_t format(std::span<char> output, std::uint64_t id, std::uint16_t row, std::uint16_t rows) noexcept {
       const auto text = formatId(id);
       const auto written = std::format_to_n(output.data(), static_cast<std::ptrdiff_t>(output.size()), "{}{} {}/{}{}", open, std::string_view{text.data(), text.size()}, row, rows, close);

@@ -136,7 +136,7 @@ namespace telar::runtime::cli::html {
       // Asks the window the user last typed in, or the one --client names, to run `action` on
       // document `id` for pane `pane`: the value it answered, none when there is no window or it
       // did not.
-      ds::Option<std::int64_t> askWindow(ClientAction action, std::uint64_t pane, std::uint64_t id, unsigned timeout) {
+      ds::Option<std::int64_t> askWindow(ClientAction action, std::uint64_t pane, std::uint64_t id, unsigned timeout) { // NOLINT(bugprone-easily-swappable-parameters): the pane, then the document it shows, as the request orders them
         ControlSession talk{memory_, socket()};
 
         talk.receiveTimeout(timeout);
@@ -220,7 +220,11 @@ namespace telar::runtime::cli::html {
 
       // A new document is shown where it was put; a new version reloads where it already shows.
       const bool shown = options.id == 0 && pane != 0 && !options.json;
-      const std::uint16_t rows = !shown ? 0 : options.rows != 0 ? options.rows : measuredRows(runtime, pane, stored.id);
+      std::uint16_t rows = 0;
+
+      if (shown) {
+        rows = options.rows != 0 ? options.rows : measuredRows(runtime, pane, stored.id);
+      }
 
       if (options.json) {
         ds::formatTo(output, "{{\"id\":{},\"version\":{}}}\n", quoteJson(idText(id)), stored.version);
@@ -238,12 +242,18 @@ namespace telar::runtime::cli::html {
       const auto pane = callingPane();
       Text output{memory};
 
-      appendRows(output, options.id, options.rows != 0 ? options.rows : pane == 0 ? default_rows : measuredRows(runtime, pane, options.id));
+      std::uint16_t rows = options.rows;
+
+      if (rows == 0) {
+        rows = pane == 0 ? default_rows : measuredRows(runtime, pane, options.id);
+      }
+
+      appendRows(output, options.id, rows);
       writeText(output);
       return 0;
     }
 
-    int set(Memory& memory, Runtime& runtime, const Options& options) {
+    int set(Memory& memory, const Runtime& runtime, const Options& options) {
       // The texts the entries view, made before any entry so that none moves under one.
       ds::Vec<Text, Memory> keys{memory};
       ds::Vec<Text, Memory> values{memory};
@@ -307,7 +317,7 @@ namespace telar::runtime::cli::html {
       return 0;
     }
 
-    int get(Memory& memory, Runtime& runtime, const Options& options) {
+    int get(Memory& memory, const Runtime& runtime, const Options& options) {
       ControlSession talk{memory, runtime.socket()};
 
       talk.receiveTimeout(reply_timeout_seconds);
@@ -337,7 +347,7 @@ namespace telar::runtime::cli::html {
     }
 
     // One line of JSON for each change, as it happens, until the runtime stops.
-    int watch(Memory& memory, Runtime& runtime, const Options& options) {
+    int watch(Memory& memory, const Runtime& runtime, const Options& options) {
       ControlSession talk{memory, runtime.socket()};
 
       talk.receiveTimeout(0);
@@ -355,7 +365,7 @@ namespace telar::runtime::cli::html {
       }
     }
 
-    int list(Memory& memory, Runtime& runtime, const Options& options) {
+    int list(Memory& memory, const Runtime& runtime, const Options& options) {
       ControlSession talk{memory, runtime.socket()};
 
       talk.receiveTimeout(reply_timeout_seconds);
@@ -385,7 +395,7 @@ namespace telar::runtime::cli::html {
       return 0;
     }
 
-    int remove(Memory& memory, Runtime& runtime, const Options& options) {
+    int remove(Memory& memory, const Runtime& runtime, const Options& options) {
       ControlSession talk{memory, runtime.socket()};
 
       talk.receiveTimeout(reply_timeout_seconds);
@@ -429,6 +439,46 @@ namespace telar::runtime::cli::html {
 
     constexpr ds::Array<std::string_view, 8> command_names{"put", "show", "set", "get", "watch", "list", "rm", "open"};
 
+    // An option `options.command` takes, read with its value; false for a word that is not one.
+    bool takeOption(tbc::mut_a<Options> options, Cursor& cursor, std::string_view argument) {
+      if (argument == "--socket") {
+        options.socket = cursor.take("MissingSocket");
+      } else if (argument == "--json") {
+        options.json = true;
+      } else if (argument == "--id" && options.command == Command::put) {
+        options.id = documentId(cursor.take("MissingDocument"));
+      } else if (argument == "--title" && options.command == Command::put) {
+        options.title = cursor.take("MissingTitle");
+      } else if (argument == "--rows" && (options.command == Command::put || options.command == Command::show)) {
+        options.rows = number<std::uint16_t>(cursor.take("MissingRows"), "InvalidRows");
+        if (options.rows == 0 || options.rows > HtmlWireLimits::rows) {
+          usage("InvalidRows");
+        }
+      } else if (argument == "--html" && options.command == Command::get) {
+        options.page = true;
+      } else if (argument == "--client" && options.command == Command::open) {
+        options.client = positive(cursor.take("MissingClient"), "InvalidClient");
+      } else {
+        return false;
+      }
+
+      return true;
+    }
+
+    // A word that is no option: the document, the file put reads or the key get reads. set takes
+    // its entries from the arguments themselves.
+    void takeWord(tbc::mut_a<Options> options, tbc::val_a<std::string_view> argument, bool takes_id) {
+      if ((takes_id || options.command == Command::watch) && options.id == 0) {
+        options.id = documentId(argument);
+      } else if (options.command == Command::put && options.path.empty()) {
+        options.path = argument;
+      } else if (options.command == Command::get && options.key.empty() && !options.page) {
+        options.key = argument;
+      } else if (options.command != Command::set) {
+        usage("UnexpectedArgument");
+      }
+    }
+
   }
 
   Options Options::parse(Arguments words) {
@@ -451,36 +501,15 @@ namespace telar::runtime::cli::html {
     const bool takes_id = options.command != Command::put && options.command != Command::list && options.command != Command::watch;
 
     while (const auto word = cursor.next()) {
-      const auto argument = *word;
-
-      if (argument == "--socket") {
-        options.socket = cursor.take("MissingSocket");
-      } else if (argument == "--json") {
-        options.json = true;
-      } else if (argument == "--id" && options.command == Command::put) {
-        options.id = documentId(cursor.take("MissingDocument"));
-      } else if (argument == "--title" && options.command == Command::put) {
-        options.title = cursor.take("MissingTitle");
-      } else if (argument == "--rows" && (options.command == Command::put || options.command == Command::show)) {
-        options.rows = number<std::uint16_t>(cursor.take("MissingRows"), "InvalidRows");
-        if (options.rows == 0 || options.rows > HtmlWireLimits::rows) {
-          usage("InvalidRows");
-        }
-      } else if (argument == "--html" && options.command == Command::get) {
-        options.page = true;
-      } else if (argument == "--client" && options.command == Command::open) {
-        options.client = positive(cursor.take("MissingClient"), "InvalidClient");
-      } else if (argument.starts_with("--")) {
-        usage("UnknownOption");
-      } else if ((takes_id || options.command == Command::watch) && options.id == 0) {
-        options.id = documentId(argument);
-      } else if (options.command == Command::put && options.path.empty()) {
-        options.path = argument;
-      } else if (options.command == Command::get && options.key.empty() && !options.page) {
-        options.key = argument;
-      } else if (options.command != Command::set) {
-        usage("UnexpectedArgument");
+      if (takeOption(options, cursor, *word)) {
+        continue;
       }
+
+      if (word->starts_with("--")) {
+        usage("UnknownOption");
+      }
+
+      takeWord(options, *word, takes_id);
     }
 
     if (takes_id && options.id == 0) {

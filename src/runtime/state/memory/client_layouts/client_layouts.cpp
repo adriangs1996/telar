@@ -93,10 +93,12 @@ namespace telar::runtime::state::memory {
     foreground.assign("html");
 
     // What a session written to disk names it by: `html` and the document's id.
+    constexpr std::string_view program{"html\0", 5};
     const auto document = html_tag::formatId(html.document);
-    ds::Array<char, 5 + html_tag::id_characters + 1> arguments{'h', 't', 'm', 'l', '\0'};
+    ds::Array<char, program.size() + html_tag::id_characters + 1> arguments{};
 
-    std::ranges::copy(document.view(), arguments.viewMut().subspan(5).begin());
+    std::ranges::copy(program, arguments.viewMut().begin());
+    std::ranges::copy(document.view(), arguments.viewMut().subspan(program.size()).begin());
     launch.restore(std::string_view{arguments.data(), arguments.size()}, 2);
   }
 
