@@ -84,11 +84,11 @@ export namespace telar::gui::features::html {
   public:
     explicit State(tbc::mut_a<Memory> memory);
 
-    // Grows with every change the window keeps, so a view knows to read again.
-    std::uint64_t revision = 0;
-
   private:
     friend struct Access;
+
+    // Grows with every change the window keeps, so a view knows to read again.
+    std::uint64_t revision_ = 0;
 
     // A window shows a few documents at once: they are looked up in order.
     ds::Vec<Document, Memory> documents_;
@@ -98,6 +98,9 @@ export namespace telar::gui::features::html {
     ds::Map<std::uint64_t, std::uint64_t, Memory> panes_;
     ds::Option<Asked> measuring_;
   };
+
+  // Grows with every change the window keeps, so a view knows to read again.
+  [[nodiscard]] std::uint64_t revision(const State& state) noexcept;
 
   // The connection began again: what the window knew may have changed.
   void reset(State& state) noexcept;
@@ -170,6 +173,14 @@ namespace telar::gui::features::html {
 
     static constexpr const ds::Option<Asked>& measuring(const State& state) noexcept {
       return state.measuring_;
+    }
+
+    static constexpr std::uint64_t& revision(State& state) noexcept {
+      return state.revision_;
+    }
+
+    static constexpr std::uint64_t revision(const State& state) noexcept {
+      return state.revision_;
     }
   };
 }

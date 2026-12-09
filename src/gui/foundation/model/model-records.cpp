@@ -148,7 +148,7 @@ namespace telar::gui::inline foundation::inline model {
       const auto first = line.find_first_not_of(" \t");
       const auto tag = first == std::string_view::npos ? decltype(html_tag::find(line)){} : html_tag::find(line, first);
       // A row of an HTML document is drawn, not said: the card reads the words around it.
-      if (first != std::string_view::npos && !(tag && tag->offset == first)) {
+      if (first != std::string_view::npos && (!tag || tag->offset != first)) {
         line.remove_suffix(line.size() - line.find_last_not_of(" \t") - 1);
         line.remove_prefix(first);
 

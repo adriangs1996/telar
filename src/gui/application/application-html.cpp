@@ -14,7 +14,7 @@ namespace telar::gui::application::html {
   namespace feature = features::html;
 
   std::uint64_t revision(const Session& session) noexcept {
-    return session.html.revision;
+    return feature::revision(session.html);
   }
 
   const Document* document(const Session& session, std::uint64_t id) noexcept {

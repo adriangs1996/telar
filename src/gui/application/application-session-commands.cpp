@@ -53,7 +53,7 @@ namespace telar::gui::application {
     return change;
   }
 
-  Change Session::executeCommand(const ClientCommand& message, tbc::mut_a<CompleteClientCommand> reply, ClientCommandHandler& handler) {
+  Change Session::executeCommand(const ClientCommand& message, tbc::mut_a<CompleteClientCommand> reply, ClientCommandHandler& handler) { // NOLINT(readability-function-size): one case per client action, every one listed as -Wswitch asks
     switch (message.action) {
     case ClientAction::layout_get:
       reply.text = workbench::exportLayout(*this);

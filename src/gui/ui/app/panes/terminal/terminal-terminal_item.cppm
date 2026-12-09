@@ -504,6 +504,8 @@ export namespace telar::gui::qt {
     std::uint64_t fold_revision_ = 0;
     QVariantList html_slots_;
     [[nodiscard]] QVariantList scanHtmlSlots();
+    // The documents' rows as QML places their pages, read again; blocksChanged when they moved.
+    void refreshHtmlSlots();
     ds::Vec<ViewRow, Memory> view_rows_{adapter_};
     // Whether the motion is the user's, which moves the runtime's view after it; else the
     // runtime's view moved first and the motion catches up.

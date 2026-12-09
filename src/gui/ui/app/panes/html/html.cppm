@@ -47,16 +47,16 @@ export namespace telar::gui::qt {
     [[qt::invokable]] void want(const QString& id);
     // Document `id` as `{ ready, missing, title, html, origin }`; `ready` once the window read it,
     // `missing` when the runtime does not keep it.
-    [[qt::invokable]] QVariantMap document(const QString& id) const;
+    [[qt::invokable]] [[nodiscard]] QVariantMap document(const QString& id) const;
     // The state of document `id` as one JSON object, for its page.
-    [[qt::invokable]] QString state(const QString& id) const;
+    [[qt::invokable]] [[nodiscard]] QString state(const QString& id) const;
     // The page of document `id` wrote `value`, JSON, to `key`; an empty `value` removes the key.
     // False for a key or value the runtime would refuse.
     [[qt::invokable]] bool write(const QString& id, const QString& key, const QString& value);
     // The page measured takes `rows` rows; 0 when it could not be measured.
     [[qt::invokable]] void measured(int rows);
     // The document html pane `pane` shows, or empty for a pane of another kind.
-    [[qt::invokable]] QString shown(const QString& pane) const;
+    [[qt::invokable]] [[nodiscard]] QString shown(const QString& pane) const;
 
     // The session kept a change of a document, or was asked to measure one.
     void synchronize();
@@ -80,7 +80,8 @@ export namespace telar::gui::qt {
     static constexpr auto qt_properties = telar::qt::properties(
         telar::qt::property("revision", &HtmlController::revision).withNotify(&HtmlController::changed),
         telar::qt::property("profile", &HtmlController::profile).constant(),
-        telar::qt::property("measuring", &HtmlController::measuring).withNotify(&HtmlController::changed));
+        telar::qt::property("measuring", &HtmlController::measuring).withNotify(&HtmlController::changed)
+    );
   };
 
 }

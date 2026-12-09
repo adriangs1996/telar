@@ -96,7 +96,11 @@ namespace telar::gui::qt {
 
     const auto* pane = store_.session().findPane(found->pane_id);
     // What runs in the pane, `claude`, names the agent better than its title, which an agent rewrites.
-    const auto origin = pane == nullptr ? QString{} : pane->foreground.empty() ? toQString(pane->title) : toQString(pane->foreground);
+    QString origin;
+
+    if (pane != nullptr) {
+      origin = pane->foreground.empty() ? toQString(pane->title) : toQString(pane->foreground);
+    }
 
     return {
         {u"ready"_s, true},
@@ -122,7 +126,7 @@ namespace telar::gui::qt {
     return QString::fromUtf8(QJsonDocument{state}.toJson(QJsonDocument::Compact));
   }
 
-  bool HtmlController::write(const QString& id, const QString& key, const QString& value) {
+  bool HtmlController::write(const QString& id, const QString& key, const QString& value) { // NOLINT(bugprone-easily-swappable-parameters): the page's telar.state.set(key, value), behind the document it belongs to
     const auto document = idOf(id);
     const auto key_bytes = key.toUtf8();
     const auto value_bytes = value.toUtf8();
@@ -135,11 +139,13 @@ namespace telar::gui::qt {
       return false;
     }
 
-    const ds::Array<HtmlEntry, 1> entries{HtmlEntry{
-        .key = {key_bytes.constData(), static_cast<std::size_t>(key_bytes.size())},
-        .value = {value_bytes.constData(), static_cast<std::size_t>(value_bytes.size())},
-        .origin = HtmlOrigin::user,
-    }};
+    const ds::Array<HtmlEntry, 1> entries{
+        HtmlEntry{
+            .key = {key_bytes.constData(), static_cast<std::size_t>(key_bytes.size())},
+            .value = {value_bytes.constData(), static_cast<std::size_t>(value_bytes.size())},
+            .origin = HtmlOrigin::user,
+        },
+    };
 
     html::write(store_.sessionMut(), *document, entries.view());
     return true;

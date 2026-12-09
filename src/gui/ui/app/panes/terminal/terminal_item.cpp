@@ -1180,12 +1180,15 @@ namespace telar::gui::qt {
       blocksChanged();
     }
 
+    refreshHtmlSlots();
+    refreshScrollViews();
+  }
+
+  void TerminalItem::refreshHtmlSlots() {
     if (auto found = scanHtmlSlots(); found != html_slots_) {
       html_slots_ = std::move(found);
       blocksChanged();
     }
-
-    refreshScrollViews();
   }
 
   QVariantList TerminalItem::htmlSlots() const {
@@ -1239,10 +1242,10 @@ namespace telar::gui::qt {
       result.push_back(QVariantMap{
           {u"id"_s, QString::fromLatin1(id.data(), static_cast<qsizetype>(id.size()))},
           {u"x"_s, static_cast<double>(slot.column) * cell_width},
-          {u"top"_s, static_cast<double>(slot.first_row) * cell_height - shift_},
+          {u"top"_s, (static_cast<double>(slot.first_row) * cell_height) - shift_},
           {u"height"_s, slot.rows * cell_height},
-          {u"clipTop"_s, static_cast<double>(slot.low) * cell_height - shift_},
-          {u"clipBottom"_s, static_cast<double>(slot.high + 1) * cell_height - shift_},
+          {u"clipTop"_s, (static_cast<double>(slot.low) * cell_height) - shift_},
+          {u"clipBottom"_s, (static_cast<double>(slot.high + 1) * cell_height) - shift_},
       });
     }
 

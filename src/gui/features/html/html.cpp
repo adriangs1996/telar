@@ -80,11 +80,15 @@ namespace telar::gui::features::html {
         reading_(memory),
         panes_(memory) {}
 
+  std::uint64_t revision(const State& state) noexcept {
+    return Access::revision(state);
+  }
+
   void reset(State& state) noexcept {
     Access::documents(state).clear();
     Access::reading(state).clear();
     Access::measuring(state).reset();
-    ++state.revision;
+    ++Access::revision(state);
   }
 
   const Document* document(const State& state, std::uint64_t id) noexcept {
@@ -138,7 +142,7 @@ namespace telar::gui::features::html {
     keep(*document, message.entries);
     document->loaded = true;
     document->missing = false;
-    ++state.revision;
+    ++Access::revision(state);
     return true;
   }
 
@@ -149,7 +153,7 @@ namespace telar::gui::features::html {
       return Changed::none;
     }
 
-    ++state.revision;
+    ++Access::revision(state);
     if (change.change == HtmlChange::removed) {
       static_cast<void>(documents.remove(index));
       return Changed::removed;
@@ -192,7 +196,7 @@ namespace telar::gui::features::html {
 
   void show(State& state, std::uint64_t pane_id, std::uint64_t id) {
     Access::panes(state).assign(pane_id, id);
-    ++state.revision;
+    ++Access::revision(state);
   }
 
   std::uint64_t shown(const State& state, std::uint64_t pane_id) noexcept {
@@ -209,7 +213,7 @@ namespace telar::gui::features::html {
     }
 
     measuring = Asked{.route = command.route, .request_id = command.request_id, .action = command.action, .pane_id = command.target_id, .document = *document};
-    ++state.revision;
+    ++Access::revision(state);
     return true;
   }
 
