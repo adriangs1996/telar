@@ -15,3 +15,4 @@ add_subdirectory(nvim)
 add_subdirectory(documents)
 add_subdirectory(attachments)
 
+add_subdirectory(html)

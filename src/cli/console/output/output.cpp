@@ -42,6 +42,7 @@ namespace telar::runtime::cli {
       "monitor",
       "edit",
       "review",
+      "html",
   };
 
   std::string_view familyName(Family family) noexcept {

@@ -330,6 +330,7 @@
       "telar.wire.files",
       "telar.wire.graphics",
       "telar.wire.history",
+      "telar.wire.html",
       "telar.wire.layout",
       "telar.wire.monitor",
       "telar.wire.nvim",
@@ -341,6 +342,7 @@
     ],
     "src/cli/commands/history": [],
     "src/cli/commands/hook": [],
+    "src/cli/commands/html": [],
     "src/cli/commands/hooks": [
       "telar.cli.commands.hooks.command",
       "telar.cli.commands.hooks.session"
@@ -377,6 +379,7 @@
     "src/gui/features/configuration": [],
     "src/gui/features/explorer": [],
     "src/gui/features/history": [],
+    "src/gui/features/html": [],
     "src/gui/features/machines": [],
     "src/gui/features/monitor": [],
     "src/gui/features/notifications": [],
@@ -410,7 +413,8 @@
     "src/gui/platform": [],
     "src/gui/qt": [
       "telar.gui.qt.platform",
-      "telar.gui.qt.private_gui"
+      "telar.gui.qt.private_gui",
+      "telar.gui.qt.webengine"
     ],
     "src/gui/ui": [
       "telar.gui.ui.app",

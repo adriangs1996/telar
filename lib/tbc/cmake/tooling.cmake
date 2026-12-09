@@ -41,14 +41,25 @@ if(MODE STREQUAL "lint" OR MODE STREQUAL "lifetime-check" OR MODE STREQUAL "blan
   endif()
 
   if(MODE STREQUAL "lint")
-    # One clang-tidy per source and one per core at a time: the largest source takes most of the time
-    # all of them add up to, and the others fit beside it. run-clang-tidy takes each source as a
-    # regular expression over the database's paths.
+    # One clang-tidy per source, as many at a time as cores and memory allow: the largest source takes
+    # most of the time all of them add up to, and the others fit beside it. run-clang-tidy takes each
+    # source as a regular expression over the database's paths.
     find_program(RUN_CLANG_TIDY NAMES run-clang-tidy HINTS "${COMPILER_DIR}")
     if(NOT RUN_CLANG_TIDY)
       message(FATAL_ERROR "run-clang-tidy was not found beside clang-tidy in ${COMPILER_DIR}.")
     endif()
-    set(command "${RUN_CLANG_TIDY}" -clang-tidy-binary "${CLANG_TIDY}" -p "${BINARY_DIR}" -config-file "${SOURCE_DIR}/.clang-tidy" -quiet)
+    # A clang-tidy reaches about 4 GiB on this project's sources and one per core swaps a 16 GiB machine
+    # to a halt, so the lint takes at most half the memory and leaves the rest to the desktop.
+    # shortcut: the 4 GiB per process is measured, not derived; revisit it if sources grow or shrink a lot.
+    cmake_host_system_information(RESULT cores QUERY NUMBER_OF_LOGICAL_CORES)
+    cmake_host_system_information(RESULT memory_mib QUERY TOTAL_PHYSICAL_MEMORY)
+    math(EXPR jobs "${memory_mib} / 2 / 4096")
+    if(jobs LESS 1)
+      set(jobs 1)
+    elseif(jobs GREATER cores)
+      set(jobs ${cores})
+    endif()
+    set(command "${RUN_CLANG_TIDY}" -clang-tidy-binary "${CLANG_TIDY}" -p "${BINARY_DIR}" -config-file "${SOURCE_DIR}/.clang-tidy" -quiet -j ${jobs})
     set(patterns)
     foreach(source IN LISTS sources)
       string(REGEX REPLACE "([][+.*()?^$\\|{}])" "\\\\\\1" pattern "${source}")

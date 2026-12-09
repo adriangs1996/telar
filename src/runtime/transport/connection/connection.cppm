@@ -272,6 +272,12 @@ export {
       case ServerTag::review_change_set:
       case ServerTag::review_changed:
       case ServerTag::review_commented:
+      // A document's replies and its changes, in the order the writer stored them.
+      case ServerTag::html_stored:
+      case ServerTag::html_changed:
+      case ServerTag::html_document:
+      case ServerTag::html_list:
+      case ServerTag::html_pane:
       case ServerTag::file_inspection:
       case ServerTag::files_changed:
       case ServerTag::changes_committed:

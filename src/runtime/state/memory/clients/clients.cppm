@@ -198,6 +198,9 @@ export {
       bool subscribed = false;
       // Whether the client asked to be told each time the history changes.
       bool watches_history = false;
+      // The HTML document whose changes the client asked to be told, every one for 0; none when
+      // it asked for none.
+      ds::Option<std::uint64_t> watches_html;
       bool shared_graphics = false;
       std::uint64_t editor_source = 0;
       std::uint64_t editor_generation = 0;

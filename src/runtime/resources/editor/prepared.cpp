@@ -6,12 +6,13 @@ namespace telar::runtime::resources::editor {
 
     constexpr std::size_t id_bytes = 8;
     constexpr std::size_t length_bytes = 4;
+    constexpr unsigned byte_bits = std::numeric_limits<Byte>::digits;
 
     // `value` in its `out.size()` low bytes, the least significant first.
     void put(std::span<Byte> out, std::uint64_t value) noexcept {
       for (auto& byte : out) {
         byte = static_cast<Byte>(value);
-        value >>= std::numeric_limits<Byte>::digits;
+        value >>= byte_bits;
       }
     }
 
@@ -19,7 +20,7 @@ namespace telar::runtime::resources::editor {
       std::uint64_t value = 0;
 
       for (std::size_t index = bytes.size(); index > 0; --index) {
-        value = (value << std::numeric_limits<Byte>::digits) | static_cast<std::uint64_t>(bytes[index - 1]);
+        value = (value << byte_bits) | static_cast<std::uint64_t>(bytes[index - 1]);
       }
 
       return value;

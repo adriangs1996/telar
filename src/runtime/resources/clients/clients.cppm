@@ -8,6 +8,7 @@ import telar.wire.monitor;
 import telar.wire.vocabulary;
 import telar.wire.clients;
 import telar.wire.history;
+import telar.wire.html;
 import telar.wire.layout;
 import telar.runtime.state.memory.slot_store;
 
@@ -48,6 +49,10 @@ export namespace telar::runtime::resources {
     void tellHistoryWatchers(const HistoryChanged& change) noexcept;
 
     static void tellHistoryWatchers(state::memory::Clients& clients, const HistoryChanged& change) noexcept;
+
+    // Each client that watches the document `change` names. One a full queue leaves out finds the
+    // gap in the document's revisions and reads it again.
+    void tellHtmlWatchers(const HtmlChanged& change) noexcept;
 
     [[nodiscard]] const state::memory::Clients& table() const noexcept;
 

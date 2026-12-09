@@ -15,6 +15,7 @@ export import :session;
 export import :peek;
 export import :monitor;
 export import :explorer;
+export import :html;
 export import :nvim;
 export import :palette;
 export import :paths;

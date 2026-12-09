@@ -80,6 +80,28 @@ namespace telar::runtime::state::memory {
     launch.restore("explorer\0"sv, 1);
   }
 
+  Pane::Pane(ConcurrentMemory& memory, std::uint64_t identity, TabLocation tab, Html html)
+      : id(identity),
+        location(tab),
+        cwd(memory, html.directory),
+        launch(memory),
+        restored_final_message(memory),
+        extent(html.size),
+        foreground_shell(false),
+        body(std::in_place_type<HtmlBody>, html.document) {
+    randomBytes(std::as_writable_bytes(history_session.viewMut()));
+    foreground.assign("html");
+
+    // What a session written to disk names it by: `html` and the document's id.
+    constexpr std::string_view program{"html\0", 5};
+    const auto document = html_tag::formatId(html.document);
+    ds::Array<char, program.size() + html_tag::id_characters + 1> arguments{};
+
+    std::ranges::copy(program, arguments.viewMut().begin());
+    std::ranges::copy(document.view(), arguments.viewMut().subspan(program.size()).begin());
+    launch.restore(std::string_view{arguments.data(), arguments.size()}, 2);
+  }
+
   PaneKind Pane::kind() const noexcept {
     auto kind = PaneKind::terminal;
 
@@ -152,6 +174,10 @@ namespace telar::runtime::state::memory {
     pane.core.extent = size;
   }
 
+  void resize(PaneRef<HtmlBody> pane, TerminalSize size) noexcept {
+    pane.core.extent = size;
+  }
+
   void requestClose(Pane& pane) noexcept {
     if (pane.close_requested) {
       return;
@@ -162,8 +188,9 @@ namespace telar::runtime::state::memory {
       body.endProgram();
     });
 
-    // An explorer has no program whose output would close: it ends when it is asked to.
-    if (pane.as<ExplorerBody>() != nullptr) {
+    // An explorer or a document has no program whose output would close: it ends when it is
+    // asked to.
+    if (pane.as<ExplorerBody>() != nullptr || pane.as<HtmlBody>() != nullptr) {
       pane.output_closed = true;
     }
   }
@@ -172,7 +199,7 @@ namespace telar::runtime::state::memory {
     ds::Option<int> status;
 
     visitPane(pane, [&]<typename Body>(Body& kind) {
-      if constexpr (std::same_as<Body, ExplorerBody>) {
+      if constexpr (std::same_as<Body, ExplorerBody> || std::same_as<Body, HtmlBody>) {
         // No process to wait for: it ended, well, once its pane was closed.
         if (pane.close_requested) {
           status = 0;
@@ -187,7 +214,7 @@ namespace telar::runtime::state::memory {
 
   void signalProcess(const Pane& pane, int number) noexcept {
     visitPane(pane, [&]<typename Body>(const Body& kind) {
-      if constexpr (!std::same_as<Body, ExplorerBody>) {
+      if constexpr (!std::same_as<Body, ExplorerBody> && !std::same_as<Body, HtmlBody>) {
         kind.process->signal(number);
       }
     });
@@ -209,6 +236,11 @@ namespace telar::runtime::state::memory {
 
     // An explorer has no program to give it a title.
     ProgramTitle titleOf(const ExplorerBody& /*pane*/) noexcept {
+      return {};
+    }
+
+    // Nor has a document: the window names its pane by the page's title.
+    ProgramTitle titleOf(const HtmlBody& /*pane*/) noexcept {
       return {};
     }
 
@@ -244,6 +276,24 @@ namespace telar::runtime::state::memory {
   }
 
   void ExplorerBody::endProgram() noexcept {}
+
+  HtmlBody::HtmlBody(std::uint64_t document) noexcept
+      : document_(document) {}
+
+  std::uint64_t HtmlBody::document() const noexcept {
+    return document_;
+  }
+
+  void HtmlBody::endProgram() noexcept {}
+
+  ds::Option<HtmlPane> htmlPane(const Pane& pane) noexcept {
+    const auto* html = pane.as<HtmlBody>();
+    if (html == nullptr) {
+      return ds::none;
+    }
+
+    return HtmlPane{.pane_id = pane.id, .id = html->document()};
+  }
 
   NvimBody::NvimBody(ConcurrentMemory& memory, TerminalSize size)
       // Neovim leaves its command line, its completion menu, its messages and its tabs to the

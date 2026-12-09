@@ -21,6 +21,7 @@ static_assert(true);
 #include <QtCore/qtenvironmentvariables.h>
 #include <QtCore/qtypes.h>
 #include <QtQuick/qquickwindow.h>
+#include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <cstdlib>
 
 import std;
@@ -226,6 +227,8 @@ int main(int argc, char** argv) {
   QGuiApplication::setApplicationName(QStringLiteral("telar-gui"));
   QGuiApplication::setOrganizationName(QStringLiteral("Telar"));
   telar::gui::platform::configureKeyRepeat();
+  // Before the application: the pages of agents' HTML documents share the window's graphics context.
+  QtWebEngineQuick::initialize();
   const QGuiApplication application{argc, argv};
 
   telar::gui::platform::configureGraphics();

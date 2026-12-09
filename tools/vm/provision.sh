@@ -11,14 +11,16 @@ fi
 # GUI's private Qt links against: the Fedora names of
 # packaging/release/install-linux-deps.sh.
 sudo dnf install -y --setopt=install_weak_deps=False \
-    gcc gcc-c++ make git curl xz python3 rsync tar patch file binutils patchelf perl flex bison pkgconf \
+    gcc gcc-c++ make git curl xz python3 python3-html5lib rsync tar patch file binutils patchelf perl flex bison gperf pkgconf \
     ncurses fontconfig fontconfig-devel dejavu-sans-mono-fonts \
     sway foot mesa-dri-drivers grim wtype wl-clipboard dbus-daemon \
     libX11-devel libXext-devel libXfixes-devel libXi-devel libXrender-devel libxcb-devel \
     xcb-util-devel xcb-util-cursor-devel xcb-util-image-devel xcb-util-keysyms-devel \
     xcb-util-renderutil-devel xcb-util-wm-devel libxkbcommon-devel libxkbcommon-x11-devel \
     wayland-devel wayland-protocols-devel mesa-libEGL-devel mesa-libGL-devel \
-    vulkan-headers vulkan-loader-devel dbus-devel
+    vulkan-headers vulkan-loader-devel dbus-devel \
+    nss-devel libdrm-devel mesa-libgbm-devel libXcomposite-devel libXcursor-devel libXrandr-devel \
+    libxshmfence-devel libXtst-devel libxkbfile-devel xorg-x11-proto-devel
 
 # The desktop: the console logs this user in and its shell starts sway, so
 # the desktop is on the QEMU display when there is one and on the virtual

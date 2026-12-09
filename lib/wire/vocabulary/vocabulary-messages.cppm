@@ -131,6 +131,14 @@ export {
       nvim_slot_measured = 0x7e,
       nvim_card_action = 0x7f,
       review_comment = 0x80,
+      // The HTML documents of panes, in values no schema used. cqp00022.
+      put_html = 0x2e,
+      write_html_state = 0x2f,
+      remove_html = 0x30,
+      read_html = 0x31,
+      list_html = 0x32,
+      watch_html = 0x37,
+      create_html_pane = 0x38,
     };
 
     enum class ServerTag : Byte {
@@ -242,6 +250,11 @@ export {
       nvim_files_written = 0xee,
       nvim_go_to = 0xef,
       nvim_thread_agent = 0xf0,
+      html_stored = 0xf1,
+      html_changed = 0xf2,
+      html_document = 0xf3,
+      html_list = 0xf4,
+      html_pane = 0xf5,
     };
 
     struct RequestRuntimeState {
@@ -620,6 +633,20 @@ export {
         return "nvim_card_action";
       case ClientTag::review_comment:
         return "review_comment";
+      case ClientTag::put_html:
+        return "put_html";
+      case ClientTag::write_html_state:
+        return "write_html_state";
+      case ClientTag::remove_html:
+        return "remove_html";
+      case ClientTag::read_html:
+        return "read_html";
+      case ClientTag::list_html:
+        return "list_html";
+      case ClientTag::watch_html:
+        return "watch_html";
+      case ClientTag::create_html_pane:
+        return "create_html_pane";
       }
 
       return {};
@@ -841,6 +868,16 @@ export {
         return "nvim_go_to";
       case ServerTag::nvim_thread_agent:
         return "nvim_thread_agent";
+      case ServerTag::html_stored:
+        return "html_stored";
+      case ServerTag::html_changed:
+        return "html_changed";
+      case ServerTag::html_document:
+        return "html_document";
+      case ServerTag::html_list:
+        return "html_list";
+      case ServerTag::html_pane:
+        return "html_pane";
       case ServerTag::pane_theme:
         return "pane_theme";
       }
@@ -963,6 +1000,11 @@ export {
       // Opens the review `text` names (`uncommitted` when empty) in the editor pane of a tab;
       // `target_id` is the pane the command came from, when it came from one. cqp00018.
       review_open = 35,
+      // Measures document `text` names at the width of pane `target_id`: the rows its page
+      // needs, in `value`, once the page loaded. cqp00022.
+      html_measure = 36,
+      // Opens document `text` names in a pane of its own beside pane `target_id`. cqp00022.
+      html_open = 37,
     };
 
     enum class ClientCommandStatus : Byte {
@@ -1567,7 +1609,7 @@ export {
 
     template <>
     struct BodySchema<ClientCommand>
-        : Serializer<Field<&ClientCommand::request_id, NonzeroU64, "request_id">, Field<&ClientCommand::route, ValueCodec<ClientRoute>, "route">, Field<&ClientCommand::action, EnumByte<ClientAction, std::to_underlying(ClientAction::review_open)>, "action">, Field<&ClientCommand::status, EnumByte<ClientCommandStatus, 3>, "status">, Field<&ClientCommand::target_id, u64, "target_id">, Field<&ClientCommand::value, i64, "value">, Field<&ClientCommand::text, Utf8Text16<max_client_command_text_bytes>, "text">> {};
+        : Serializer<Field<&ClientCommand::request_id, NonzeroU64, "request_id">, Field<&ClientCommand::route, ValueCodec<ClientRoute>, "route">, Field<&ClientCommand::action, EnumByte<ClientAction, std::to_underlying(ClientAction::html_open)>, "action">, Field<&ClientCommand::status, EnumByte<ClientCommandStatus, 3>, "status">, Field<&ClientCommand::target_id, u64, "target_id">, Field<&ClientCommand::value, i64, "value">, Field<&ClientCommand::text, Utf8Text16<max_client_command_text_bytes>, "text">> {};
 
     template <>
     struct BodySchema<ClientLayoutPane>

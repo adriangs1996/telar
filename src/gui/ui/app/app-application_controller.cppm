@@ -23,6 +23,7 @@ import telar.gui.ui.app.overlays.machine_prompt.machine_profiles_source;
 import telar.gui.ui.app.overlays.machine_prompt;
 import telar.gui.ui.app.overlays.machine_wizard;
 import telar.gui.ui.app.overlays.monitor;
+import telar.gui.ui.app.panes.html;
 import telar.gui.ui.app.overlays.notifications;
 import telar.gui.ui.app.overlays.palette;
 import telar.gui.ui.app.overlays.peek;
@@ -182,6 +183,10 @@ export namespace telar::gui::qt {
 
     [[tbc::hot_path]] inline ExplorerController* explorer() noexcept {
       return &explorer_;
+    }
+
+    [[tbc::hot_path]] inline HtmlController* html() noexcept {
+      return &html_;
     }
 
     [[tbc::hot_path]] inline ThemePickerController* themes() noexcept {
@@ -345,6 +350,7 @@ export namespace telar::gui::qt {
     tbc::val_self<PeekController> peek_;
     tbc::val_self<MonitorController> monitor_;
     tbc::val_self<ExplorerController> explorer_;
+    tbc::val_self<HtmlController> html_;
     tbc::val_self<ThemePickerController> theme_picker_;
     tbc::val_self<PromptController> prompt_;
     tbc::val_self<DocumentsController> documents_;
@@ -409,6 +415,7 @@ export namespace telar::gui::qt {
         telar::qt::property("peek", &ApplicationController::peek).constant(),
         telar::qt::property("monitor", &ApplicationController::monitor).constant(),
         telar::qt::property("explorer", &ApplicationController::explorer).constant(),
+        telar::qt::property("html", &ApplicationController::html).constant(),
         telar::qt::property("themes", &ApplicationController::themes).constant(),
         telar::qt::property("prompt", &ApplicationController::prompt).constant(),
         telar::qt::property("documents", &ApplicationController::documents).constant(),

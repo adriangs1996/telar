@@ -69,14 +69,14 @@ import telar.runtime.resources.panes;
 import telar.runtime.transport.connection;
 import telar.runtime.traffic.tap.protocol;
 import telar.base.ds;
+import telar.runtime.resources.limits;
 #if (TELAR_DIAGNOSTICS)
 import telar.runtime.server.telemetry;
-import telar.runtime.resources.limits;
+#endif
 
 namespace telar::runtime {
   using namespace state::memory;
 }
-#endif
 
 namespace {
 

@@ -273,6 +273,8 @@ namespace telar::runtime::resources::history {
       Statement output;
       ds::Option<Statement> unindex;
       ds::Option<Statement> index;
+      // The connection the documents' titles are read from.
+      SqliteConnection& documents;
     };
 
     // What today's filters make of the entry `rows` stands on, and of its output, which `output`
@@ -344,7 +346,7 @@ namespace telar::runtime::resources::history {
         writers.unindex.getMut().reset();
         writers.unindex.getMut().bind(1, change.id);
         writers.unindex.getMut().finish();
-        plainHistoryOutput(content, plain);
+        plainHistoryOutput(content, plain, &writers.documents);
         writers.index.getMut().reset();
         writers.index.getMut().bind(1, change.id);
         writers.index.getMut().bind(2, plain.view());
@@ -410,7 +412,8 @@ namespace telar::runtime::resources::history {
         index_(memory, std::max(1U, std::thread::hardware_concurrency())),
         applying_(memory),
         match_scratch_(memory),
-        plain_(memory) {
+        plain_(memory),
+        read_documents_(memory) {
     ds::Array<char, max_history_host_bytes + 1> host{};
 
     // The machine's name, which a run recorded here carries.
@@ -1034,6 +1037,7 @@ WHERE status = 2
             .output = Statement{database_, "UPDATE command_output SET content = ?2, observed_bytes = ?3 WHERE command_id = ?1"},
             .unindex = indexed ? ds::Option<Statement>{std::in_place, database_, "DELETE FROM command_output_fts WHERE rowid = ?1"} : ds::none,
             .index = indexed ? ds::Option<Statement>{std::in_place, database_, "INSERT INTO command_output_fts(rowid, content) VALUES (?1, ?2)"} : ds::none,
+            .documents = database_,
         };
 
         ds::Vec<RewriteChange, ConcurrentMemory> changes{memory_};
@@ -1777,7 +1781,8 @@ WHERE status = 2
     auto sql = string("");
 
     sqlOf(request, sql);
-    Statement statement{readerOf(reader_, database_), sql, Preparation::kept};
+    auto& reader = readerOf(reader_, database_);
+    Statement statement{reader, sql, Preparation::kept};
     const bool indexed = !request.query.empty() && useIndex(request.query);
 
     bindQuery(statement, request, indexed, keys_, scope_key_);
@@ -1803,7 +1808,7 @@ WHERE status = 2
         break;
       }
 
-      plainHistoryOutput(statement.text(content_column), plain_);
+      plainHistoryOutput(statement.text(content_column), plain_, &reader);
       const auto excerpt = excerptOf(matcher, plain_.view(), match_scratch_.getMut());
 
       if (!rows_.append(statement, {.excerpt = excerpt.text, .excerpt_ranges = excerpt.ranges.view().first(excerpt.count)})) {
@@ -1837,6 +1842,55 @@ WHERE status = 2
       }
 
       reply.send(result);
+    });
+  }
+
+  dispatch::DiskResult<> Database::putHtml(const PutHtml& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
+      commitBatch();
+
+      const auto lock = readLock();
+
+      HtmlDocuments::put(database_, request, wallMilliseconds(), reply);
+    });
+  }
+
+  dispatch::DiskResult<> Database::writeHtmlState(const WriteHtmlState& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
+      commitBatch();
+
+      const auto lock = readLock();
+
+      HtmlDocuments::write(database_, request, wallMilliseconds(), reply);
+    });
+  }
+
+  dispatch::DiskResult<> Database::removeHtml(const RemoveHtml& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      upgradeOnce();
+      commitBatch();
+
+      const auto lock = readLock();
+
+      HtmlDocuments::remove(database_, request, reply);
+    });
+  }
+
+  dispatch::DiskResult<> Database::readHtml(const ReadHtml& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      const auto lock = readLock();
+
+      read_documents_.read(readerOf(reader_, database_), request, reply);
+    });
+  }
+
+  dispatch::DiskResult<> Database::listHtml(const ListHtml& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      const auto lock = readLock();
+
+      read_documents_.list(readerOf(reader_, database_), request, reply);
     });
   }
 

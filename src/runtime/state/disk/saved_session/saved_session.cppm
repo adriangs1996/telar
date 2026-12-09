@@ -17,6 +17,7 @@ import telar.wire.vocabulary;
 import telar.wire.layout;
 import telar.wire.files;
 import telar.wire.worktrees;
+import telar.wire.html;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.runtime.agent_observation.snapshot;
@@ -476,6 +477,27 @@ export {
         }
       }
 
+      // An html pane comes back showing its document, which the history keeps: its arguments are
+      // `html` and the document's id.
+      inline void restoreHtml(const PaneRecord& record) {
+        const auto arguments = record.arguments;
+        const auto name_end = arguments.find('\0');
+        const auto id_end = name_end == std::string_view::npos ? name_end : arguments.find('\0', name_end + 1);
+        const auto document = id_end == std::string_view::npos ? ds::Option<std::uint64_t>{} : html_tag::parseId(arguments.substr(name_end + 1, id_end - name_end - 1));
+        if (!document || *document == 0) {
+          return;
+        }
+
+        const TerminalSize size{.cols = record.columns == 0 ? std::uint16_t{80} : record.columns, .rows = record.rows == 0 ? std::uint16_t{24} : record.rows, .cell_width_px = 0, .cell_height_px = 0};
+        const auto restored = panes_.launchHtml(model_, {.location = TabLocation{.workspace = {.id = record.workspace}, .tab_id = record.tab}, .size = size}, record.cwd, *document, record.id).core.id;
+
+        if (auto* workspace = model_.workspaces.find(record.workspace)) {
+          if (auto* tab = workspace->tabMut(record.tab)) {
+            tab->panes.push(restored);
+          }
+        }
+      }
+
       inline void restore(const PaneRecord& record) {
         validateIdentity(record.id);
         auto* workspace = model_.workspaces.find(record.workspace);
@@ -487,6 +509,11 @@ export {
         // An explorer comes back where its windows were. It starts no program.
         if (record.kind == PaneKind::explorer) {
           restoreExplorer(record);
+          return;
+        }
+
+        if (record.kind == PaneKind::html) {
+          restoreHtml(record);
           return;
         }
 

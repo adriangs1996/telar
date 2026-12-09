@@ -832,7 +832,7 @@ namespace telar::runtime::resources::history {
     output_.bind(4, id);
     output_.finish();
     if (output_index_ && !content.empty()) {
-      plainHistoryOutput(content, plain_.getMut());
+      plainHistoryOutput(content, plain_.getMut(), &database_);
       auto& index = output_index_statement_.getMut();
 
       index.reset();

@@ -5,6 +5,8 @@ import telar.sys.posix;
 import telar.native.sqlite;
 import telar.base.history;
 import telar.base.ds;
+import telar.wire.html;
+import telar.runtime.resources.history.database.html_documents;
 
 namespace telar::runtime::resources::history {
 
@@ -290,6 +292,8 @@ DROP TABLE command_v7;
     }
 
     database.execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS history_schema (version INTEGER NOT NULL);");
+    // The documents stand apart from the runs, so any version of the history takes them as they are.
+    database.execute(HtmlDocuments::schema);
     if (!tableExists(database, "command")) {
       database.execute(history_schema);
       database.execute(history_runs);
@@ -422,7 +426,7 @@ CREATE TABLE IF NOT EXISTS command_output (
 
   }
 
-  void plainHistoryOutput(std::string_view output, ds::String<ConcurrentMemory>& out) {
+  void plainHistoryOutput(std::string_view output, ds::String<ConcurrentMemory>& out, SqliteConnection* documents) {
     constexpr char escape = 0x1b;
     constexpr unsigned char first_printable = 0x20;
     constexpr unsigned char erase = 0x7f;
@@ -448,6 +452,19 @@ CREATE TABLE IF NOT EXISTS command_output (
       }
 
       ++index;
+    }
+
+    // A block's tagged rows read as one line with its title, which only a document's tags cost.
+    if (documents != nullptr && out.view().contains(html_tag::open)) {
+      ds::String<ConcurrentMemory> plain{out.memory()};
+      Statement title{*documents, "SELECT title FROM html_document WHERE id = ?1", Preparation::kept};
+
+      plain.append(out.view());
+      html_tag::collapse(plain.view(), out, [&](std::uint64_t id) -> std::string_view {
+        title.reset();
+        title.bind(1, static_cast<std::int64_t>(id));
+        return title.next() ? title.text(0) : std::string_view{};
+      });
     }
   }
 

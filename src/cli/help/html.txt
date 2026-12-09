@@ -1,0 +1,43 @@
+telar html: Show an HTML page in this pane, and share its state with the person using it
+
+Usage: telar html put [FILE|-] [--title TEXT] [--id ID] [--rows N] [--json] [--socket PATH]
+       telar html show ID [--rows N] [--socket PATH]
+       telar html set ID KEY=VALUE... | ID '{"KEY":VALUE,...}' [--json] [--socket PATH]
+       telar html get ID [KEY | --html] [--socket PATH]
+       telar html watch [ID] [--socket PATH]
+       telar html list [--json] [--socket PATH]
+       telar html rm ID [--socket PATH]
+       telar html open ID [--client ID] [--socket PATH]
+
+Commands:
+  put             Keep a page with the runtime and print the rows the window draws it over
+  show            Print the rows of a page the runtime keeps again
+  set             Write keys of a page's state, as the agent
+  get             Read a page: its state as JSON, one key's value, or its HTML
+  watch           Print one line of JSON for each change of a page, or of every page
+  list            List the pages the runtime keeps, newest first
+  rm              Forget a page and its state
+  open            Open a page in a pane of its own, in the window last typed in
+
+ID is the 12 characters the rows and `put` print, with or without `t:`. A page is
+kept in the runtime's history until it is removed; a new version (`put --id ID`)
+reloads every view of it, and its state stays.
+
+The rows are text, ⟦t:ID K/N⟧ on row K of N: inside a Telar window the page covers
+them, clipped to the ones in view, and follows them as the program scrolls, on the
+primary or the alternate screen. Elsewhere they stay text, so `put` prints them only
+inside a Telar pane (TELAR_PANE_ID set). Copying them, or searching the history,
+gives one line: `[HTML: TITLE · t:ID]`.
+
+The page runs sandboxed: no network, files or clipboard; inline styles, scripts and
+data: images only. It reads the theme's colors as CSS variables (`--telar-background`,
+`--telar-foreground`, `--telar-accent`, `--telar-terminal-background`, `--telar-red`...)
+and its fonts (`--telar-font-body`, `--telar-font-mono`, `--telar-font-size`), which
+follow the theme as it changes. Its state is a map of keys to JSON values, at most
+1 MiB, that every view of the page and every watcher shares: `telar.state.get(KEY)`,
+`telar.state.set(KEY, VALUE)` and `telar.state.subscribe(callback)` in the page,
+`set`, `get` and `watch` here. An element with `data-telar-key="KEY"` is bound to its
+key. The last write of a key wins; a change to a field the person is typing in shows
+once they leave it.
+
+`telar html put --help` and `telar html set --help` explain their arguments.

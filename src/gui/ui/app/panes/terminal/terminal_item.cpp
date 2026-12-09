@@ -12,6 +12,7 @@ import telar.gui.foundation.core;
 import telar.gui.foundation.terminal;
 import telar.gui.application;
 import telar.base.ds;
+import telar.wire.html;
 import telar.wire.vocabulary;
 import telar.gui.foundation.fonts;
 
@@ -1179,7 +1180,76 @@ namespace telar::gui::qt {
       blocksChanged();
     }
 
+    refreshHtmlSlots();
     refreshScrollViews();
+  }
+
+  void TerminalItem::refreshHtmlSlots() {
+    if (auto found = scanHtmlSlots(); found != html_slots_) {
+      html_slots_ = std::move(found);
+      blocksChanged();
+    }
+  }
+
+  QVariantList TerminalItem::htmlSlots() const {
+    return html_slots_;
+  }
+
+  QVariantList TerminalItem::scanHtmlSlots() {
+    const auto* current = pane();
+    const auto cell_width = font_.cell.width();
+    const auto cell_height = rowHeight();
+    if (current == nullptr || cell_width <= 0 || cell_height <= 0) {
+      return {};
+    }
+
+    const auto* drawn = view_rows_.empty() ? nullptr : drawnScreen();
+    const auto& grid = drawn != nullptr ? *drawn : current->screen;
+    const auto count = drawn != nullptr ? view_rows_.size() : static_cast<std::size_t>(grid.rows());
+    // The bytes of `⟦`, which a row without a tag lacks: most rows are passed over on it.
+    constexpr ds::Array<Byte, 3> lead{0xE2, 0x9F, 0xA6};
+    const auto leads = [&](const CellValue& cell) {
+      return cell.length == lead.size() && std::ranges::equal(std::span{cell.text}.first(lead.size()), lead.view());
+    };
+
+    ds::Vec<application::html::Slot, Memory> found{adapter_};
+    ds::String<Memory> line{adapter_};
+    ds::Vec<std::uint16_t, Memory> columns{adapter_};
+
+    for (std::size_t index = 0; index < count; ++index) {
+      const auto cells = grid.row(index);
+      if (std::ranges::none_of(cells, leads)) {
+        continue;
+      }
+
+      line.clear();
+      columns.clear();
+      for (std::size_t column = 0; column < cells.size(); ++column) {
+        line.append(cells[column].utf8());
+        while (columns.size() < line.size()) {
+          columns.push(static_cast<std::uint16_t>(column));
+        }
+      }
+
+      application::html::scanRow(line.view(), columns.view(), static_cast<std::int64_t>(index), found);
+    }
+
+    QVariantList result;
+
+    for (const auto& slot : found.view()) {
+      const auto id = html_tag::formatId(slot.id);
+
+      result.push_back(QVariantMap{
+          {u"id"_s, QString::fromLatin1(id.data(), static_cast<qsizetype>(id.size()))},
+          {u"x"_s, static_cast<double>(slot.column) * cell_width},
+          {u"top"_s, (static_cast<double>(slot.first_row) * cell_height) - shift_},
+          {u"height"_s, slot.rows * cell_height},
+          {u"clipTop"_s, (static_cast<double>(slot.low) * cell_height) - shift_},
+          {u"clipBottom"_s, (static_cast<double>(slot.high + 1) * cell_height) - shift_},
+      });
+    }
+
+    return result;
   }
 
   // The separators' rows QML lists, keyed by their block's index, when the separators changed.

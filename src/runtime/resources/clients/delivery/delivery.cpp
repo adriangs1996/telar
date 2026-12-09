@@ -199,17 +199,25 @@ namespace telar::runtime::resources::clients {
   }
 
   bool AttachmentDelivery::prepare(Output& output, Attachment& attachment, PaneRef<ExplorerBody> pane, DeliveryLane lane) {
+    return still(output, attachment, pane.core, lane);
+  }
+
+  bool AttachmentDelivery::prepare(Output& output, Attachment& attachment, PaneRef<HtmlBody> pane, DeliveryLane lane) {
+    return still(output, attachment, pane.core, lane);
+  }
+
+  bool AttachmentDelivery::still(Output& output, Attachment& attachment, Pane& pane, DeliveryLane lane) {
     switch (lane) {
     case DeliveryLane::foreground:
-      return metadata(output.connection, attachment.foreground_revision, pane.core.foreground_revision, PaneForeground{.pane_id = pane.core.id, .name = pane.core.foreground.view()});
+      return metadata(output.connection, attachment.foreground_revision, pane.foreground_revision, PaneForeground{.pane_id = pane.id, .name = pane.foreground.view()});
     case DeliveryLane::exit:
-      return exit(output, attachment, pane.core, true);
+      return exit(output, attachment, pane, true);
     case DeliveryLane::cells:
       // It has no cells to send, so the client has all of them.
       slots_.atMut(attachment.slot).cells_current = true;
       return false;
     case DeliveryLane::cwd:
-      return metadata(output.connection, attachment.cwd_revision, pane.core.cwd_revision + 1, PaneCwd{.pane_id = pane.core.id, .cwd = pane.core.cwd});
+      return metadata(output.connection, attachment.cwd_revision, pane.cwd_revision + 1, PaneCwd{.pane_id = pane.id, .cwd = pane.cwd});
     case DeliveryLane::title:
     case DeliveryLane::scrollback:
     case DeliveryLane::progress:

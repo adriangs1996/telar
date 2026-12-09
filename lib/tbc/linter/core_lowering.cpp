@@ -154,7 +154,9 @@ namespace tbc_lint::core_lowering_detail {
   }
 
   // Text between quotes, which tbc-core's reader ends at the next quote.
-  std::string lowering::quoted(std::string text) {
+  std::string lowering::quoted(std::string_view from) {
+    std::string text{from};
+
     std::ranges::replace(text, '"', '\'');
     return "\"" + text + "\"";
   }

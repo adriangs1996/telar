@@ -21,6 +21,7 @@ import telar.cli.commands.worktree_git;
 import telar.cli.console.render;
 import telar.cli.commands.monitor;
 import telar.cli.commands.review;
+import telar.cli.commands.html;
 import telar.cli.console.command_error;
 import telar.platform.error;
 import telar.base.memory.allocators;
@@ -54,6 +55,24 @@ namespace telar::runtime::cli {
       return 0;
     }
 
+    // `telar workspace`, which with --worktree creates the worktree it opens.
+    int runWorkspace(Memory& memory, std::span<char* const> options) {
+      const auto parsed = sessions::WorkspaceOptions::parse(options);
+      if (parsed.worktree) {
+        sessions::WorktreeOptions worktree;
+
+        worktree.action = sessions::WorktreeOptions::Action::create;
+        worktree.branch = parsed.worktree;
+        worktree.title = parsed.name;
+        worktree.directory = parsed.directory;
+        worktree.socket = parsed.socket;
+        worktree.json = parsed.json;
+        return sessions::worktree(memory, worktree);
+      }
+
+      return sessions::workspace(memory, parsed);
+    }
+
     int runFamily(Memory& memory, Family family, std::span<char* const> words) {
       const auto options = words.subspan(1);
 
@@ -75,6 +94,8 @@ namespace telar::runtime::cli {
         return runRuntime(memory, RuntimeOptions::parse(options));
       case Family::review:
         return review::run(memory, review::Options::parse(options));
+      case Family::html:
+        return html::run(memory, html::Options::parse(options));
       case Family::process:
       case Family::monitor:
         return monitor::run(memory, monitor::Options::parse(family, options));
@@ -127,22 +148,8 @@ namespace telar::runtime::cli {
       }
       case Family::server:
         return runServerCommand(memory, words);
-      case Family::workspace: {
-        const auto parsed = sessions::WorkspaceOptions::parse(options);
-        if (parsed.worktree) {
-          sessions::WorktreeOptions worktree;
-
-          worktree.action = sessions::WorktreeOptions::Action::create;
-          worktree.branch = parsed.worktree;
-          worktree.title = parsed.name;
-          worktree.directory = parsed.directory;
-          worktree.socket = parsed.socket;
-          worktree.json = parsed.json;
-          return sessions::worktree(memory, worktree);
-        }
-
-        return sessions::workspace(memory, parsed);
-      }
+      case Family::workspace:
+        return runWorkspace(memory, options);
       case Family::tab:
         return sessions::tab(memory, sessions::TabOptions::parse(options));
       case Family::worktree:

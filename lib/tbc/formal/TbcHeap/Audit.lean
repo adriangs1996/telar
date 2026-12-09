@@ -516,14 +516,6 @@ here. -/
 #guard_msgs in
 #print axioms TbcHeap.Lowered.VecExtend.extend_grants
 
-/-- info: 'TbcHeap.Lowered.VecExtend.ctor_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms TbcHeap.Lowered.VecExtend.ctor_program
-
-/-- info: 'TbcHeap.Lowered.VecExtend.ctor_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms TbcHeap.Lowered.VecExtend.ctor_grants
-
 /-- info: 'TbcHeap.Lowered.VecMove.move_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcHeap.Lowered.VecMove.move_program

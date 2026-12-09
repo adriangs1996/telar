@@ -40,6 +40,8 @@ class QtDependencyTest(unittest.TestCase):
             deployment = re.search(r"^MACDEPLOYQT_EXECUTABLE:FILEPATH=(.+)$", cache, re.M)
             self.assertIsNotNone(deployment)
             self.assertEqual(Path(deployment.group(1)).resolve(), (prefix / "bin/macdeployqt").resolve())
+            # The web engine's helper finds its framework only through the framework's own links.
+            self.assertTrue((prefix / "lib/QtWebEngineCore.framework/Helpers").is_symlink())
 
     def test_external_projects_pin_sources_and_build_order_without_downloading(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -49,7 +51,7 @@ class QtDependencyTest(unittest.TestCase):
             manifest = (RECIPE / "manifest.cmake").read_text()
             version = re.search(r"set\(TELAR_QT_VERSION ([0-9.]+)\)", manifest).group(1)
             modules = re.findall(r"set\(TELAR_QT_SHA256_(\w+) ([a-f0-9]{64})\)", manifest)
-            self.assertEqual(len(modules), 5)
+            self.assertEqual(len(modules), 7)
             for module, digest in modules:
                 if module == "qtwayland" and sys.platform == "darwin":
                     continue
@@ -57,6 +59,13 @@ class QtDependencyTest(unittest.TestCase):
                 self.assertIn(f"SHA256={digest}", metadata)
                 self.assertIn(f"/{module}-everywhere-src-{version}.tar.xz", metadata)
                 self.assertIn("https://download.qt.io/", metadata)
+            # Qt's prebuilt WebEngine on macOS; Linux builds it from Qt's source archive.
+            webengine = (build / "qtwebengine-prefix/src/qtwebengine-stamp/qtwebengine-urlinfo.txt").read_text()
+            pin, origin = (("SHA256_macos", "https://download.qt.io/online/qtsdkrepository/") if sys.platform == "darwin"
+                           else ("SOURCE_SHA256", "https://download.qt.io/official_releases/qtwebengine/"))
+            digest = re.search(rf"set\(TELAR_QT_WEBENGINE_{pin} ([a-f0-9]{{64}})\)", manifest).group(1)
+            self.assertIn(f"SHA256={digest}", webengine)
+            self.assertIn(origin, webengine)
             command = (build / "qtbase-prefix/tmp/qtbase-cfgcmd.txt").read_text()
             self.assertIn("-DCMAKE_BUILD_TYPE:STRING=Release", command)
             self.assertIn("-DBUILD_SHARED_LIBS:BOOL=ON", command)

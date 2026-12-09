@@ -32,6 +32,8 @@ import telar.runtime.traffic.tap.protocol;
 import telar.runtime.resources.completion.suggestions.generator;
 import telar.runtime.host.name_resolutions;
 import telar.base.ds;
+import telar.runtime.resources.search.paths;
+import telar.runtime.resources.completion.suggestions;
 #ifdef __APPLE__
 import telar.runtime.traffic.redirect.socket_owners;
 import telar.runtime.host.process_probe;
@@ -39,8 +41,6 @@ import telar.runtime.traffic.redirect.direction;
 import telar.runtime.traffic.redirect.ingress;
 import telar.runtime.traffic.redirect.record;
 import telar.runtime.traffic.redirect.pf_rules;
-import telar.runtime.resources.search.paths;
-import telar.runtime.resources.completion.suggestions;
 #endif
 
 namespace telar::runtime::cli {

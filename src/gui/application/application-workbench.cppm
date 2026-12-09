@@ -126,6 +126,9 @@ export namespace telar::gui::application::workbench {
   // `layout` gives it.
   bool splitExplorer(Session& session, const ExplorerLayout& layout);
 
+  // Splits the focused pane with an html pane, at its right, that shows `document`.
+  bool splitHtml(Session& session, std::uint64_t document);
+
   // Splits the focused pane along `axis`, the new pane being an editor on `files`, or on an
   // empty buffer without any. False when the session cannot: its runtime runs no editors, or a
   // pane is still being opened or closed.

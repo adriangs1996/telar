@@ -235,6 +235,7 @@ export {
   using ::QJsonArray;
   using ::QJsonDocument;
   using ::QJsonObject;
+  using ::QJsonParseError;
   using ::QJsonValue;
   using ::QKeyEvent;
   using ::QLatin1Char;

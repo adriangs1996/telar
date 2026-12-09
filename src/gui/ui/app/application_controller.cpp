@@ -63,6 +63,7 @@ namespace telar::gui::qt {
         peek_(store_),
         monitor_(store_),
         explorer_(store_, memory),
+        html_(store_),
         theme_picker_(configuration_source_),
         prompt_(store_, memory),
         documents_(store_),
@@ -855,6 +856,9 @@ namespace telar::gui::qt {
       break;
     case application::Change::explorer:
       explorer_.synchronize();
+      break;
+    case application::Change::html:
+      html_.synchronize();
       break;
     case application::Change::editor:
       // A link the editor opened is opened here, where the person is.

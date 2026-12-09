@@ -39,6 +39,9 @@ export {
       // The explorer of a window, standing among the panes of a tab. It runs no program: the
       // window draws it, and the runtime keeps where its windows are.
       explorer = 3,
+      // An HTML document of the runtime's, standing among the panes of a tab. It runs no
+      // program: the window draws the page, and every view of the document shares its state.
+      html = 4,
     };
 
     enum class EnvironmentMode : Byte {

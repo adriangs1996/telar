@@ -44,6 +44,13 @@ namespace telar::runtime::resources {
         change);
   }
 
+  void Clients::tellHtmlWatchers(const HtmlChanged& change) noexcept {
+    broadcast(clients_, [&](const ClientSession& client) {
+      return client.watches_html && (*client.watches_html == 0 || *client.watches_html == change.id);
+    },
+        change);
+  }
+
   const state::memory::Clients& Clients::table() const noexcept {
     return clients_;
   }

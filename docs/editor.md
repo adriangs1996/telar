@@ -570,19 +570,16 @@ out/dev/src/runtime/nvim-redraw-bench            # decoding a redraw and writing
 out/dev/src/runtime/nvim-embed-probe --clean     # the same against the Neovim on this host
 ```
 
-`TELAR_EDITOR_METRICS=FILE` makes the window test's `editorPaneDrawsNeovim` case write how long
-a key takes from the view to the frame that shows it, and `TELAR_EDITOR_SHOTS=DIR` makes it
-save the window at each step. `TELAR_EDITOR_METRICS_KEYS=N` types that many keys, enough of
-them to make the window scroll while it types, and `TELAR_EDITOR_METRICS_SURFACE=cmdline`
-types them in the command line. The case `reviewCardMarkdown` writes the same measure for `j`
-and `k` in a review's buffer and in the same file outside the review. Without `QT_QPA_PLATFORM=offscreen` and `QT_QUICK_BACKEND`
+`TELAR_EDITOR_METRICS=FILE` makes the window test's case `reviewCardMarkdown` write how long
+`j` and `k` take from the view to the frame that shows them, in a review's buffer and in the
+same file outside the review. Without `QT_QPA_PLATFORM=offscreen` and `QT_QUICK_BACKEND`
 the case runs in a window of the desktop, drawn as the one you use is; only the measurement
 is meant to pass there.
 
 ## Its reference pictures
 
-`src/gui/tests/references/editor` keeps a picture of each surface of the editor pane, with
-the Zenburn preset and with Vesper, a review with an agent's card among them. `just gui-references` runs the same case with each preset
+`src/gui/tests/references/editor` keeps a picture of each surface of a review in the editor
+pane, with the Zenburn preset and with Vesper, an agent's card among them. `just gui-references` runs the same case with each preset
 and fails when a surface is apart from its picture in more than 2 % of its pixels;
 `just gui-references update` takes them again, and the change shows in the diff of the
 pictures. They are of macOS's fonts, drawn offscreen, so the comparison is run when asked

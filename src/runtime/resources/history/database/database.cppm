@@ -13,6 +13,7 @@ import telar.runtime.resources.history.database.index;
 import telar.runtime.resources.history.database.matcher;
 import telar.runtime.resources.history.database.directory_keys;
 import telar.runtime.resources.history.database.redaction;
+import telar.runtime.resources.history.database.html_documents;
 
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
@@ -23,6 +24,7 @@ import telar.config.runtime;
 import telar.wire.vocabulary;
 import telar.wire.agents;
 import telar.wire.history;
+import telar.wire.html;
 import telar.platform.primitives;
 import telar.runtime.shell_events.command;
 import telar.base.ds;
@@ -512,8 +514,9 @@ CREATE INDEX IF NOT EXISTS session_pane_started ON session(pane_id, started_at_m
     bool enableHistoryIndex(SqliteConnection& database);
 
     // A command's output as the search reads it: without the terminal's control sequences, its
-    // line breaks and tabs as spaces, written to `out`.
-    void plainHistoryOutput(std::string_view output, ds::String<ConcurrentMemory>& out);
+    // line breaks and tabs as spaces, written to `out`. With `documents`, the connection that keeps
+    // the HTML documents, the rows a document's tags cover read as one line with its title.
+    void plainHistoryOutput(std::string_view output, ds::String<ConcurrentMemory>& out, SqliteConnection* documents = nullptr);
 
   }
 }
@@ -659,6 +662,14 @@ export {
       [[nodiscard]] dispatch::DiskResult<> workspaces(const QueryHistoryWorkspaces& request, EncodedReply<ConcurrentMemory>& reply);
       // Loads the index and applies what the writer committed; called when the reader idles.
       [[nodiscard]] dispatch::DiskResult<> warm();
+
+      // The HTML documents of panes, kept with the output they were shown in: written by the
+      // writer, read by the reader.
+      [[nodiscard]] dispatch::DiskResult<> putHtml(const PutHtml& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> writeHtmlState(const WriteHtmlState& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> removeHtml(const RemoveHtml& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> readHtml(const ReadHtml& request, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> listHtml(const ListHtml& request, EncodedReply<ConcurrentMemory>& reply);
 
       // Brings an older history to the current version, which can take a while for a large one,
       // so the store opens without it: the writer does it before its first write, and until then
@@ -815,12 +826,13 @@ export {
       FixedText<PATH_MAX> scope_key_;
       FixedText<PATH_MAX> origin_key_;
       FixedText<PATH_MAX> workspace_key_;
+      HtmlDocuments read_documents_;
     };
 
     // What the history's entries do with its file, each operation saying in its signature how it
     // failed (DiskResult): history::Database, or what a test stands in for it.
     template <typename Store>
-    concept Storage = requires(Store& store, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context, const std::atomic<bool>* cancelled, const HistoryEventView& event, const ReportAgentCommand& report, const ImportHistory& imported, const DeleteHistory& deleted, const DeleteHistoryCommand& command, const PruneHistory& pruned, const ChooseHistoryEntry& chosen, const RewriteHistory& rewritten, const QueryHistory& query, const ReadHistoryOutput& output, const HistoryStatsQuery& stats, const QueryHistoryCommandStats& command_stats, const QueryHistoryWorkspaces& workspaces) {
+    concept Storage = requires(Store& store, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context, const std::atomic<bool>* cancelled, const HistoryEventView& event, const ReportAgentCommand& report, const ImportHistory& imported, const DeleteHistory& deleted, const DeleteHistoryCommand& command, const PruneHistory& pruned, const ChooseHistoryEntry& chosen, const RewriteHistory& rewritten, const QueryHistory& query, const ReadHistoryOutput& output, const HistoryStatsQuery& stats, const QueryHistoryCommandStats& command_stats, const QueryHistoryWorkspaces& workspaces, const PutHtml& put, const WriteHtmlState& state, const RemoveHtml& removed, const ReadHtml& read, const ListHtml& listed) {
       { store.reportAgentCommand(report, context, reply) } -> std::same_as<dispatch::DiskResult<>>;
       { store.record(event) } -> std::same_as<dispatch::DiskResult<>>;
       { store.importEntries(imported, reply) } -> std::same_as<dispatch::DiskResult<>>;
@@ -834,6 +846,11 @@ export {
       { store.stats(stats, reply) } -> std::same_as<dispatch::DiskResult<>>;
       { store.commandStats(command_stats, reply) } -> std::same_as<dispatch::DiskResult<>>;
       { store.workspaces(workspaces, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.putHtml(put, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.writeHtmlState(state, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.removeHtml(removed, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.readHtml(read, reply) } -> std::same_as<dispatch::DiskResult<>>;
+      { store.listHtml(listed, reply) } -> std::same_as<dispatch::DiskResult<>>;
     };
 
     static_assert(Storage<Database>);

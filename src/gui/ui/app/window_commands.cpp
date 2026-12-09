@@ -751,6 +751,8 @@ namespace telar::gui::qt {
     case ClientAction::plugin_run:
     case ClientAction::editor_open:
     case ClientAction::review_open:
+    case ClientAction::html_measure:
+    case ClientAction::html_open:
       return false;
     }
 
@@ -846,6 +848,8 @@ namespace telar::gui::qt {
     case ClientAction::plugin_get:
     case ClientAction::editor_open:
     case ClientAction::review_open:
+    case ClientAction::html_measure:
+    case ClientAction::html_open:
       application::UnsupportedClientCommand{}(message, reply);
       return;
     }

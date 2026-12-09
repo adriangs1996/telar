@@ -20,6 +20,16 @@ target_link_libraries(gui-qt-private PUBLIC telar::build_flags Qt6::GuiPrivate)
 target_compile_options(gui-qt-private PUBLIC ${TELAR_PROCESS_OPTIONS})
 set_target_properties(gui-qt-private PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 
+# The web engine of agents' HTML documents, apart from gui-qt so only what draws them parses it.
+add_library(gui-qt-webengine STATIC)
+add_library(telar::gui::qt::webengine ALIAS gui-qt-webengine)
+target_sources(gui-qt-webengine PUBLIC FILE_SET CXX_MODULES BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/webengine" FILES
+  webengine/webengine.cppm)
+target_compile_features(gui-qt-webengine PUBLIC cxx_std_23)
+target_link_libraries(gui-qt-webengine PUBLIC telar::build_flags Qt6::WebEngineCore Qt6::WebEngineQuick)
+target_compile_options(gui-qt-webengine PUBLIC ${TELAR_PROCESS_OPTIONS})
+set_target_properties(gui-qt-webengine PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+
 # Module wrapper over the Objective-C++/native platform boundary headers used by src/gui/ui/.
 add_library(gui-qt-platform STATIC platform/platform.cpp)
 add_library(telar::gui::qt::platform ALIAS gui-qt-platform)

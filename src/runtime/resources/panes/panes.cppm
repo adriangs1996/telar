@@ -209,6 +209,22 @@ export {
         return inserted;
       }
 
+      // A new html pane in a tab, which shows `document`. It starts no program and watches no
+      // descriptor.
+      inline tbc::val_a<PaneRef<HtmlBody>> launchHtml(tbc::mut_a<RuntimeModel> model, const panes::Placement& placement, std::string_view directory, std::uint64_t document, std::uint64_t restored_identity = 0) { // NOLINT(bugprone-easily-swappable-parameters): the document, then the identity a restored pane had, last as in every launch
+        const auto identity = allocateIdentity(model, restored_identity);
+        auto pane = ds::makeBox<Pane>(memory_, memory_, identity.id, placement.location, Pane::Html{.directory = directory, .document = document, .size = placement.size});
+
+        pane.getMut().generation = identity.generation;
+        const auto handle = model.panes.insert(identity.id, std::move(pane));
+
+        ++model.panes.revision;
+        auto inserted = *paneAs<HtmlBody>(model.panes.find(identity.id));
+
+        inserted.core.event_identity = handle;
+        return inserted;
+      }
+
       // Writes what an editor queued for its Neovim, and asks to be woken while some is left.
       inline void flushEditor(PaneRef<NvimBody> pane) {
         if (pane.core.close_requested || pane.body.process->input() < 0) {
@@ -333,6 +349,8 @@ export {
           flushEditor(*editor);
         } else if (const auto explorer = asExplorer(&pane)) {
           telar::runtime::resize(*explorer, size);
+        } else if (const auto html = paneAs<HtmlBody>(&pane)) {
+          telar::runtime::resize(*html, size);
         }
       }
 
@@ -473,6 +491,9 @@ export {
 
       // An explorer holds nothing outside its pane.
       inline void release(PaneRef<ExplorerBody> /*removed*/) noexcept {}
+
+      // Nor does an html pane: its document stays in the history.
+      inline void release(PaneRef<HtmlBody> /*removed*/) noexcept {}
 
       static constexpr std::size_t encoded_key_bytes = 128;
 

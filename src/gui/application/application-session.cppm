@@ -19,6 +19,7 @@ import telar.gui.features.terminal.attachments;
 import telar.gui.features.paths;
 import telar.gui.features.peek;
 import telar.gui.features.monitor;
+import telar.gui.features.html;
 import telar.gui.features.explorer;
 import telar.gui.features.nvim;
 import telar.gui.foundation.system;
@@ -39,6 +40,7 @@ import telar.wire.editor;
 import telar.wire.files;
 import telar.wire.graphics;
 import telar.wire.history;
+import telar.wire.html;
 import telar.wire.layout;
 import telar.wire.monitor;
 import telar.wire.nvim;
@@ -76,6 +78,8 @@ export {
       editor,
       // The runtime answered about its files, or ended a plan of the explorer.
       explorer,
+      // A document agents show changed, or the runtime asked the window to measure one.
+      html,
     };
 
     // The clock a session reads, monotonic and in nanoseconds.
@@ -736,6 +740,9 @@ export {
 
       Change apply(const PlacesKept& message);
       Change apply(const ExplorerKept& message);
+      Change apply(const HtmlDocument& message);
+      Change apply(const HtmlChanged& message);
+      Change apply(const HtmlPane& message);
 
       Change apply(const PaneKindNotice& message);
       Change apply(const NvimGrid& message);
@@ -1040,6 +1047,8 @@ export {
       tbc::val_a<features::monitor::State> monitor;
       // The files of the machine, as its runtime answered the explorer.
       tbc::val_a<features::explorer::State> explorer;
+      // The HTML documents agents show, as the runtime last told the window.
+      tbc::val_a<features::html::State> html;
       // The editor panes: what each Neovim shows, as the runtime last sent it.
       tbc::val_a<features::nvim::State> nvim;
       features::paths::State paths;
