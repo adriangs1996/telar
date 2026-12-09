@@ -1,7 +1,6 @@
 import hashlib
 import json
 import os
-import platform as platform_module
 from pathlib import Path
 import re
 import shutil
@@ -60,11 +59,13 @@ class QtDependencyTest(unittest.TestCase):
                 self.assertIn(f"SHA256={digest}", metadata)
                 self.assertIn(f"/{module}-everywhere-src-{version}.tar.xz", metadata)
                 self.assertIn("https://download.qt.io/", metadata)
+            # Qt's prebuilt WebEngine on macOS; Linux builds it from Qt's source archive.
             webengine = (build / "qtwebengine-prefix/src/qtwebengine-stamp/qtwebengine-urlinfo.txt").read_text()
-            platform = "macos" if sys.platform == "darwin" else ("linux_aarch64" if platform_module.machine() in ("aarch64", "arm64") else "linux_x86_64")
-            digest = re.search(rf"set\(TELAR_QT_WEBENGINE_SHA256_{platform} ([a-f0-9]{{64}})\)", manifest).group(1)
+            pin, origin = (("SHA256_macos", "https://download.qt.io/online/qtsdkrepository/") if sys.platform == "darwin"
+                           else ("SOURCE_SHA256", "https://download.qt.io/official_releases/qtwebengine/"))
+            digest = re.search(rf"set\(TELAR_QT_WEBENGINE_{pin} ([a-f0-9]{{64}})\)", manifest).group(1)
             self.assertIn(f"SHA256={digest}", webengine)
-            self.assertIn("https://download.qt.io/online/qtsdkrepository/", webengine)
+            self.assertIn(origin, webengine)
             command = (build / "qtbase-prefix/tmp/qtbase-cfgcmd.txt").read_text()
             self.assertIn("-DCMAKE_BUILD_TYPE:STRING=Release", command)
             self.assertIn("-DBUILD_SHARED_LIBS:BOOL=ON", command)

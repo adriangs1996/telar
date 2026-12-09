@@ -7,9 +7,10 @@ shift
 
 if [[ $command == build ]]; then
   sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syu --needed --noconfirm \
-    base-devel cmake ninja clang llvm lld pkgconf git python rsync perl flex bison \
-    fontconfig wayland wayland-protocols libxkbcommon libxkbcommon-x11 libxcb openssl \
-    libx11 libxext libxfixes libxi libxrender \
+    base-devel cmake ninja clang llvm lld pkgconf git python python-html5lib rsync perl flex bison gperf \
+    fontconfig wayland wayland-protocols libxkbcommon libxkbcommon-x11 libxcb \
+    libx11 libxext libxfixes libxi libxrender nss libdrm libxcomposite libxcursor libxrandr \
+    libxshmfence libxtst libxkbfile xorgproto \
     xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil \
     xcb-util-wm mesa libglvnd
 
