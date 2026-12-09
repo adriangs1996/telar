@@ -170,7 +170,9 @@ namespace tbc_lint {
       }
 
       // Text between quotes, which tbc-core's reader ends at the next quote, on one line.
-      static std::string quoted(std::string text) {
+      static std::string quoted(std::string_view from) {
+        std::string text{from};
+
         std::ranges::replace(text, '"', '\'');
         std::ranges::replace(text, '\n', ' ');
         return "\"" + text + "\"";

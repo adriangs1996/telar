@@ -162,7 +162,7 @@ namespace tbc_lint::core_lowering_detail {
     static std::string sanitizeAtom(std::string text);
 
     // Text between quotes, which tbc-core's reader ends at the next quote.
-    static std::string quoted(std::string text);
+    static std::string quoted(std::string_view from);
 
     void lowerFunction(const clang::FunctionDecl& function);
 

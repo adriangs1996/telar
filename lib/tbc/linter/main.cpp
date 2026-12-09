@@ -360,7 +360,9 @@ int main(int argc, const char** argv) try {
 
   std::mutex print;
   std::atomic<bool> failed = false;
-  const auto stampOf = [&](std::string source) {
+  const auto stampOf = [&](std::string_view from) {
+    std::string source{from};
+
     std::ranges::replace(source, '/', '%');
     return stamps + "/" + source;
   };

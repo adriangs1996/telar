@@ -333,11 +333,9 @@ namespace tbc_lint {
       return false;
     }
 
-    bool adaptor = false;
-
-    specialization->getDefinition()->forallBases([&](const clang::CXXRecordDecl* base) {
-      adaptor = adaptor || (base->getName() == "view_interface" && standardDeclaration(*base));
-      return true;
+    // forallBases stops, and answers false, at the first base the callback answers false for.
+    const bool adaptor = !specialization->getDefinition()->forallBases([](const clang::CXXRecordDecl* base) {
+      return base->getName() != "view_interface" || !standardDeclaration(*base);
     });
 
     if (!adaptor) {
